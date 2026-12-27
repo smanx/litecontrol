@@ -59,8 +59,27 @@ public class ScrcpyVideoDecoder {
   // 超时后放行兜底，避免个别解码器依赖下一帧输入时把解码线程卡死。
   private static final int IN_FLIGHT_LOW_LATENCY = 2;
   private static final long IN_FLIGHT_ACQUIRE_TIMEOUT_NS = 40_000_000L;
-  private int maxInFlightFrames = 0;
+  // 非低延迟/普通解码器同样限制在途帧数：5 帧上限 + 250ms 超时兜底，正常过载严格守住 5 帧上限，极端异常也能放行防死锁
+  private static final int IN_FLIGHT_NORMAL = 5;
+  private static final long IN_FLIGHT_NORMAL_TIMEOUT_NS = 250_000_000L;
+  // 音画同步阈值（以当前音频播放位置时钟为基准）：画面落后超过 28ms 则丢帧不送显；提前超过 5ms 则按精确时刻定时送显
+  private static final long LATE_DROP_THRESHOLD_US = 28_000L;
+  private static final long EARLY_SCHEDULE_MIN_US = 5_000L;
+  private static final long MAX_SCHEDULE_AHEAD_US = 50_000L;
+  private int maxInFlightFrames = IN_FLIGHT_NORMAL;
+  private long inFlightTimeoutNs = IN_FLIGHT_NORMAL_TIMEOUT_NS;
   private int inFlightFrames = 0;
+  // queueInputBuffer 的本机时间戳 -> 远端原始视频 PTS，用于出队时对齐音频时钟
+  private final Map<Long, Long> remotePtsByQueuePts = new ConcurrentHashMap<>();
+
+  public interface AudioClock {
+    long getAudioPtsUs();
+  }
+  private volatile AudioClock audioClock;
+
+  public void setAudioClock(AudioClock clock) {
+    this.audioClock = clock;
+  }
   // 真实输出尺寸回调（MediaCodec 实际输出可能与 session meta 不一致，旋转时尤其明显）
   public interface OnOutputSizeChanged {
     void onOutputSizeChanged(int width, int height);
@@ -111,15 +130,41 @@ public class ScrcpyVideoDecoder {
           return;
         }
       }
-      // 最低延迟渲染：回调线程直接提交显示，不再二次 post 到 Handler 排队
+      // 最低延迟渲染 + 音画同步调度：落后声音的帧直接丢弃不送显，提前的帧按目标时刻提交给 SurfaceFlinger
       boolean rendered = false;
       try {
-        codec.releaseOutputBuffer(outIndex, true);
-        rendered = true;
+        Long remotePtsObj = remotePtsByQueuePts.remove(info.presentationTimeUs);
+        boolean dropped = false;
+        boolean scheduled = false;
+        long renderTsNs = 0;
+        if (remotePtsObj != null && AppData.setting != null && AppData.setting.getAvSyncEnabled()) {
+          AudioClock clock = audioClock;
+          long audioPtsUs = clock != null ? clock.getAudioPtsUs() : Long.MIN_VALUE;
+          if (audioPtsUs != Long.MIN_VALUE) {
+            long diffUs = remotePtsObj - audioPtsUs;
+            VideoStats.setLastAvDiffUs(diffUs);
+            if (diffUs < -LATE_DROP_THRESHOLD_US) {
+              // 在解码输出端丢帧（而非输入压缩包端丢帧）：参考帧运动补偿已由解码器完成，丢显示不破坏参考链、不花屏
+              codec.releaseOutputBuffer(outIndex, false);
+              dropped = true;
+              VideoStats.addDroppedFrame();
+            } else if (diffUs > EARLY_SCHEDULE_MIN_US) {
+              long aheadUs = Math.min(diffUs, MAX_SCHEDULE_AHEAD_US);
+              renderTsNs = System.nanoTime() + aheadUs * 1000L;
+              scheduled = true;
+            }
+          }
+        }
+        if (!dropped) {
+          if (scheduled) codec.releaseOutputBuffer(outIndex, renderTsNs);
+          else codec.releaseOutputBuffer(outIndex, true);
+          rendered = true;
+        }
       } catch (IllegalStateException ignored) {
+      } finally {
+        // 无论渲染还是丢帧都释放输出缓冲并归还一个在途名额，唤醒等待限制的解码线程
+        releaseInFlightFrame(codec);
       }
-      // 输出缓冲已提交并渲染后归还一个在途名额，唤醒等待限制的解码线程
-      releaseInFlightFrame(codec);
       if (rendered) {
         Runnable r = frameRenderedListener;
         if (r != null) r.run();
@@ -129,6 +174,7 @@ public class ScrcpyVideoDecoder {
     @Override
     public void onError(@NonNull MediaCodec codec, @NonNull MediaCodec.CodecException e) {
       VideoStats.addDecodeError();
+      remotePtsByQueuePts.clear();
       synchronized (lock) {
         if (codec == decodec) {
           inFlightFrames = 0;
@@ -190,33 +236,55 @@ public class ScrcpyVideoDecoder {
       hw, h265 ? "H265" : "H264");
     MediaCodec newDecoder = null;
     boolean lowLatency = false;
-    // API 30+ 优先尝试 low-latency 模式；旧 OMX 硬解多数不支持该配置，Codec2 解码器尝试失败则自动回退普通模式
+    // 1) API 30+ 对所有解码器（含 OMX.*）尝试 KEY_LOW_LATENCY=1 + 实时优先级 + 高 operating-rate；失败再逐级回退
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
       && codecName != null && !codecName.isEmpty()
-      && !codecName.startsWith("OMX.")
       && !LOW_LATENCY_UNSUPPORTED.contains(codecName)) {
       try {
-        MediaFormat lowLatencyFormat = createFormat(mime, csd0, csd1);
-        lowLatencyFormat.setInteger(MediaFormat.KEY_LOW_LATENCY, 1);
-        newDecoder = buildAndStartDecoder(codecName, mime, lowLatencyFormat);
+        newDecoder = buildAndStartDecoder(codecName, mime, createLowLatencyFormat(mime, csd0, csd1, true));
         lowLatency = true;
       } catch (Throwable ignored) {
         LOW_LATENCY_UNSUPPORTED.add(codecName);
         newDecoder = null;
       }
     }
+    // 2) 回退到不带 KEY_LOW_LATENCY、但带实时优先级与高 operating-rate 的格式（老解码器常支持 priority 而不支持 low-latency）
+    if (newDecoder == null) {
+      try {
+        newDecoder = buildAndStartDecoder(codecName, mime, createLowLatencyFormat(mime, csd0, csd1, false));
+      } catch (Throwable ignored) {
+        newDecoder = null;
+      }
+    }
+    // 3) 最基础格式兜底，保证老设备兼容性
     if (newDecoder == null) {
       MediaFormat format = createFormat(mime, csd0, csd1);
       newDecoder = buildAndStartDecoder(codecName, mime, format);
     }
-    final boolean useLowLatency = lowLatency;
+    // 紧 2 帧在途限制仅用于 Codec2 低延迟解码器（普通 OMX 解码器依赖多帧流水线，压 2 帧会频繁超时掉帧）；
+    // 其余解码器使用 5 帧上限 + 80ms 超时兜底，兼顾低延迟与兼容稳定性。
+    final boolean tightPipeline = lowLatency && codecName != null && !codecName.startsWith("OMX.");
     synchronized (lock) {
       inputQueue.clear();
-      maxInFlightFrames = useLowLatency ? IN_FLIGHT_LOW_LATENCY : 0;
+      remotePtsByQueuePts.clear();
+      maxInFlightFrames = tightPipeline ? IN_FLIGHT_LOW_LATENCY : IN_FLIGHT_NORMAL;
+      inFlightTimeoutNs = tightPipeline ? IN_FLIGHT_ACQUIRE_TIMEOUT_NS : IN_FLIGHT_NORMAL_TIMEOUT_NS;
       inFlightFrames = 0;
       lock.notifyAll();
       decodec = newDecoder;
     }
+    android.util.Log.i("Easycontrol_stream", "video decoder=" + (codecName == null || codecName.isEmpty() ? mime : codecName)
+      + " lowLatencyFormat=" + lowLatency + " maxInFlight=" + maxInFlightFrames);
+  }
+
+  private MediaFormat createLowLatencyFormat(String mime, ByteBuffer csd0, ByteBuffer csd1, boolean withLowLatencyKey) {
+    MediaFormat format = createFormat(mime, csd0, csd1);
+    // KEY_PRIORITY="priority"（API 23 定义，这里直接写键名兼容更低版本 setInteger）
+    format.setInteger("priority", 0);
+    if (withLowLatencyKey) format.setInteger(MediaFormat.KEY_LOW_LATENCY, 1);
+    // operating-rate 值按 Android 文档规范为字符串，提示解码器硬件满速工作、避免省电低频档位
+    format.setString("operating-rate", "120");
+    return format;
   }
 
   // 获取一个在途帧名额：仅 low-latency 解码器启用限制；在途数达到上限时等待输出回调归还（带超时兜底）
@@ -224,7 +292,7 @@ public class ScrcpyVideoDecoder {
     synchronized (lock) {
       if (decodec != codec) return false;
       if (maxInFlightFrames <= 0) return true;
-      long deadline = System.nanoTime() + IN_FLIGHT_ACQUIRE_TIMEOUT_NS;
+      long deadline = System.nanoTime() + inFlightTimeoutNs;
       while (decodec == codec && inFlightFrames >= maxInFlightFrames) {
         long remainNs = deadline - System.nanoTime();
         if (remainNs <= 0) {
@@ -307,6 +375,7 @@ public class ScrcpyVideoDecoder {
         decodec = null; // 阻止旧 callback 继续入队
         inputQueue.clear();
         decodeStartTime.clear();
+        remotePtsByQueuePts.clear();
         lastQueueInputNs = 0;
         trackDecodeTime = false;
         ptsBaseRemoteUs = Long.MIN_VALUE;
@@ -345,6 +414,7 @@ public class ScrcpyVideoDecoder {
         decodec = null;
         inputQueue.clear();
         decodeStartTime.clear();
+        remotePtsByQueuePts.clear();
         lastQueueInputNs = 0;
         resetInFlightFramesLocked();
       }
@@ -366,6 +436,7 @@ public class ScrcpyVideoDecoder {
       decodec = null;
       inputQueue.clear();
       decodeStartTime.clear();
+      remotePtsByQueuePts.clear();
       lastQueueInputNs = 0;
       resetInFlightFramesLocked();
     }
@@ -422,6 +493,9 @@ public class ScrcpyVideoDecoder {
         in.clear();
         in.put(data);
         codec.queueInputBuffer(inIndex, 0, size, queuePtsUs, 0);
+        // 记录远端原始 PTS 供出队音画同步对齐（与 HUD 开关无关，始终维护）
+        if (remotePtsByQueuePts.size() > 96) remotePtsByQueuePts.clear();
+        remotePtsByQueuePts.put(queuePtsUs, ptsUs);
         // 记录入队时刻，输出时按 pts 算解码耗时（HUD 未开启时不做 Map 读写/装箱）
         trackDecodeTime = AppData.setting != null && AppData.setting.getPerfHudEnabled();
         if (trackDecodeTime) {
@@ -453,6 +527,7 @@ public class ScrcpyVideoDecoder {
       decodec = null;
       inputQueue.clear();
       decodeStartTime.clear();
+      remotePtsByQueuePts.clear();
       lastQueueInputNs = 0;
       trackDecodeTime = false;
       resetInFlightFramesLocked();

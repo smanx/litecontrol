@@ -206,9 +206,9 @@ public class ScrcpyStream {
         .append("video_codec=").append((device.useH265 && DecodecTools.isSupportH265()) ? "h265" : "h264").append(" ")
        // raw PCM：绕过 AAC 编解码算法延迟（AAC-LC 通常 1024~2048 samples ≈ 21~43ms）
        .append("audio_codec=raw ")
-       // 关键帧策略对齐 1.5.7 原版服务端：10 秒 IDR 间隔 + 3 秒周期帧内刷新（intra-refresh），
-       // 避免 2 秒一次大关键帧造成周期性码率尖峰和瞬时卡顿；静态屏 50ms 重复上一帧保持低延迟刷新。
-       .append("video_codec_options=i-frame-interval=10,intra-refresh-period=180,repeat-previous-frame-after:long=50000 ")
+       // 关键帧策略：2 秒自然 IDR 间隔（供极端滞后跳关键帧追赶时快速命中），
+       // 静态屏 50ms 重复上一帧保持低延迟刷新；不再配置 intra-refresh 避免周期切片码率扰动。
+       .append("video_codec_options=i-frame-interval=2,repeat-previous-frame-after:long=50000 ")
        .append("clipboard_autosync=false ")
        // cleanup=true：scrcpy 自带 cleanUp 在退出时执行电源/设置恢复
        .append("cleanup=true ")
@@ -350,7 +350,7 @@ public class ScrcpyStream {
   // 避免客户端或 ADB 通道内积压数百毫秒的旧帧造成高延迟。
   // 注意：TCP socket 缓冲仍保持 2MB（CAST_TCP_BUFFER），避免老机型触发零窗口停顿；
   // 这里的水位只控制 ADB OKAY 应用层背压，两者互不冲突。
-  private static final long VIDEO_HIGH_WATER = 64 * 1024L;
+  private static final long VIDEO_HIGH_WATER = 24 * 1024L;
   private static final long AUDIO_HIGH_WATER = 12 * 1024L;
 
   private BufferStream connectWithRetry() throws Exception {

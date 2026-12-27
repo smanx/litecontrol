@@ -29,6 +29,16 @@ public class ScrcpyAudioDecoder {
   private final MediaCodec decodec;
   private final AudioTrack audioTrack;
   private final LinkedBlockingQueue<Integer> inputQueue = new LinkedBlockingQueue<>();
+  // 音频主时钟：以最近写入的 PCM 块末尾远端 PTS 为锚点，按 AudioTrack 已播放采样帧数回推扬声器当前播放时刻。
+  // 每块用自身真实 pts 重算锚点，因此中途丢弃旧 PCM 包不会造成时间轴累积漂移。
+  private final Object clockLock = new Object();
+  private long lastEndPtsUs = Long.MIN_VALUE;
+  private long lastEndPlayFrame = 0;
+  private long totalFramesWritten = 0;
+  private long playbackHeadLast = 0;
+  private long playbackHeadPlayedBase = 0;
+  private boolean playbackHeadInit = false;
+
   private final MediaCodec.Callback callback = new MediaCodec.Callback() {
     @Override
     public void onInputBufferAvailable(@NonNull MediaCodec codec, int inIndex) {
@@ -39,7 +49,7 @@ public class ScrcpyAudioDecoder {
     public void onOutputBufferAvailable(@NonNull MediaCodec codec, int outIndex, @NonNull MediaCodec.BufferInfo info) {
       try {
         ByteBuffer buffer = codec.getOutputBuffer(outIndex);
-        if (buffer != null && info.size > 0) writeAudio(buffer, info.size);
+        if (buffer != null && info.size > 0) writeAudio(buffer, info.size, info.presentationTimeUs);
         codec.releaseOutputBuffer(outIndex, false);
       } catch (IllegalStateException ignored) {
       }
@@ -155,8 +165,9 @@ public class ScrcpyAudioDecoder {
    * 写 PCM。只用 API 3 的 write(byte[],int,int)，不依赖 API 21 的 WRITE_BLOCKING 重载
    * （缺失 Builder 的旧 ROM 往往也没有该重载）。MODE_STREAM 下该写入天然阻塞形成背压。
    */
-  private void writeAudio(ByteBuffer buffer, int size) {
+  private void writeAudio(ByteBuffer buffer, int size, long ptsUs) {
     if (size <= 0) return;
+    int writtenTotal = 0;
     try {
       // 大包拆成小块分次写，缩短单次 write 的阻塞时长，让音频接收线程能更快排空上游、
       // 配合 2 包小队列把延迟钳在低位。每块约 5ms（48000*2*2*5/1000=960 字节）。
@@ -169,6 +180,7 @@ public class ScrcpyAudioDecoder {
           int n = Math.min(chunk, remaining);
           int written = audioTrack.write(arr, off, n);
           if (written <= 0) break;
+          writtenTotal += written;
           off += written;
           remaining -= written;
         }
@@ -180,10 +192,50 @@ public class ScrcpyAudioDecoder {
           int n = Math.min(chunk, size - off);
           int written = audioTrack.write(tmp, off, n);
           if (written <= 0) break;
+          writtenTotal += written;
           off += written;
         }
       }
     } catch (Exception ignored) {
+    }
+    if (writtenTotal > 0) {
+      long frames = writtenTotal / 4; // 48kHz 立体声 16bit = 4 字节/帧
+      long endPts = ptsUs + (frames * 1_000_000L) / SAMPLE_RATE;
+      synchronized (clockLock) {
+        totalFramesWritten += frames;
+        lastEndPtsUs = endPts;
+        lastEndPlayFrame = totalFramesWritten;
+      }
+    }
+  }
+
+  /**
+   * 估算此刻扬声器正在播放的远端音频时间戳（us）；音频尚未开始播放或不可用时返回 Long.MIN_VALUE。
+   * 供视频解码输出回调做音画同步对齐使用（非阻塞，仅做算术运算）。
+   */
+  public long getCurrentAudioPtsUs() {
+    synchronized (clockLock) {
+      if (lastEndPtsUs == Long.MIN_VALUE) return Long.MIN_VALUE;
+      long raw;
+      try {
+        raw = audioTrack.getPlaybackHeadPosition() & 0xFFFFFFFFL;
+      } catch (Exception e) {
+        return lastEndPtsUs;
+      }
+      if (!playbackHeadInit) {
+        playbackHeadInit = true;
+        playbackHeadLast = raw;
+      } else {
+        long delta = (raw - playbackHeadLast) & 0xFFFFFFFFL;
+        // 正常 100ms 查询间隔下 delta 仅几千帧；异常跳变（如音轨内部重置）不当作真实播放进度
+        if (delta < SAMPLE_RATE * 5L) playbackHeadPlayedBase += delta;
+        playbackHeadLast = raw;
+      }
+      long unplayedFrames = lastEndPlayFrame - playbackHeadPlayedBase;
+      long pts = lastEndPtsUs - (unplayedFrames * 1_000_000L) / SAMPLE_RATE;
+      // 音频欠载（缓冲播空）时最多向前外推 20ms，避免音轨停止推进或异常推进把视频时钟无限往前拉
+      if (pts > lastEndPtsUs + 20_000L) pts = lastEndPtsUs + 20_000L;
+      return pts;
     }
   }
 
@@ -193,7 +245,7 @@ public class ScrcpyAudioDecoder {
 
   public void decode(ByteBuffer data, long ptsUs) throws InterruptedException {
     if (raw) {
-      writeAudio(data, data.remaining());
+      writeAudio(data, data.remaining(), ptsUs);
       return;
     }
     try {

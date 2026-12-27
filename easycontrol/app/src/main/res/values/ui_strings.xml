@@ -192,4 +192,9 @@
   <string name="ui_hud_lbl_ping">延迟</string>
   <string name="ui_hud_hw">硬解</string>
   <string name="ui_hud_sw">软解</string>
+
+  <!-- 音画同步设置 -->
+  <string name="ui_section_av_sync">音画同步</string>
+  <string name="set_av_sync">画面跟随声音</string>
+  <string name="set_av_sync_detail">以声音播放进度为准自动对齐画面：落后就丢帧追上，提前则按节奏送显，消除音画不同步和延迟越积越多</string>
 </resources>

@@ -12,6 +12,8 @@ public final class Setting {
   private final SharedPreferences.Editor editor;
   // HUD 开关在解码线程每帧读取，缓存为字段避免每帧访问 SharedPreferences 的锁和 Map
   private volatile boolean perfHudEnabled;
+  // 音画同步开关：开启后视频按音频播放时钟对齐（迟到帧丢弃、提前帧按时刻调度渲染），解码线程每帧读取故缓存 volatile
+  private volatile boolean avSyncEnabled;
 
   public String getLocale() {
     return sharedPreferences.getString("locale", "");
@@ -141,5 +143,16 @@ public final class Setting {
     this.sharedPreferences = sharedPreferences;
     this.editor = sharedPreferences.edit();
     this.perfHudEnabled = sharedPreferences.getBoolean("perfHudEnabled", false);
+    this.avSyncEnabled = sharedPreferences.getBoolean("avSyncEnabled", true);
+  }
+
+  public boolean getAvSyncEnabled() {
+    return avSyncEnabled;
+  }
+
+  public void setAvSyncEnabled(boolean value) {
+    avSyncEnabled = value;
+    editor.putBoolean("avSyncEnabled", value);
+    editor.commit();
   }
 }

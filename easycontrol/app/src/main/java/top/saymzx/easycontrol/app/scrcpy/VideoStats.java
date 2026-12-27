@@ -13,6 +13,8 @@ public final class VideoStats {
   private static volatile long decodeLatencyUs = 0;   // 解码耗时（滑动窗口均值，微秒）
   private static volatile long droppedFrames = 0;     // 主动丢弃的帧数（拥塞/等待关键帧/队列满）
   private static volatile long decodeErrors = 0;      // MediaCodec 解码错误次数
+  // 最近一帧送显/丢帧时相对当前声音时钟的偏差（微秒）：正=画面比声音早，负=画面比声音晚；未同步或无时钟为 MIN_VALUE
+  private static volatile long lastAvDiffUs = Long.MIN_VALUE;
 
   // 解码排队延迟统计：送入 MediaCodec 到出队回调的耗时（含解码器内部多帧流水线等待）
   private static final java.util.concurrent.atomic.AtomicLong qLatSumUs = new java.util.concurrent.atomic.AtomicLong();
@@ -48,6 +50,7 @@ public final class VideoStats {
     decodeLatencyUs = 0;
     droppedFrames = 0;
     decodeErrors = 0;
+    lastAvDiffUs = Long.MIN_VALUE;
     sampleCount = 0;
     sampleIndex = 0;
     qLatSumUs.set(0);
@@ -87,4 +90,6 @@ public final class VideoStats {
   public static long getDecodeLatencyMs() { return decodeLatencyUs / 1000; }
   public static long getDroppedFrames() { return droppedFrames; }
   public static long getDecodeErrors() { return decodeErrors; }
+  public static void setLastAvDiffUs(long v) { lastAvDiffUs = v; }
+  public static long getLastAvDiffUs() { return lastAvDiffUs; }
 }

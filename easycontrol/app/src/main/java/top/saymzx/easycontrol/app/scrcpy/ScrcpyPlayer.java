@@ -201,6 +201,11 @@ public class ScrcpyPlayer {
       tmpAudio = new ScrcpyAudioDecoder(audioCsd, audioPlayHandler, stream.audioCodecId);
     }
     audioDecoder = tmpAudio;
+    // 音画同步：视频解码器输出时读取扬声器当前播放的远端音频 PTS 做对齐（无音频时返回 MIN_VALUE 自动走即时渲染）
+    videoDecoder.setAudioClock(() -> audioDecoder == null ? Long.MIN_VALUE : audioDecoder.getCurrentAudioPtsUs());
+    android.util.Log.i("Easycontrol_stream", "video transport="
+      + (stream.videoStream instanceof SocketByteStream ? "directTcp" : "adbTunnel")
+      + " audioCodecId=" + stream.audioCodecId + " withAudio=" + withAudio);
 
     // 视频：接收与解码合并为单线程（读取到帧后立即送入解码器，解码阻塞时自然形成网络背压）
     startHighPriority(this::videoLoop, "scrcpy-video");
@@ -219,8 +224,14 @@ public class ScrcpyPlayer {
     sendControl(ScrcpyProtocol.resetVideo());
   }
 
+  // 输入端极端滞后追赶（音画同步开启时生效）：仅当视频帧在送入解码器前已比当前声音慢超过 300ms 时，
+  // 丢弃旧 P 帧直到编码器自然产生的下一个 IDR（2 秒周期保证必达）。不发 resetVideo、不重启编码器、不停流，
+  // 普通 25~300ms 偏差由解码输出端按音频时钟平滑丢帧/定时送显吸收，画面不冻结且零花屏。
+  private static final long AV_INPUT_LAG_TRIGGER_US = 300_000L;
+
   private void videoLoop() {
     boolean waitingConfig = false;
+    boolean avCatchUpDropping = false;
     try {
       while (!closed && !Thread.interrupted()) {
         ScrcpyProtocol.Frame f = readVideoBlock(stream.videoStream);
@@ -241,7 +252,27 @@ public class ScrcpyPlayer {
         // 统计网络接收字节数（含 12 字节帧头），用于计算实际传输速率
         videoBytes.addAndGet(f.size + 12L);
         videoInputFrames.incrementAndGet();
-        // 读取后立即解码；解码阻塞时不再继续读网络，自然将背压传回服务端（与 1.5.7 相同思路）
+
+        // 1) 已处于跳关键帧追赶状态：只有读到自然 IDR 关键帧才恢复解码，其余旧 P 帧快速排空丢弃（不中断编码器）
+        if (avCatchUpDropping) {
+          if (f.isKeyFrame()) {
+            avCatchUpDropping = false;
+            android.util.Log.i("Easycontrol_perf", "AV catch-up resume at natural IDR");
+          } else {
+            VideoStats.addDroppedFrame();
+            continue;
+          }
+        } else if (AppData.setting != null && AppData.setting.getAvSyncEnabled() && audioDecoder != null && !f.isKeyFrame()) {
+          // 2) 未在追赶中：仅对输入端已严重滞后（>300ms）的帧触发跳关键帧，轻中度滞后交给输出端音画同步平滑处理
+          long audioPtsUs = audioDecoder.getCurrentAudioPtsUs();
+          if (audioPtsUs != Long.MIN_VALUE && (audioPtsUs - f.pts()) > AV_INPUT_LAG_TRIGGER_US) {
+            avCatchUpDropping = true;
+            VideoStats.addDroppedFrame();
+            continue;
+          }
+        }
+
+        // 读取后立即解码
         videoDecoder.decode(f.dataBuffer, f.pts());
       }
     } catch (Exception e) {
@@ -318,10 +349,17 @@ public class ScrcpyPlayer {
   public void setSurface(Surface newSurface) {
     if (closed || newSurface == null || !newSurface.isValid()) return;
     if (!surfaceLost && currentVideoSurface == newSurface) return;
+    boolean wasLost = surfaceLost;
     currentVideoSurface = newSurface;
     surfaceLost = false;
-    if (videoDecoder != null) videoDecoder.setSurface(newSurface);
-    sendControl(ScrcpyProtocol.resetVideo());
+    if (videoDecoder != null) {
+      boolean recreated = videoDecoder.setSurface(newSurface);
+      // setOutputSurface 原地切换成功且 Surface 未丢失时，解码器参考链完整无需重置编码器；
+      // 仅当解码器重建或 Surface 曾销毁时才请求关键帧，避免普通布局变化触发无谓的重编码卡顿。
+      if (recreated || wasLost) sendControl(ScrcpyProtocol.resetVideo());
+    } else {
+      sendControl(ScrcpyProtocol.resetVideo());
+    }
   }
 
   public void onSurfaceDestroyed() {
@@ -392,10 +430,12 @@ public class ScrcpyPlayer {
         long outFrames = videoRenderedFrames.getAndSet(0);
         double inFps = elapsed > 0 ? inFrames * 1000.0 / elapsed : 0;
         double outFps = elapsed > 0 ? outFrames * 1000.0 / elapsed : 0;
+        long avDiffUs = VideoStats.getLastAvDiffUs();
+        double avDiffMs = avDiffUs == Long.MIN_VALUE ? Double.NaN : avDiffUs / 1000.0;
         android.util.Log.i("Easycontrol_perf", String.format(java.util.Locale.ROOT,
-          "inFps=%.1f outFps=%.1f mbps=%.2f decodeMs=%d q=%d decQ=%s",
+          "inFps=%.1f outFps=%.1f mbps=%.2f decodeMs=%d q=%d decQ=%s dropped=%d avDiff=%.1fms",
           inFps, outFps, lastMbps, VideoStats.getDecodeLatencyMs(), stream.videoStream != null ? stream.videoStream.getSize() : -1,
-          VideoStats.takeQueueLatencyStats()));
+          VideoStats.takeQueueLatencyStats(), VideoStats.getDroppedFrames(), avDiffMs));
         final double mbps = lastMbps;
         AppData.uiHandler.post(() -> {
           ClientController cc = Client.getClientController(uuid);

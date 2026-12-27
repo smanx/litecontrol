@@ -3,6 +3,7 @@ package top.saymzx.easycontrol.app.client.decode;
 import android.media.MediaCodecInfo;
 import android.media.MediaCodecList;
 import android.media.MediaFormat;
+import android.os.Build;
 
 import java.util.ArrayList;
 import java.util.Objects;
@@ -55,6 +56,17 @@ public class DecodecTools {
   // 获取视频最优解码器
   public static String getVideoDecoder(boolean h265) {
     if (hevcDecodecList == null || avcDecodecList == null) getDecodecList();
+    String mime = h265 ? MediaFormat.MIMETYPE_VIDEO_HEVC : MediaFormat.MIMETYPE_VIDEO_AVC;
+    // x86 模拟器（如 MuMu）上的 OMX.qcom.* 常是包装了 SoftVideoDecoderOMXComponent 的 CPU 软解壳，
+    // 但把 hw-accelerated 标成 true 骗过挑选逻辑；实测它走 CPU 拷贝回退吞吐低、延迟高。
+    // x86 下优先找 Intel/AMD 等真实 c2 硬解，否则使用原生 AOSP 软解 OMX.google.*（原生缓冲路径更稳定）。
+    String primaryAbi = (Build.SUPPORTED_ABIS != null && Build.SUPPORTED_ABIS.length > 0) ? Build.SUPPORTED_ABIS[0] : "";
+    if (primaryAbi.startsWith("x86")) {
+      String intelHw = findIntelCodec(mime);
+      if (intelHw != null) return intelHw;
+      String googleCodec = h265 ? "OMX.google.hevc.decoder" : "OMX.google.h264.decoder";
+      if (isCodecAvailable(googleCodec, mime)) return googleCodec;
+    }
     ArrayList<String> allHardNormalDecodec = h265 ? hevcDecodecList : avcDecodecList;
     ArrayList<String> allHardLowLatencyDecodec = new ArrayList<>();
     for (String codecName : allHardNormalDecodec) if (codecName.contains("low_latency")) allHardLowLatencyDecodec.add(codecName);
@@ -69,6 +81,30 @@ public class DecodecTools {
   private static String getC2Decodec(ArrayList<String> allHardDecodec) {
     for (String codecName : allHardDecodec) if (codecName.contains("c2")) return codecName;
     return allHardDecodec.get(0);
+  }
+
+  private static String findIntelCodec(String mime) {
+    try {
+      for (MediaCodecInfo info : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
+        if (info.isEncoder()) continue;
+        String name = info.getName();
+        if (!name.startsWith("c2.intel") && !name.startsWith("OMX.Intel")) continue;
+        for (String type : info.getSupportedTypes()) if (type.equalsIgnoreCase(mime)) return name;
+      }
+    } catch (Throwable ignored) {
+    }
+    return null;
+  }
+
+  private static boolean isCodecAvailable(String codecName, String mime) {
+    try {
+      for (MediaCodecInfo info : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
+        if (info.isEncoder() || !codecName.equals(info.getName())) continue;
+        for (String type : info.getSupportedTypes()) if (type.equalsIgnoreCase(mime)) return true;
+      }
+    } catch (Throwable ignored) {
+    }
+    return false;
   }
 
   /**

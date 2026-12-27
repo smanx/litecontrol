@@ -488,8 +488,25 @@ public class ClientController implements SurfaceHolder.Callback {
   }
 
   // 重新计算TextureView大小
+  private int fixedSurfaceW = -1;
+  private int fixedSurfaceH = -1;
+
+  // 固定底层 Surface 缓冲尺寸为视频原始尺寸：解码器 1:1 直出不走每帧软件缩放，由 SurfaceFlinger 硬件层缩放到 View 布局大小
+  private void applySurfaceFixedSize() {
+    if (videoSize == null || videoSize.first <= 0 || videoSize.second <= 0) return;
+    int w = videoSize.first, h = videoSize.second;
+    if (w == fixedSurfaceW && h == fixedSurfaceH) return;
+    fixedSurfaceW = w;
+    fixedSurfaceH = h;
+    try {
+      surfaceView.getHolder().setFixedSize(w, h);
+    } catch (Exception ignored) {
+    }
+  }
+
   private void reCalculateTextureViewSize() {
     if (maxSize == null || videoSize == null) return;
+    applySurfaceFixedSize();
     // 小窗自由拖拽期间，尺寸由 smallWindowSize 直接指定，不参与按比例缩放
     if (smallWindowSize != null && smallView != null && smallView.isShow()) return;
     Pair<Integer, Integer> maxSize = this.maxSize;
@@ -625,6 +642,7 @@ public class ClientController implements SurfaceHolder.Callback {
   @Override
   public void surfaceCreated(@NonNull SurfaceHolder holder) {
     if (closed) return;
+    applySurfaceFixedSize();
     currentSurface = holder.getSurface();
     ensurePlayerInit();
   }

@@ -110,6 +110,14 @@ public class SetActivity extends Activity {
     general.addRow(choiceRow(getString(R.string.set_cache_title), getString(R.string.set_cache_detail), "", v -> showCacheDialog()));
     UiSections.addSection(container, general, R.drawable.ui_ic_backup, getString(R.string.set_backup_title));
 
+    // ===== 音画同步 =====
+    UiCardGroup avCard = new UiCardGroup(this);
+    avCard.addRow(new SettingSwitchRow(this)
+      .setTitle(getString(R.string.set_av_sync))
+      .setDetail(getString(R.string.set_av_sync_detail))
+      .init(AppData.setting.getAvSyncEnabled(), val -> AppData.setting.setAvSyncEnabled(val)));
+    UiSections.addSection(container, avCard, R.drawable.ui_ic_chart, getString(R.string.ui_section_av_sync));
+
     // ===== 性能信息 HUD =====
     UiCardGroup hud = new UiCardGroup(this);
     hudMasterRow = new SettingSwitchRow(this)

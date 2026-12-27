@@ -95,7 +95,11 @@ public final class SocketByteStream implements ByteStream {
 
   @Override
   public int getSize() {
-    return 0;
+    try {
+      return in.available();
+    } catch (Exception e) {
+      return 0;
+    }
   }
 
   @Override

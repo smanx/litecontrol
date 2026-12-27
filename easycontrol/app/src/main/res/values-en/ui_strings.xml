@@ -188,4 +188,8 @@
   <string name="ui_hud_lbl_ping">Ping</string>
   <string name="ui_hud_hw">HW</string>
   <string name="ui_hud_sw">SW</string>
+
+  <string name="ui_section_av_sync">Audio &amp; video sync</string>
+  <string name="set_av_sync">Sync video to audio</string>
+  <string name="set_av_sync_detail">Aligns video with audio playback: late frames are skipped and early frames are timed to the audio clock to prevent lip-sync drift and lag buildup</string>
 </resources>
