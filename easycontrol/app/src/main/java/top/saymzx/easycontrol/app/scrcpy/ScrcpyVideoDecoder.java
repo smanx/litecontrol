@@ -27,7 +27,8 @@ public class ScrcpyVideoDecoder {
   // 保存最近一次 csd，Surface 销毁重建解码器时复用
   private ByteBuffer csd0Copy;
   private ByteBuffer csd1Copy;
-  private final boolean h265;
+  // 视频编码格式："h264" / "h265" / "av1"
+  private final String videoCodec;
   // 解码模式（0=硬解优先 1=软解优先 2=只硬解 3=只软解），决定 createDecoder 遍历的候选顺序与是否跨类回退
   private final int decodeMode;
   private final Handler playHandler;
@@ -213,9 +214,9 @@ public class ScrcpyVideoDecoder {
     return copy;
   }
 
-  public ScrcpyVideoDecoder(int width, int height, boolean h265, ByteBuffer csd0, ByteBuffer csd1,
+  public ScrcpyVideoDecoder(int width, int height, String videoCodec, ByteBuffer csd0, ByteBuffer csd1,
                             Surface surface, Handler playHandler, int decodeMode) throws Exception {
-    this.h265 = h265;
+    this.videoCodec = (videoCodec == null) ? "h264" : videoCodec;
     this.decodeMode = decodeMode;
     this.surface = surface;
     this.playHandler = playHandler;
@@ -240,7 +241,7 @@ public class ScrcpyVideoDecoder {
       && codecName != null && !codecName.isEmpty()
       && !LOW_LATENCY_UNSUPPORTED.contains(codecName)) {
       try {
-        out.decoder = buildAndStartDecoder(codecName, mime, createLowLatencyFormat(mime, csd0, csd1, true));
+        out.decoder = buildConfiguredDecoder(codecName, mime, createLowLatencyFormat(mime, csd0, csd1, true));
         out.lowLatency = true;
         return out;
       } catch (Throwable ignored) {
@@ -249,22 +250,32 @@ public class ScrcpyVideoDecoder {
     }
     // 2) 带实时优先级与高 operating-rate（不含 KEY_LOW_LATENCY）
     try {
-      out.decoder = buildAndStartDecoder(codecName, mime, createLowLatencyFormat(mime, csd0, csd1, false));
+      out.decoder = buildConfiguredDecoder(codecName, mime, createLowLatencyFormat(mime, csd0, csd1, false));
       return out;
     } catch (Throwable ignored) {
     }
     // 3) 最基础格式兜底
     try {
-      out.decoder = buildAndStartDecoder(codecName, mime, createFormat(mime, csd0, csd1));
+      out.decoder = buildConfiguredDecoder(codecName, mime, createFormat(mime, csd0, csd1));
       return out;
     } catch (Throwable ignored) {
       return null;
     }
   }
 
+  private String mimeType() {
+    return DecodecTools.mimeForCodec(videoCodec);
+  }
+
+  private String codecLabel() {
+    if ("h265".equals(videoCodec)) return "H265";
+    if ("av1".equals(videoCodec)) return "AV1";
+    return "H264";
+  }
+
   private void createDecoder(ByteBuffer csd0, ByteBuffer csd1) throws Exception {
-    String mime = h265 ? MediaFormat.MIMETYPE_VIDEO_HEVC : MediaFormat.MIMETYPE_VIDEO_AVC;
-    java.util.ArrayList<String> candidates = DecodecTools.getVideoDecoderCandidates(h265, decodeMode);
+    String mime = mimeType();
+    java.util.ArrayList<String> candidates = DecodecTools.getVideoDecoderCandidates(videoCodec, decodeMode);
     for (String candidate : candidates) {
       DecoderBuild built = buildForCandidate(candidate, mime, csd0, csd1);
       if (built == null || built.decoder == null) continue;
@@ -272,18 +283,33 @@ public class ScrcpyVideoDecoder {
       // HUD 软硬解标记按实际成功创建的解码器名判定，优先模式发生跨类回退时显示也准确
       boolean hw = actualName != null && !actualName.isEmpty() && !DecodecTools.isSoftwareCodecName(actualName)
         && !actualName.toLowerCase(java.util.Locale.ROOT).contains("android");
-      VideoStats.setDecoder(actualName == null || actualName.isEmpty() ? mime : actualName,
-        hw, h265 ? "H265" : "H264");
       final boolean tightPipeline = built.lowLatency && actualName != null && !actualName.startsWith("OMX.");
+      boolean started = false;
       synchronized (lock) {
         inputQueue.clear();
+        decodeStartTime.clear();
         remotePtsByQueuePts.clear();
         maxInFlightFrames = tightPipeline ? IN_FLIGHT_LOW_LATENCY : IN_FLIGHT_NORMAL;
         inFlightTimeoutNs = tightPipeline ? IN_FLIGHT_ACQUIRE_TIMEOUT_NS : IN_FLIGHT_NORMAL_TIMEOUT_NS;
         inFlightFrames = 0;
-        lock.notifyAll();
         decodec = built.decoder;
+        try {
+          // 关键顺序：先赋值 decodec 再在锁内调用 start()，杜绝 start() 触发的初始 onInputBufferAvailable
+          // 因 codec != decodec 被丢弃（丢弃后 MediaCodec 不重发会导致 inputQueue 永久为空、解码卡死）。
+          built.decoder.start();
+          started = true;
+        } catch (Throwable ignored) {
+          decodec = null;
+        }
+        lock.notifyAll();
       }
+      if (!started) {
+        try { built.decoder.stop(); } catch (Throwable ignored) { }
+        try { built.decoder.release(); } catch (Throwable ignored) { }
+        continue;
+      }
+      VideoStats.setDecoder(actualName == null || actualName.isEmpty() ? mime : actualName,
+        hw, codecLabel());
       android.util.Log.i("Easycontrol_stream", "video decoder=" + (actualName == null || actualName.isEmpty() ? mime : actualName)
         + " decodeMode=" + decodeMode + " lowLatencyFormat=" + built.lowLatency + " maxInFlight=" + maxInFlightFrames);
       return;
@@ -362,7 +388,8 @@ public class ScrcpyVideoDecoder {
     return format;
   }
 
-  private MediaCodec buildAndStartDecoder(String codecName, String mime, MediaFormat format) throws Exception {
+  // 只 configure 不 start()；start() 由 createDecoder 在赋值 decodec 后在锁内执行，消除初始回调丢索引竞态
+  private MediaCodec buildConfiguredDecoder(String codecName, String mime, MediaFormat format) throws Exception {
     MediaCodec decoder = (codecName != null && !codecName.isEmpty())
       ? MediaCodec.createByCodecName(codecName) : MediaCodec.createDecoderByType(mime);
     try {
@@ -370,11 +397,11 @@ public class ScrcpyVideoDecoder {
         decoder.setCallback(callback, playHandler);
       else decoder.setCallback(callback);
       decoder.configure(format, surface, null, 0);
-      decoder.start();
       return decoder;
-    } catch (Exception e) {
-      try { decoder.release(); } catch (Exception ignored) { }
-      throw e;
+    } catch (Throwable e) {
+      try { decoder.stop(); } catch (Throwable ignored) { }
+      try { decoder.release(); } catch (Throwable ignored) { }
+      throw e instanceof Exception ? (Exception) e : new RuntimeException(e);
     }
   }
 

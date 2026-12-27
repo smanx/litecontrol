@@ -53,6 +53,16 @@ public class ClientPlayer {
       controller.setClientPlayer(this);
       // 单应用 START_APP 已在上面、readFrame 之前发出（避免构造阻塞导致应用无法启动）。
     } catch (Exception e) {
+      // 初始化视频首帧阶段目标编码器报错：弹「目标不支持当前编码格式」明确对话框，并静默关闭会话抑制通用断开提示
+      String codecErr = clientStream.checkTargetCodecError();
+      if (codecErr != null) {
+        String reqCodec = clientStream.getScrcpyStream() != null
+          ? clientStream.getScrcpyStream().effectiveVideoCodec : "h264";
+        StreamCodecErrorHelper.showCodecUnsupportedDialog(null, reqCodec);
+        top.saymzx.easycontrol.app.client.Client.markCodecFailureAndClose(uuid);
+        scrcpyPlayer = null;
+        return;
+      }
       PublicTools.logToast("player", "scrcpy: " + e.getMessage(), false);
       scrcpyPlayer = null;
     }

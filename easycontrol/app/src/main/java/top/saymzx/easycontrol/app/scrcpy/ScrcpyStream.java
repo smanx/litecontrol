@@ -52,6 +52,12 @@ public class ScrcpyStream {
   public final int audioCodecId;
   // 解码模式（0=硬解优先 1=软解优先 2=只硬解 3=只软解），传给 ScrcpyVideoDecoder 选择解码器候选
   public final int videoDecodeMode;
+  // 实际下发给服务端的视频编码格式（本机不支持所选编码时可能已回退为 h264）
+  public String effectiveVideoCodec = "h264";
+  // 本次服务端启动时刻（目标本地时间 MM-DD HH:MM:SS），供失败时过滤目标 logcat 只看本次启动后的报错
+  public volatile String serverLaunchStamp = "";
+
+  public top.saymzx.easycontrol.app.adb.Adb getAdb() { return adb; }
 
   public boolean isClosed = false;
   public final String startAppPackage;
@@ -186,6 +192,19 @@ public class ScrcpyStream {
       } catch (Exception ignored) {
       }
     }
+    // 编码格式按配置真正下发给服务端（h264/h265/av1）；主控无对应解码能力时提示并回退 H.264 保证能出图
+    String requestedCodec = device.getVideoCodec();
+    String effectiveCodec = requestedCodec;
+    if (!DecodecTools.isSupportCodec(requestedCodec, device.videoDecodeMode)) {
+      effectiveCodec = "h264";
+      final String unsupportedLabel = "av1".equals(requestedCodec) ? "AV1" : ("h265".equals(requestedCodec) ? "H.265" : "H.264");
+      AppData.uiHandler.post(() -> android.widget.Toast.makeText(AppData.applicationContext,
+        AppData.applicationContext.getString(R.string.toast_codec_fallback_h264, unsupportedLabel),
+        android.widget.Toast.LENGTH_LONG).show());
+    }
+    this.effectiveVideoCodec = effectiveCodec;
+    android.util.Log.i("Easycontrol_stream", "video_codec requested=" + requestedCodec + " effective=" + effectiveCodec);
+
     StringBuilder cmd = new StringBuilder();
     cmd.append("CLASSPATH=").append(remotePath).append(" app_process / com.genymobile.scrcpy.Server ")
        .append(SERVER_VERSION).append(" ")
@@ -206,7 +225,7 @@ public class ScrcpyStream {
        // 设为 0 让编码器跟随面板实际节奏出帧，可恢复 60fps 与低延迟；选择 90 或其他限帧值时保持不变。
        .append("max_fps=").append(device.lightOffOnConnect && device.maxFps == 60 ? 0 : device.maxFps).append(" ")
        // 视频编码格式：按配置的"使用H265"决定，设备不支持 H265 硬解时回退 H264 避免花屏。
-        .append("video_codec=").append((device.useH265 && DecodecTools.isSupportH265(device.videoDecodeMode)) ? "h265" : "h264").append(" ")
+        .append("video_codec=").append(effectiveCodec).append(" ")
        // raw PCM：绕过 AAC 编解码算法延迟（AAC-LC 通常 1024~2048 samples ≈ 21~43ms）
        .append("audio_codec=raw ")
        // 关键帧策略：2 秒自然 IDR 间隔（供极端滞后跳关键帧追赶时快速命中），
@@ -272,6 +291,10 @@ public class ScrcpyStream {
     }
     // 用持续 shell 写入启动（保持 shell 连接打开，server 才能存活），这是本项目验证过的方式
     serverShell = adb.getShell();
+    try {
+      String st = adb.runAdbCmd("date '+%m-%d %H:%M:%S'");
+      if (st != null) serverLaunchStamp = st.trim();
+    } catch (Exception ignored) { }
     serverShell.write(ByteBuffer.wrap((cmd.toString() + " \n").getBytes()));
 
     // 4. 等待 server 起来并接受三个连接（server 接受顺序：video, audio, control）

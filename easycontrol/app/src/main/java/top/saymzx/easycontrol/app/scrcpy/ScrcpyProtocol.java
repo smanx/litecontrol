@@ -17,6 +17,13 @@ public final class ScrcpyProtocol {
   // ===== 流头 codec id（4 字节大端，对应 scrcpy AudioCodec/VideoCodec 的 id）=====
   public static final int CODEC_H264 = 0x68323634; // "h264"
   public static final int CODEC_H265 = 0x68323635; // "h265"
+  public static final int CODEC_AV1 = 0x00617631;  // "\0av1"（scrcpy VideoCodec.AV1 = 0x00_61_76_31）
+
+  public static String videoCodecName(int codecId) {
+    if (codecId == CODEC_H265) return "h265";
+    if (codecId == CODEC_AV1) return "av1";
+    return "h264";
+  }
   // 注意：scrcpy 的音频 id 是小写入 4 字节（高位可为 0），旧值 "OPUS"/"RAW\0" 是错的，
   // 之前被 "非 OPUS 即 AAC" 的兜底掩盖。切 raw 必须修正。
   public static final int CODEC_OPUS = 0x6f707573; // "opus"

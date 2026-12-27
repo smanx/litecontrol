@@ -108,8 +108,12 @@ public class Client {
         runPowerActions(device, true);
       }
       if (!bool) {
-        // 虚拟屏模式失败多为被控端 Android 15 的 ADD_TRUSTED_DISPLAY 权限限制
-        if (device.castMode != top.saymzx.easycontrol.app.entity.CastMode.MIRROR) {
+        if (clientStream != null && clientStream.lastCodecError != null) {
+          // 被控端不支持当前编码格式：弹明确提示框，不再叠加扩展屏/通用报错提示
+          top.saymzx.easycontrol.app.client.tools.StreamCodecErrorHelper.showCodecUnsupportedDialog(
+            host, clientStream.lastCodecError);
+        } else if (device.castMode != top.saymzx.easycontrol.app.entity.CastMode.MIRROR) {
+          // 非镜像（扩展屏/单应用）失败提示：可能与系统虚拟屏限制、权限或连接异常有关，不绑定特定安卓版本
           AppData.uiHandler.post(() -> android.widget.Toast.makeText(
             AppData.applicationContext, R.string.toast_virtual_display_fail, android.widget.Toast.LENGTH_LONG).show());
         }
@@ -196,7 +200,7 @@ public class Client {
       try { Thread.sleep(80); } catch (InterruptedException ignored) {}
       Integer effectiveMaxSize = null;
       try {
-        int decoderMax = top.saymzx.easycontrol.app.client.decode.DecodecTools.getVideoDecoderMaxDimension(device.useH265, device.videoDecodeMode);
+        int decoderMax = top.saymzx.easycontrol.app.client.decode.DecodecTools.getVideoDecoderMaxDimension(device.getVideoCodec(), device.videoDecodeMode);
         int targetW = 0, targetH = 0;
         if (hasCustomResolution) {
           // 扩展屏/单应用自定义分辨率：由虚拟屏 new_display 尺寸决定
@@ -333,7 +337,7 @@ public class Client {
         && cur.ppi == target.ppi
         && cur.maxFps == target.maxFps
         && cur.maxVideoBit == target.maxVideoBit
-        && cur.useH265 == target.useH265
+        && cur.getVideoCodec().equals(target.getVideoCodec())
         && cur.videoDecodeMode == target.videoDecodeMode
         && cur.isAudio == target.isAudio;
   }
@@ -385,6 +389,13 @@ public class Client {
     Client client = allClient.get(uuid);
     if (client == null) return null;
     return client.clientController;
+  }
+
+  // 判定目标编码不支持时静默关闭会话（不弹「连接断开」、不触发自动重连；close(null) 内部不做任何 Toast）
+  public static void markCodecFailureAndClose(String uuid) {
+    Client client = allClient.get(uuid);
+    if (client == null || client.isClosed) return;
+    new Thread(() -> client.close(null), "easycontrol-codec-close").start();
   }
 
   public static void sendAction(String uuid, String action, ByteBuffer byteBuffer, int delay) {

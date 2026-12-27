@@ -22,7 +22,27 @@ public class Device {
   public int streamMaxWidth = 0;
   public int maxFps = 60;
   public int maxVideoBit = 10;
+  // 旧布尔开关仅作数据库/备份兼容保留；新代码统一用 videoCodec（"h264"/"h265"/"av1"），空串表示按 useH265 迁移或默认 h264
   public boolean useH265 = false;
+  public String videoCodec = "";
+
+  public String getVideoCodec() {
+    return normalizeVideoCodec();
+  }
+
+  public String normalizeVideoCodec() {
+    if (!"h264".equals(videoCodec) && !"h265".equals(videoCodec) && !"av1".equals(videoCodec)) {
+      videoCodec = useH265 ? "h265" : "h264";
+    }
+    useH265 = "h265".equals(videoCodec);
+    return videoCodec;
+  }
+
+  public void setVideoCodec(String codec) {
+    if (!"h264".equals(codec) && !"h265".equals(codec) && !"av1".equals(codec)) codec = "h264";
+    this.videoCodec = codec;
+    this.useH265 = "h265".equals(codec);
+  }
   // 解码模式：0=硬解优先(默认) 1=软解优先 2=只硬解 3=只软解
   public static final int DECODE_HW_FIRST = 0;
   public static final int DECODE_SW_FIRST = 1;
@@ -122,6 +142,7 @@ public class Device {
     newDevice.maxFps = maxFps;
     newDevice.maxVideoBit = maxVideoBit;
     newDevice.useH265 = useH265;
+    newDevice.videoCodec = videoCodec;
     newDevice.videoDecodeMode = videoDecodeMode;
     newDevice.connectOnStart = connectOnStart;
     newDevice.customResolutionOnConnect = customResolutionOnConnect;

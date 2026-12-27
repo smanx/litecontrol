@@ -21,7 +21,8 @@ public class DbHelper extends SQLiteOpenHelper {
   // 升到 31：新增连接后/断开后 ADB 操作字段（亮屏/熄屏/锁屏/解锁 + 连接后延迟）
   // 升到 36：新增码流最大宽度 streamMaxWidth（独立限制视频码流分辨率长边）
   // 升到 37：新增 videoDecodeMode（0=硬解优先 1=软解优先 2=只硬解 3=只软解，默认 0）
-  private static final int version = 37;
+  // 升到 38：新增 videoCodec（"h264"/"h265"/"av1"，替代旧 useH265 开关，兼容保留旧列）
+  private static final int version = 38;
   private final String tableName = "DevicesDb";
 
   public DbHelper(Context context) {
@@ -48,6 +49,7 @@ public class DbHelper extends SQLiteOpenHelper {
     stringBuilder.append("maxVideoBit integer,");
     stringBuilder.append("useH265 integer,");
     stringBuilder.append("videoDecodeMode integer,");
+    stringBuilder.append("videoCodec text,");
     stringBuilder.append("connectOnStart integer,");
     stringBuilder.append("customResolutionOnConnect integer,");
     stringBuilder.append("wakeOnConnect integer,");
@@ -197,6 +199,7 @@ public class DbHelper extends SQLiteOpenHelper {
   }
 
   private ContentValues getValues(Device device) {
+    device.normalizeVideoCodec();
     // 旧配置迁移：旧版断开时三项(锁屏/息屏/恢复背光)映射到新版断开后 ADB 四项。
     // 仅当新字段均为默认值、且旧字段有值时迁移，避免覆盖用户已设置的新配置。
     if (!device.wakeOnCloseAdb && !device.sleepOnCloseAdb && !device.lockOnCloseAdb && !device.unlockOnCloseAdb) {
@@ -221,6 +224,7 @@ public class DbHelper extends SQLiteOpenHelper {
     values.put("maxVideoBit", device.maxVideoBit);
     values.put("useH265", device.useH265 ? 1 : 0);
     values.put("videoDecodeMode", device.videoDecodeMode);
+    values.put("videoCodec", device.getVideoCodec());
     values.put("connectOnStart", device.connectOnStart ? 1 : 0);
     values.put("customResolutionOnConnect", device.customResolutionOnConnect ? 1 : 0);
     values.put("wakeOnConnect", device.wakeOnConnect ? 1 : 0);
@@ -320,6 +324,10 @@ public class DbHelper extends SQLiteOpenHelper {
         }
         case "videoDecodeMode": {
           device.videoDecodeMode = cursor.getInt(i);
+          break;
+        }
+        case "videoCodec": {
+          device.videoCodec = cursor.getString(i);
           break;
         }
         case "connectOnStart": {
@@ -473,6 +481,7 @@ public class DbHelper extends SQLiteOpenHelper {
       }
     }
     mergeLegacyStreamMaxWidth(device);
+    device.normalizeVideoCodec();
     return device;
   }
 
@@ -505,7 +514,8 @@ public class DbHelper extends SQLiteOpenHelper {
     o.put("maxSize", d.maxSize);
     o.put("maxFps", d.maxFps);
     o.put("maxVideoBit", d.maxVideoBit);
-    o.put("useH265", d.useH265);
+    o.put("useH265", d.getVideoCodec().equals("h265"));
+    o.put("videoCodec", d.getVideoCodec());
     o.put("videoDecodeMode", d.videoDecodeMode);
     o.put("connectOnStart", d.connectOnStart);
     o.put("customResolutionOnConnect", d.customResolutionOnConnect);
@@ -569,6 +579,8 @@ public class DbHelper extends SQLiteOpenHelper {
     d.maxFps = o.optInt("maxFps", 60);
     d.maxVideoBit = o.optInt("maxVideoBit", 10);
     d.useH265 = o.optBoolean("useH265", false);
+    String vc = o.optString("videoCodec", "");
+    d.setVideoCodec(vc.isEmpty() ? (d.useH265 ? "h265" : "h264") : vc);
     int vdm = o.optInt("videoDecodeMode", 0);
     d.videoDecodeMode = (vdm < 0 || vdm > 3) ? 0 : vdm;
     d.connectOnStart = o.optBoolean("connectOnStart", false);

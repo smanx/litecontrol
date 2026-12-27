@@ -191,6 +191,13 @@
   <string name="device_max_video_bit">Bitrate</string>
   <string name="device_max_video_bit_detail">Set stream bitrate. Suggested = 10, high value may increases latency.</string>
   <string name="device_use_h265">H265</string>
+  <string name="device_video_codec">Codec</string>
+  <string name="device_video_codec_detail">H.264 is most compatible, H.265 is smaller, AV1 requires decoder support</string>
+  <string name="toast_codec_fallback_h264">This device cannot decode %1$s; falling back to H.264 for this session</string>
+  <string name="codec_unsupported_title">Target does not support current codec</string>
+  <string name="codec_unsupported_subtitle">Requested codec: %1$s</string>
+  <string name="codec_unsupported_message">The target device cannot stream with the %1$s encoder. Please switch Codec to %2$s in the device settings and retry.</string>
+  <string name="codec_unsupported_ok">Got it</string>
   <string name="device_decode_mode">Decode mode</string>
   <string name="device_decode_mode_detail">Software decode can lower latency but uses more power; strict modes never fall back</string>
   <string name="device_decode_hw_first">Prefer HW (default)</string>
@@ -245,7 +252,7 @@
   <!-- Auto-lower resolution when target exceeds local decoder limit -->
   <string name="reduce_toast">Target resolution exceeds this device\'s decoding capability; resolution was lowered automatically (longest side %1$d) for smooth playback.</string>
   <string name="toast_connect_server">Failed to connect</string>
-  <string name="toast_virtual_display_fail">Late Android 15 builds do not support virtual display; try adb root</string>
+  <string name="toast_virtual_display_fail">Target does not support extended display or virtual display creation failed</string>
   <string name="toast_stream_closed">Disconnected</string>
   <string name="toast_float_per">Need floating window permission</string>
 

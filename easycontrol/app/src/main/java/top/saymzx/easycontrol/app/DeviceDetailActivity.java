@@ -296,8 +296,21 @@ public class DeviceDetailActivity extends Activity {
       }));
     codec.addRow(maxBitRow);
 
-    addSwitch(codec, R.string.device_use_h265, R.string.device_use_h265_detail,
-      device.useH265, v -> device.useH265 = v);
+    // 编码格式：H.264 / H.265 / AV1（默认 H.264）
+    final String[] codecValues = {"h264", "h265", "av1"};
+    final String[] codecLabels = {"H.264", "H.265", "AV1"};
+    final int[] codecIdx = {Math.max(0, java.util.Arrays.asList(codecValues).indexOf(device.getVideoCodec()))};
+    SettingChoiceRow codecFormatRow = new SettingChoiceRow(this)
+      .setTitle(getString(R.string.device_video_codec))
+      .setDetail(getString(R.string.device_video_codec_detail))
+      .setValue(codecLabels[codecIdx[0]]);
+    codecFormatRow.setOnClickListener(v -> ChoicePicker.show(this, false, getString(R.string.device_video_codec),
+      codecLabels, codecIdx[0], index -> {
+        device.setVideoCodec(codecValues[index]);
+        codecIdx[0] = index;
+        codecFormatRow.setValue(codecLabels[index]);
+      }));
+    codec.addRow(codecFormatRow);
     final String[] decodeModes = {
       getString(R.string.device_decode_hw_first),
       getString(R.string.device_decode_sw_first),
@@ -511,7 +524,7 @@ public class DeviceDetailActivity extends Activity {
 
   private static void applyConfig(Device d, Device cfg) {
     d.maxFps = cfg.maxFps; d.maxVideoBit = cfg.maxVideoBit; d.maxSize = cfg.maxSize;
-    d.useH265 = cfg.useH265; d.ppi = cfg.ppi;
+    d.setVideoCodec(cfg.getVideoCodec()); d.ppi = cfg.ppi;
     d.videoDecodeMode = cfg.videoDecodeMode;
     d.customResolutionOnConnect = cfg.customResolutionOnConnect;
     d.customResolutionWidth = cfg.customResolutionWidth; d.customResolutionHeight = cfg.customResolutionHeight;

@@ -161,7 +161,7 @@ public class ScrcpyPlayer {
     ScrcpyProtocol.Frame firstVideo = readFrame(stream.videoStream);
     ByteBuffer csd0 = ByteBuffer.wrap(firstVideo.data, 0, firstVideo.size);
     videoDecoder = new ScrcpyVideoDecoder(stream.videoWidth, stream.videoHeight,
-      stream.videoCodecId == ScrcpyProtocol.CODEC_H265, csd0, null, videoSurface, playHandler,
+      ScrcpyProtocol.videoCodecName(stream.videoCodecId), csd0, null, videoSurface, playHandler,
       stream.videoDecodeMode);
     ClientController frameController = Client.getClientController(uuid);
     videoDecoder.setOnFrameRendered(() -> {
@@ -221,8 +221,9 @@ public class ScrcpyPlayer {
     // 对齐 scrcpy 官方 --turn-screen-off：视频流就绪后发一次 SET_DISPLAY_POWER(false)，
     // server 关屏并注册 cleanUp，退出时自动恢复屏幕（需 cleanup=true）。
     if (turnScreenOff) sendControl(ScrcpyProtocol.setDisplayPower(false));
-    // 请求 server 立即产生关键帧，解决刚连接时花屏（P 帧缺少参考帧）
-    sendControl(ScrcpyProtocol.resetVideo());
+    // 注意：服务端初始推流本身就是以 config + IDR 关键帧开始的，启动时无需再发 resetVideo()。
+    // 在部分老设备（如 Android 8 PowerVR 编码器）上启动瞬间重建编码器会导致重置后采集停帧；
+    // resetVideo 仅在 Surface 丢失/重建等必要时调用（见 setSurface）。
   }
 
   // 输入端极端滞后追赶（音画同步开启时生效）：仅当视频帧在送入解码器前已比当前声音慢超过 300ms 时，
@@ -279,6 +280,16 @@ public class ScrcpyPlayer {
     } catch (Exception e) {
       if (!closed) {
         PublicTools.logToast("scrcpy", "video: " + e.getMessage(), false);
+        // 起播初期目标编码器异常断流：查询服务端编码器错误，命中则弹明确提示并静默关闭（压制通用「连接断开」与自动重连）
+        if (videoInputFrames.get() < 10L) {
+          String codecErr = top.saymzx.easycontrol.app.client.tools.StreamCodecErrorHelper
+            .findTargetCodecError(stream.getAdb(), stream.serverLaunchStamp);
+          if (codecErr != null) {
+            top.saymzx.easycontrol.app.client.tools.StreamCodecErrorHelper
+              .showCodecUnsupportedDialog(null, stream.effectiveVideoCodec);
+            top.saymzx.easycontrol.app.client.Client.markCodecFailureAndClose(uuid);
+          }
+        }
         // 直连 TCP 模式下没有 Adb.handleIn 统一收尾，流断开时主动关闭整个 ScrcpyStream，
         // 让 ClientStream.isConnectionLost 触发自动重连，避免画面停住/黑屏不恢复
         stream.close();

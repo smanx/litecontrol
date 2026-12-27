@@ -35,6 +35,18 @@ public class ClientStream {
   // scrcpy 后端
   private ScrcpyStream scrcpyStream;
   public ScrcpyStream getScrcpyStream() { return scrcpyStream; }
+  // 非 null 表示已判定被控端不支持所选编码（值为请求的编码 h264/h265/av1），供 Client 展示明确提示框
+  public volatile String lastCodecError = null;
+  private volatile String connectStartStamp = "";
+
+  public String checkTargetCodecError() {
+    top.saymzx.easycontrol.app.scrcpy.ScrcpyStream s = scrcpyStream;
+    if (s != null) {
+      String stamp = s.serverLaunchStamp != null && !s.serverLaunchStamp.isEmpty() ? s.serverLaunchStamp : connectStartStamp;
+      return StreamCodecErrorHelper.findTargetCodecError(s.getAdb(), stamp);
+    }
+    return StreamCodecErrorHelper.findTargetCodecError(adb, connectStartStamp);
+  }
 
   // 检测 ADB 连接是否已丢失：被控端休眠/系统后台管控会重置 TCP socket，
   // 此时 Adb.handleIn 异常关闭所有 BufferStream，controlStream.isClosed() 变 true。
@@ -73,9 +85,25 @@ public class ClientStream {
         // 每个投屏实例唯一 scid，使同一被控端可同时建立多个独立数据流
         int scid = device.uuid.hashCode() & 0x7fffffff;
         if (scid == 0) scid = 1;
+        try {
+          String st = adb.runAdbCmd("date '+%m-%d %H:%M:%S'");
+          if (st != null) this.connectStartStamp = st.trim();
+        } catch (Exception ignored) { }
         scrcpyStream = new ScrcpyStream(device, device.isAudio, maxSizeOverride, scid);
         handle.run(true);
       } catch (Exception e) {
+        // 优先诊断是否为被控端不支持所选编码格式（服务端编码器初始化失败）
+        String codecErr = StreamCodecErrorHelper.findTargetCodecError(adb,
+          scrcpyStream != null && scrcpyStream.serverLaunchStamp != null && !scrcpyStream.serverLaunchStamp.isEmpty()
+            ? scrcpyStream.serverLaunchStamp : connectStartStamp);
+        if (codecErr != null) {
+          lastCodecError = device.getVideoCodec();
+          android.util.Log.w("Easycontrol_stream", "target codec unsupported detected: " + codecErr);
+          try { if (scrcpyStream != null) scrcpyStream.close(); } catch (Exception ignored) { }
+          // 不弹通用 "stream:java.lang.Exception..." 原始异常 Toast，由 Client 统一弹明确提示框
+          handle.run(false);
+          return;
+        }
         // 虚拟屏模式失败时只弹友好提示（由 Client 回调），不叠加原始异常
         if (device.castMode == top.saymzx.easycontrol.app.entity.CastMode.MIRROR)
           PublicTools.logToast("stream", e.toString(), true);
