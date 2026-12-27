@@ -298,6 +298,24 @@ public class DeviceDetailActivity extends Activity {
 
     addSwitch(codec, R.string.device_use_h265, R.string.device_use_h265_detail,
       device.useH265, v -> device.useH265 = v);
+    final String[] decodeModes = {
+      getString(R.string.device_decode_hw_first),
+      getString(R.string.device_decode_sw_first),
+      getString(R.string.device_decode_hw_only),
+      getString(R.string.device_decode_sw_only)
+    };
+    final int[] decodeModeIdx = {Math.max(0, Math.min(3, device.videoDecodeMode))};
+    SettingChoiceRow decodeModeRow = new SettingChoiceRow(this)
+      .setTitle(getString(R.string.device_decode_mode))
+      .setDetail(getString(R.string.device_decode_mode_detail))
+      .setValue(decodeModes[decodeModeIdx[0]]);
+    decodeModeRow.setOnClickListener(v -> ChoicePicker.show(this, false, getString(R.string.device_decode_mode),
+      decodeModes, decodeModeIdx[0], index -> {
+        device.videoDecodeMode = index;
+        decodeModeIdx[0] = index;
+        decodeModeRow.setValue(decodeModes[index]);
+      }));
+    codec.addRow(decodeModeRow);
     addSwitch(codec, R.string.device_is_audio, R.string.device_is_audio_detail,
       device.isAudio, v -> device.isAudio = v);
 
@@ -494,6 +512,7 @@ public class DeviceDetailActivity extends Activity {
   private static void applyConfig(Device d, Device cfg) {
     d.maxFps = cfg.maxFps; d.maxVideoBit = cfg.maxVideoBit; d.maxSize = cfg.maxSize;
     d.useH265 = cfg.useH265; d.ppi = cfg.ppi;
+    d.videoDecodeMode = cfg.videoDecodeMode;
     d.customResolutionOnConnect = cfg.customResolutionOnConnect;
     d.customResolutionWidth = cfg.customResolutionWidth; d.customResolutionHeight = cfg.customResolutionHeight;
     d.isAudio = cfg.isAudio; d.listenClip = cfg.listenClip;

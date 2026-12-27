@@ -191,6 +191,13 @@
   <string name="device_max_video_bit">最大码率</string>
   <string name="device_max_video_bit_detail">码率越大视频损失越小体积越大，建议设置为10，过高会导致延迟增加</string>
   <string name="device_use_h265">使用H265</string>
+  <string name="device_decode_mode">解码模式</string>
+  <string name="device_decode_mode_detail">软解在部分机型延迟更低但更耗电，只模式不回退</string>
+  <string name="device_decode_hw_first">硬解优先（默认）</string>
+  <string name="device_decode_sw_first">软解优先</string>
+  <string name="device_decode_hw_only">只硬解</string>
+  <string name="device_decode_sw_only">只软解</string>
+  <string name="toast_decode_mode_unavailable">当前解码模式下无可用解码器或启动失败</string>
   <string name="device_use_h265_detail">使用H265，视频体积小延迟低，若画面异常可尝试关闭</string>
   <string name="device_connect_on_start">软件启动时打开</string>
   <string name="device_connect_on_start_detail">软件启动时自动连接该设备，可以设置多个设备自启动</string>

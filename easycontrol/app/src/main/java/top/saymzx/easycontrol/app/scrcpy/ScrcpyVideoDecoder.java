@@ -28,6 +28,8 @@ public class ScrcpyVideoDecoder {
   private ByteBuffer csd0Copy;
   private ByteBuffer csd1Copy;
   private final boolean h265;
+  // 解码模式（0=硬解优先 1=软解优先 2=只硬解 3=只软解），决定 createDecoder 遍历的候选顺序与是否跨类回退
+  private final int decodeMode;
   private final Handler playHandler;
   private int width;
   private int height;
@@ -212,8 +214,9 @@ public class ScrcpyVideoDecoder {
   }
 
   public ScrcpyVideoDecoder(int width, int height, boolean h265, ByteBuffer csd0, ByteBuffer csd1,
-                            Surface surface, Handler playHandler) throws Exception {
+                            Surface surface, Handler playHandler, int decodeMode) throws Exception {
     this.h265 = h265;
+    this.decodeMode = decodeMode;
     this.surface = surface;
     this.playHandler = playHandler;
     this.width = width;
@@ -224,57 +227,68 @@ public class ScrcpyVideoDecoder {
     createDecoder(this.csd0Copy, this.csd1Copy);
   }
 
-  private void createDecoder(ByteBuffer csd0, ByteBuffer csd1) throws Exception {
-    String mime = h265 ? MediaFormat.MIMETYPE_VIDEO_HEVC : MediaFormat.MIMETYPE_VIDEO_AVC;
-    String codecName = DecodecTools.getVideoDecoder(h265);
-    // 记录解码器信息供性能面板显示：名称含 google/android 的是软解，否则视为硬解；
-    // 名称为空表示 fallback 到 createDecoderByType（可能是软解）
-    boolean hw = codecName != null && !codecName.isEmpty()
-      && !codecName.toLowerCase(java.util.Locale.ROOT).contains("google")
-      && !codecName.toLowerCase(java.util.Locale.ROOT).contains("android");
-    VideoStats.setDecoder(codecName == null || codecName.isEmpty() ? mime : codecName,
-      hw, h265 ? "H265" : "H264");
-    MediaCodec newDecoder = null;
-    boolean lowLatency = false;
-    // 1) API 30+ 对所有解码器（含 OMX.*）尝试 KEY_LOW_LATENCY=1 + 实时优先级 + 高 operating-rate；失败再逐级回退
+  private static class DecoderBuild {
+    MediaCodec decoder;
+    boolean lowLatency;
+  }
+
+  // 针对单个候选解码器依次尝试三档格式配置，全部失败返回 null（不抛出，便于继续试下一个候选）
+  private DecoderBuild buildForCandidate(String codecName, String mime, ByteBuffer csd0, ByteBuffer csd1) {
+    DecoderBuild out = new DecoderBuild();
+    // 1) API 30+ 对候选尝试 KEY_LOW_LATENCY=1 + 实时优先级 + 高 operating-rate
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
       && codecName != null && !codecName.isEmpty()
       && !LOW_LATENCY_UNSUPPORTED.contains(codecName)) {
       try {
-        newDecoder = buildAndStartDecoder(codecName, mime, createLowLatencyFormat(mime, csd0, csd1, true));
-        lowLatency = true;
+        out.decoder = buildAndStartDecoder(codecName, mime, createLowLatencyFormat(mime, csd0, csd1, true));
+        out.lowLatency = true;
+        return out;
       } catch (Throwable ignored) {
         LOW_LATENCY_UNSUPPORTED.add(codecName);
-        newDecoder = null;
       }
     }
-    // 2) 回退到不带 KEY_LOW_LATENCY、但带实时优先级与高 operating-rate 的格式（老解码器常支持 priority 而不支持 low-latency）
-    if (newDecoder == null) {
-      try {
-        newDecoder = buildAndStartDecoder(codecName, mime, createLowLatencyFormat(mime, csd0, csd1, false));
-      } catch (Throwable ignored) {
-        newDecoder = null;
+    // 2) 带实时优先级与高 operating-rate（不含 KEY_LOW_LATENCY）
+    try {
+      out.decoder = buildAndStartDecoder(codecName, mime, createLowLatencyFormat(mime, csd0, csd1, false));
+      return out;
+    } catch (Throwable ignored) {
+    }
+    // 3) 最基础格式兜底
+    try {
+      out.decoder = buildAndStartDecoder(codecName, mime, createFormat(mime, csd0, csd1));
+      return out;
+    } catch (Throwable ignored) {
+      return null;
+    }
+  }
+
+  private void createDecoder(ByteBuffer csd0, ByteBuffer csd1) throws Exception {
+    String mime = h265 ? MediaFormat.MIMETYPE_VIDEO_HEVC : MediaFormat.MIMETYPE_VIDEO_AVC;
+    java.util.ArrayList<String> candidates = DecodecTools.getVideoDecoderCandidates(h265, decodeMode);
+    for (String candidate : candidates) {
+      DecoderBuild built = buildForCandidate(candidate, mime, csd0, csd1);
+      if (built == null || built.decoder == null) continue;
+      String actualName = built.decoder.getName();
+      // HUD 软硬解标记按实际成功创建的解码器名判定，优先模式发生跨类回退时显示也准确
+      boolean hw = actualName != null && !actualName.isEmpty() && !DecodecTools.isSoftwareCodecName(actualName)
+        && !actualName.toLowerCase(java.util.Locale.ROOT).contains("android");
+      VideoStats.setDecoder(actualName == null || actualName.isEmpty() ? mime : actualName,
+        hw, h265 ? "H265" : "H264");
+      final boolean tightPipeline = built.lowLatency && actualName != null && !actualName.startsWith("OMX.");
+      synchronized (lock) {
+        inputQueue.clear();
+        remotePtsByQueuePts.clear();
+        maxInFlightFrames = tightPipeline ? IN_FLIGHT_LOW_LATENCY : IN_FLIGHT_NORMAL;
+        inFlightTimeoutNs = tightPipeline ? IN_FLIGHT_ACQUIRE_TIMEOUT_NS : IN_FLIGHT_NORMAL_TIMEOUT_NS;
+        inFlightFrames = 0;
+        lock.notifyAll();
+        decodec = built.decoder;
       }
+      android.util.Log.i("Easycontrol_stream", "video decoder=" + (actualName == null || actualName.isEmpty() ? mime : actualName)
+        + " decodeMode=" + decodeMode + " lowLatencyFormat=" + built.lowLatency + " maxInFlight=" + maxInFlightFrames);
+      return;
     }
-    // 3) 最基础格式兜底，保证老设备兼容性
-    if (newDecoder == null) {
-      MediaFormat format = createFormat(mime, csd0, csd1);
-      newDecoder = buildAndStartDecoder(codecName, mime, format);
-    }
-    // 紧 2 帧在途限制仅用于 Codec2 低延迟解码器（普通 OMX 解码器依赖多帧流水线，压 2 帧会频繁超时掉帧）；
-    // 其余解码器使用 5 帧上限 + 80ms 超时兜底，兼顾低延迟与兼容稳定性。
-    final boolean tightPipeline = lowLatency && codecName != null && !codecName.startsWith("OMX.");
-    synchronized (lock) {
-      inputQueue.clear();
-      remotePtsByQueuePts.clear();
-      maxInFlightFrames = tightPipeline ? IN_FLIGHT_LOW_LATENCY : IN_FLIGHT_NORMAL;
-      inFlightTimeoutNs = tightPipeline ? IN_FLIGHT_ACQUIRE_TIMEOUT_NS : IN_FLIGHT_NORMAL_TIMEOUT_NS;
-      inFlightFrames = 0;
-      lock.notifyAll();
-      decodec = newDecoder;
-    }
-    android.util.Log.i("Easycontrol_stream", "video decoder=" + (codecName == null || codecName.isEmpty() ? mime : codecName)
-      + " lowLatencyFormat=" + lowLatency + " maxInFlight=" + maxInFlightFrames);
+    throw new Exception(AppData.applicationContext.getString(top.saymzx.easycontrol.app.R.string.toast_decode_mode_unavailable));
   }
 
   private MediaFormat createLowLatencyFormat(String mime, ByteBuffer csd0, ByteBuffer csd1, boolean withLowLatencyKey) {

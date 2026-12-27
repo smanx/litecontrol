@@ -196,7 +196,7 @@ public class Client {
       try { Thread.sleep(80); } catch (InterruptedException ignored) {}
       Integer effectiveMaxSize = null;
       try {
-        int decoderMax = top.saymzx.easycontrol.app.client.decode.DecodecTools.getVideoDecoderMaxDimension(device.useH265);
+        int decoderMax = top.saymzx.easycontrol.app.client.decode.DecodecTools.getVideoDecoderMaxDimension(device.useH265, device.videoDecodeMode);
         int targetW = 0, targetH = 0;
         if (hasCustomResolution) {
           // 扩展屏/单应用自定义分辨率：由虚拟屏 new_display 尺寸决定
@@ -334,6 +334,7 @@ public class Client {
         && cur.maxFps == target.maxFps
         && cur.maxVideoBit == target.maxVideoBit
         && cur.useH265 == target.useH265
+        && cur.videoDecodeMode == target.videoDecodeMode
         && cur.isAudio == target.isAudio;
   }
 

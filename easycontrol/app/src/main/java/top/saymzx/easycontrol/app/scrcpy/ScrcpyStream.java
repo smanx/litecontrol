@@ -50,6 +50,8 @@ public class ScrcpyStream {
   public volatile int videoHeight;
   public final int videoCodecId;
   public final int audioCodecId;
+  // 解码模式（0=硬解优先 1=软解优先 2=只硬解 3=只软解），传给 ScrcpyVideoDecoder 选择解码器候选
+  public final int videoDecodeMode;
 
   public boolean isClosed = false;
   public final String startAppPackage;
@@ -68,6 +70,7 @@ public class ScrcpyStream {
   // scid：实例唯一 id（-1 表示传统单实例 socket 名 "scrcpy"）
   public ScrcpyStream(Device device, boolean withAudio, Integer maxSizeOverride, int scid) throws Exception {
     this.scid = scid;
+    this.videoDecodeMode = device.videoDecodeMode;
     this.isMirror = device.castMode == top.saymzx.easycontrol.app.entity.CastMode.MIRROR;
     this.useDirect = !device.isLinkDevice();
     // 直连 TCP 模式：video/audio/control 走独立 TCP 连接，不再需要额外 ADB 连接分流
@@ -203,7 +206,7 @@ public class ScrcpyStream {
        // 设为 0 让编码器跟随面板实际节奏出帧，可恢复 60fps 与低延迟；选择 90 或其他限帧值时保持不变。
        .append("max_fps=").append(device.lightOffOnConnect && device.maxFps == 60 ? 0 : device.maxFps).append(" ")
        // 视频编码格式：按配置的"使用H265"决定，设备不支持 H265 硬解时回退 H264 避免花屏。
-        .append("video_codec=").append((device.useH265 && DecodecTools.isSupportH265()) ? "h265" : "h264").append(" ")
+        .append("video_codec=").append((device.useH265 && DecodecTools.isSupportH265(device.videoDecodeMode)) ? "h265" : "h264").append(" ")
        // raw PCM：绕过 AAC 编解码算法延迟（AAC-LC 通常 1024~2048 samples ≈ 21~43ms）
        .append("audio_codec=raw ")
        // 关键帧策略：2 秒自然 IDR 间隔（供极端滞后跳关键帧追赶时快速命中），

@@ -20,7 +20,8 @@ public class DbHelper extends SQLiteOpenHelper {
   // 升到 32：新增分辨率预检已决策标记 resolutionChecked（下次投屏跳过预检弹窗）
   // 升到 31：新增连接后/断开后 ADB 操作字段（亮屏/熄屏/锁屏/解锁 + 连接后延迟）
   // 升到 36：新增码流最大宽度 streamMaxWidth（独立限制视频码流分辨率长边）
-  private static final int version = 36;
+  // 升到 37：新增 videoDecodeMode（0=硬解优先 1=软解优先 2=只硬解 3=只软解，默认 0）
+  private static final int version = 37;
   private final String tableName = "DevicesDb";
 
   public DbHelper(Context context) {
@@ -46,6 +47,7 @@ public class DbHelper extends SQLiteOpenHelper {
     stringBuilder.append("maxFps integer,");
     stringBuilder.append("maxVideoBit integer,");
     stringBuilder.append("useH265 integer,");
+    stringBuilder.append("videoDecodeMode integer,");
     stringBuilder.append("connectOnStart integer,");
     stringBuilder.append("customResolutionOnConnect integer,");
     stringBuilder.append("wakeOnConnect integer,");
@@ -89,25 +91,35 @@ public class DbHelper extends SQLiteOpenHelper {
   @SuppressLint("Range")
   @Override
   public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-    if (oldVersion < version) {
-      // 获取旧数据（旧表可能没有 sortOrder 列，必须不用排序查询）
-      ArrayList<Device> devices = getAllUnsorted(db);
-      // 修改表名
-      db.execSQL("alter table " + tableName + " rename to tempTable");
-      // 新建新表
-      onCreate(db);
-      // 将数据搬移至新表
-      for (Device device : devices) {
-        // 新模型下未启用自定义分辨率即表示宽高为空
-        if (!device.customResolutionOnConnect) {
-          device.customResolutionWidth = 0;
-          device.customResolutionHeight = 0;
-        }
-        db.insert(tableName, null, getValues(device));
-      }
-      // 删除旧表
-      db.execSQL("drop table tempTable");
+    if (oldVersion != version) {
+      migrateTable(db);
     }
+  }
+
+  // 防止用户覆盖安装低版本 APK 时默认抛 SQLiteException 导致应用打不开；同样按当前表结构无损重建搬移数据
+  @Override
+  public void onDowngrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+    migrateTable(db);
+  }
+
+  private void migrateTable(SQLiteDatabase db) {
+    // 获取旧数据（旧表可能没有 sortOrder 列，必须不用排序查询）
+    ArrayList<Device> devices = getAllUnsorted(db);
+    // 修改表名
+    db.execSQL("alter table " + tableName + " rename to tempTable");
+    // 新建新表
+    onCreate(db);
+    // 将数据搬移至新表
+    for (Device device : devices) {
+      // 新模型下未启用自定义分辨率即表示宽高为空
+      if (!device.customResolutionOnConnect) {
+        device.customResolutionWidth = 0;
+        device.customResolutionHeight = 0;
+      }
+      db.insert(tableName, null, getValues(device));
+    }
+    // 删除旧表
+    db.execSQL("drop table tempTable");
   }
 
   // 读取数据库设备列表
@@ -208,6 +220,7 @@ public class DbHelper extends SQLiteOpenHelper {
     values.put("maxFps", device.maxFps);
     values.put("maxVideoBit", device.maxVideoBit);
     values.put("useH265", device.useH265 ? 1 : 0);
+    values.put("videoDecodeMode", device.videoDecodeMode);
     values.put("connectOnStart", device.connectOnStart ? 1 : 0);
     values.put("customResolutionOnConnect", device.customResolutionOnConnect ? 1 : 0);
     values.put("wakeOnConnect", device.wakeOnConnect ? 1 : 0);
@@ -303,6 +316,10 @@ public class DbHelper extends SQLiteOpenHelper {
         }
         case "useH265": {
           device.useH265 = cursor.getInt(i) == 1;
+          break;
+        }
+        case "videoDecodeMode": {
+          device.videoDecodeMode = cursor.getInt(i);
           break;
         }
         case "connectOnStart": {
@@ -489,6 +506,7 @@ public class DbHelper extends SQLiteOpenHelper {
     o.put("maxFps", d.maxFps);
     o.put("maxVideoBit", d.maxVideoBit);
     o.put("useH265", d.useH265);
+    o.put("videoDecodeMode", d.videoDecodeMode);
     o.put("connectOnStart", d.connectOnStart);
     o.put("customResolutionOnConnect", d.customResolutionOnConnect);
     o.put("wakeOnConnect", d.wakeOnConnect);
@@ -551,6 +569,8 @@ public class DbHelper extends SQLiteOpenHelper {
     d.maxFps = o.optInt("maxFps", 60);
     d.maxVideoBit = o.optInt("maxVideoBit", 10);
     d.useH265 = o.optBoolean("useH265", false);
+    int vdm = o.optInt("videoDecodeMode", 0);
+    d.videoDecodeMode = (vdm < 0 || vdm > 3) ? 0 : vdm;
     d.connectOnStart = o.optBoolean("connectOnStart", false);
     d.customResolutionOnConnect = o.optBoolean("customResolutionOnConnect", false);
     d.wakeOnConnect = o.optBoolean("wakeOnConnect", true);

@@ -161,7 +161,8 @@ public class ScrcpyPlayer {
     ScrcpyProtocol.Frame firstVideo = readFrame(stream.videoStream);
     ByteBuffer csd0 = ByteBuffer.wrap(firstVideo.data, 0, firstVideo.size);
     videoDecoder = new ScrcpyVideoDecoder(stream.videoWidth, stream.videoHeight,
-      stream.videoCodecId == ScrcpyProtocol.CODEC_H265, csd0, null, videoSurface, playHandler);
+      stream.videoCodecId == ScrcpyProtocol.CODEC_H265, csd0, null, videoSurface, playHandler,
+      stream.videoDecodeMode);
     ClientController frameController = Client.getClientController(uuid);
     videoDecoder.setOnFrameRendered(() -> {
       videoRenderedFrames.incrementAndGet();

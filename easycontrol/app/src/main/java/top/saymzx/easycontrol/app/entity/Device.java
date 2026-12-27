@@ -23,6 +23,12 @@ public class Device {
   public int maxFps = 60;
   public int maxVideoBit = 10;
   public boolean useH265 = false;
+  // 解码模式：0=硬解优先(默认) 1=软解优先 2=只硬解 3=只软解
+  public static final int DECODE_HW_FIRST = 0;
+  public static final int DECODE_SW_FIRST = 1;
+  public static final int DECODE_HW_ONLY = 2;
+  public static final int DECODE_SW_ONLY = 3;
+  public int videoDecodeMode = DECODE_HW_FIRST;
   public boolean connectOnStart = false;
   public boolean customResolutionOnConnect = false;
   public boolean wakeOnConnect = true;
@@ -116,6 +122,7 @@ public class Device {
     newDevice.maxFps = maxFps;
     newDevice.maxVideoBit = maxVideoBit;
     newDevice.useH265 = useH265;
+    newDevice.videoDecodeMode = videoDecodeMode;
     newDevice.connectOnStart = connectOnStart;
     newDevice.customResolutionOnConnect = customResolutionOnConnect;
     newDevice.wakeOnConnect = wakeOnConnect;

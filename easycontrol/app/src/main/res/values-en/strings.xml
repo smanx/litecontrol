@@ -191,6 +191,13 @@
   <string name="device_max_video_bit">Bitrate</string>
   <string name="device_max_video_bit_detail">Set stream bitrate. Suggested = 10, high value may increases latency.</string>
   <string name="device_use_h265">H265</string>
+  <string name="device_decode_mode">Decode mode</string>
+  <string name="device_decode_mode_detail">Software decode can lower latency but uses more power; strict modes never fall back</string>
+  <string name="device_decode_hw_first">Prefer HW (default)</string>
+  <string name="device_decode_sw_first">Prefer SW</string>
+  <string name="device_decode_hw_only">HW only</string>
+  <string name="device_decode_sw_only">SW only</string>
+  <string name="toast_decode_mode_unavailable">No usable decoder for the selected decode mode, or decoder failed to start</string>
   <string name="device_use_h265_detail">Enable H265 when available. Disable it when encountered display issues.</string>
   <string name="device_connect_on_start">Connect on start</string>
   <string name="device_connect_on_start_detail">Auto connect when the software starts, and multiple devices can be set.</string>
