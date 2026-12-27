@@ -2,12 +2,14 @@
 
 [简体中文](README.md) | **English**
 
-A lightweight, open-source, ad-free **Android-to-Android remote control** app powered by the official scrcpy-server v5.0.1 streaming core. Built for low latency, concurrent multi-instance casting, and a clean, modern interface.
+A lightweight, open-source, ad-free **Android-to-Android remote control** app built for low latency, concurrent multi-instance casting, and a clean, modern interface.
 
-- **Pure open source**: No activation codes or license-key modules — clone, build, and run
 - **Compact**: Around 650 KB APK, supporting Android 5.0 (API 21) and above
-- **Low-latency streaming**: H.264 / H.265, audio streaming, and backpressure flow control
-- **Bilingual UI**: Simplified Chinese and English, switching instantly in-app without restarting
+- **Low-latency A/V sync**: H.264 / H.265 and audio streaming, with audio-clock sync and lag catch-up so video never keeps drifting behind sound
+- **Three cast modes & concurrency**: Mirror, Extended display, and Single app; run multiple independent instances on the same target without overwriting each other's config
+- **Per-app configs**: Configs isolated by device and package name, combined with Favorites, Recent apps, and instant search
+- **Built-in APK tools**: Push APKs directly to the target, export target APKs as files or pull and install them locally; import/export device configs via file or clipboard
+- **Flexible windows & power automation**: Switch freely between Fullscreen, resizable floating window, and Mini bubble, with edge snapping and idle fade; automatic wake/sleep, backlight, lock/unlock, and reconnect on connect or disconnect
 
 ## Screenshots
 
@@ -54,7 +56,6 @@ A lightweight, open-source, ad-free **Android-to-Android remote control** app po
 - **Draggable & position memory**: Independent saved positions for vertical and horizontal modes, toggleable label titles, running independently from the decode pipeline.
 
 ### System & Utilities
-- **Real-time language switching**: Switch between Chinese and English in Settings and previous screens update automatically on return — no app restart needed.
 - **Keep-screen-on policy**: Unified card for Fullscreen, Floating window, and Floating button modes, **off by default on fresh installs**; configurable idle timeout (≥10 seconds) when keep-awake is off.
 - **Utilities**: View & copy local IP addresses, analyze and clear caches by source, and check for updates against `smanx/litecontrol` GitHub Releases.
 
@@ -103,7 +104,7 @@ cd litecontrol/easycontrol
 # Release APK (unsigned output in app/build/outputs/apk/release/, sign it yourself before installing)
 ./gradlew assembleRelease
 ```
-You can also open `easycontrol/` directly in Android Studio. Release builds automatically compile and bundle the scrcpy streaming server from the `:server` module into `res/raw`.
+You can also open `easycontrol/` directly in Android Studio. Release builds automatically compile and bundle the server component into `res/raw`.
 
 ## Feedback
 
@@ -113,6 +114,5 @@ Found a bug or have a feature suggestion? Open an issue on GitHub:
 ## License & Acknowledgments
 
 - Licensed under **GPL-3.0** — see [`LICENSE`](LICENSE).
-- Streaming core powered by [Scrcpy](https://github.com/Genymobile/scrcpy) (scrcpy-server v5.0.1).
 - Early codebase derived from the open-source [Easycontrol](https://github.com/mingzhixian/Easycontrol) project and now maintained independently; thanks to its original author and the open-source community.
 - ADB protocol reference: [adbDocumentation](https://github.com/cstyan/adbDocumentation).

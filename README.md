@@ -2,12 +2,14 @@
 
 **简体中文** | [English](README.en.md)
 
-一款轻量、开源、无广告的 **Android 控制 Android** 工具。基于官方 scrcpy-server v5.0.1 串流核心，主打低延迟、多实例并发投屏与干净直观的现代交互界面。
+一款轻量、开源、无广告的 **Android 控制 Android** 工具，主打低延迟、多实例并发投屏与干净直观的现代交互界面。
 
-- **开源纯净**：无激活码、无密钥授权模块，克隆构建即可使用
 - **轻量小巧**：安装包约 650 KB，最低支持 Android 5.0（API 21）
-- **低延迟串流**：支持 H.264 / H.265、音频传输与背压流控优化
-- **双语言界面**：支持简体中文与 English，应用内切换实时生效、无需重启 App
+- **低延迟音画同步**：支持 H.264 / H.265 与音频传输，画面可自动对齐声音时钟并快速追赶滞后，避免卡顿后越落越远
+- **多模式多实例并发**：支持镜像、空扩展屏、单应用三种投屏方式；同一台设备可同时开启多个独立实例互不覆盖配置
+- **单应用独立配置**：按设备与包名隔离的 APP 独立参数，配合收藏、最近使用与实时搜索快速定位目标应用
+- **内置 APK 工具链**：直接向被控端安装 APK，或把被控端应用导出为文件、拉取回主控安装；设备配置支持文件/剪贴板导入导出
+- **灵活窗口与电源自动化**：全屏、可缩放悬浮小窗、Mini 悬浮钮随时切换，支持贴边吸附与闲置半透明；连接与断开时可自动执行熄屏、背光、锁屏解锁与重连
 
 ## 界面预览
 
@@ -54,7 +56,6 @@
 - **自由拖动与记忆**：竖列和横条位置分别记忆；支持标题显隐开关，与画面解码管线独立运行。
 
 ### 系统与实用工具
-- **实时中英文切换**：在设置页切换语言后返回各页面自动实时生效，无需重启应用。
 - **本机屏幕常亮策略**：全屏投屏、悬浮小窗、悬浮按钮三种模式的保持常亮合并管理，首次安装默认关闭；关闭常亮时可自定义无操作超时秒数（≥10 秒）。
 - **工具箱**：查看并一键复制本机 IP、按来源分析并一键清理缓存、版本更新检查（检测 `smanx/litecontrol` Releases）。
 
@@ -103,7 +104,7 @@ cd litecontrol/easycontrol
 # Release 包（输出未签名 APK，位于 app/build/outputs/apk/release/，需自行签名后安装）
 ./gradlew assembleRelease
 ```
-也可以使用 Android Studio 直接打开 `easycontrol/` 目录进行构建与运行。Release 构建会自动编译并打包 `:server` 模块中的 scrcpy 串流服务到 `res/raw`。
+也可以使用 Android Studio 直接打开 `easycontrol/` 目录进行构建与运行。Release 构建会自动编译并打包服务端组件到 `res/raw`。
 
 ## 问题反馈
 
@@ -113,6 +114,5 @@ cd litecontrol/easycontrol
 ## 开源协议与致谢
 
 - 本项目遵循 **GPL-3.0** 开源协议，详见根目录 [`LICENSE`](LICENSE) 文件。
-- 串流核心基于 [Scrcpy](https://github.com/Genymobile/scrcpy)（scrcpy-server v5.0.1）。
 - 项目早期基于开源项目 [Easycontrol](https://github.com/mingzhixian/Easycontrol) 演进，现以独立项目持续维护；感谢原作者与开源社区。
 - ADB 协议参考文档：[adbDocumentation](https://github.com/cstyan/adbDocumentation)。
