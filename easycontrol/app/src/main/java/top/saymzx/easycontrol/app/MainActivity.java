@@ -109,8 +109,9 @@ public class MainActivity extends Activity {
     super.onResume();
     if (ViewTools.recreateIfLocaleChanged(this)) return;
     resumed = true;
-    // 返回首页时退出排序模式并刷新设备/会话卡片
+    // 返回首页时退出排序模式并刷新设备/会话卡片；同步已授权 USB 设备（替代原系统拉起方式，确保去掉清单广播后 USB 自动识别正常）
     setSortMode(false);
+    myBroadcastReceiver.updateUSB();
     deviceListAdapter.update();
     refreshAll();
     AppData.uiHandler.removeCallbacks(sessionPollRunnable);
@@ -525,7 +526,17 @@ public class MainActivity extends Activity {
           UiMenuRows.addAction(usbList, R.drawable.ui_ic_link, false, label, devSerial,
             false, false, () -> {
               if (!authorized) {
-                Toast.makeText(this, R.string.ui_usb_authorize_first, Toast.LENGTH_SHORT).show();
+                try {
+                  // 点未授权项主动弹出系统 USB 权限框；授权结果广播由 MyBroadcastReceiver 接收并自动入库刷新
+                  Intent pi = new Intent("top.saymzx.easycontrol.app.USB_PERMISSION");
+                  pi.setPackage(getPackageName());
+                  android.app.PendingIntent pending = android.app.PendingIntent.getBroadcast(this, 1, pi,
+                    android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S ? android.app.PendingIntent.FLAG_MUTABLE : 0);
+                  AppData.usbManager.requestPermission(finalUsb, pending);
+                  Toast.makeText(this, "请在弹出的系统窗口中允许轻控访问此 USB 设备", Toast.LENGTH_SHORT).show();
+                } catch (Exception e) {
+                  Toast.makeText(this, R.string.ui_usb_authorize_first, Toast.LENGTH_SHORT).show();
+                }
                 return;
               }
               addUsbDevice(finalUsb, devSerial, label);
@@ -542,6 +553,11 @@ public class MainActivity extends Activity {
         empty.setPadding(0, UiTheme.dp(this, 22f), 0, UiTheme.dp(this, 22f));
         usbList.addView(empty);
       }
+    };
+
+    // 抽屉打开期间，USB 插入或权限状态变化时实时刷新「本机 USB」列表（无需关闭重开）
+    myBroadcastReceiver.onUsbListChangedListener = () -> {
+      if (sheet.isShowing() && segments.getSelectedIndex() == 2) refreshUsbList.run();
     };
 
     root.addView(wifiBox);

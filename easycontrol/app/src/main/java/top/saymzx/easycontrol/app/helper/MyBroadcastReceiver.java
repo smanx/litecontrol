@@ -29,6 +29,8 @@ public class MyBroadcastReceiver extends BroadcastReceiver {
   public static final String ACTION_CONTROL = "top.saymzx.easycontrol.app.CONTROL";
 
   private DeviceListAdapter deviceListAdapter;
+  // UI 监听（如添加设备抽屉中的「本机 USB」列表）：USB 设备插入/权限变化/列表更新时实时回调刷新
+  public volatile Runnable onUsbListChangedListener;
   // 同一 USB 设备路径的权限请求节流：10 秒内不重复弹系统权限框，防止重枚举时弹窗堆积轰炸
   private final HashMap<String, Long> usbReqTimestamps = new HashMap<>();
 
@@ -53,7 +55,10 @@ public class MyBroadcastReceiver extends BroadcastReceiver {
   @Override
   public void onReceive(Context context, Intent intent) {
     String action = intent.getAction();
-    if (UsbManager.ACTION_USB_DEVICE_ATTACHED.equals(action)) AppData.uiHandler.postDelayed(() -> onConnectUsb(context, intent), 1000);
+    if (UsbManager.ACTION_USB_DEVICE_ATTACHED.equals(action)) {
+      updateUSB(); // 插入立即刷新列表（含未授权设备），让用户马上看到设备可点击授权
+      AppData.uiHandler.postDelayed(() -> onConnectUsb(context, intent), 1000);
+    }
     else if (ACTION_UPDATE_USB.equals(action) || ACTION_USB_PERMISSION.equals(action) || UsbManager.ACTION_USB_DEVICE_DETACHED.equals(action)) updateUSB();
     else if (ACTION_UPDATE_DEVICE_LIST.equals(action)) deviceListAdapter.update();
     else if (ACTION_CONTROL.equals(action)) handleControl(intent);
@@ -123,7 +128,9 @@ public class MyBroadcastReceiver extends BroadcastReceiver {
         AdbTools.usbDevicesList.put(uuid, usbDevice);
       }
     }
-    deviceListAdapter.update();
+    if (deviceListAdapter != null) deviceListAdapter.update();
+    Runnable l = onUsbListChangedListener;
+    if (l != null) AppData.uiHandler.post(l);
   }
 
   public synchronized void resetUSB() {
