@@ -56,6 +56,8 @@ public class ScrcpyStream {
   public String effectiveVideoCodec = "h264";
   // 本次服务端启动时刻（目标本地时间 MM-DD HH:MM:SS），供失败时过滤目标 logcat 只看本次启动后的报错
   public volatile String serverLaunchStamp = "";
+  // 本次会话使用的「驻留虚拟屏」displayId（单应用防重启模式；>0 表示非 new_display，而是 display_id 镜像已有驻留屏）
+  public volatile int residentVdDisplayId = -1;
 
   public top.saymzx.easycontrol.app.adb.Adb getAdb() { return adb; }
 
@@ -266,31 +268,48 @@ public class ScrcpyStream {
        .append("send_frame_meta=true ")
        .append("send_dummy_byte=false ");
     if (!isMirror) {
-      // 关闭 vd_destroy_content（默认 true 会加 VIRTUAL_DISPLAY_FLAG_DESTROY_CONTENT_ON_REMOVAL）：
-      // 断开释放虚拟屏时不销毁上面的 Activity/任务（让游戏/浏览器保留运行），重连时 START_APP 复用原任务而非重启。
-      cmd.append("vd_destroy_content=false ");
-      // 空扩展屏 / 单应用投屏：新建虚拟显示。
-      // singleApp 为空即"空扩展屏"（虚拟屏不启动任何应用）。
-      // 若启用了自定义分辨率，用自定义宽高（new_display=WxH）；否则用被控端主屏默认尺寸。
-      // 自定义 PPI 通过 /dpi 附加。应用在连接后通过 TYPE_START_APP 控制消息启动。
-      // 未配置 PPI（值为 0）时默认用本机（控制端）PPI，让虚拟屏显示密度与控制端一致。
       int dpi = device.ppi > 0 ? device.ppi
         : top.saymzx.easycontrol.app.helper.PublicTools.getScreenSize().densityDpi;
-      StringBuilder nd = new StringBuilder("new_display=");
-      if (device.dragResize) {
-        // 拖拽自适应：虚拟屏初始分辨率 = 本机真实分辨率（全屏时即控制端全屏分辨率）
-        android.util.DisplayMetrics metrics = top.saymzx.easycontrol.app.helper.PublicTools.getScreenSize();
-        nd.append(metrics.widthPixels).append('x').append(metrics.heightPixels);
-        // flex_display 允许运行时 TYPE_RESIZE_DISPLAY 改变虚拟屏尺寸（否则 server 拒绝 resize）
-        cmd.append("flex_display=true ");
-      } else if (device.customResolutionOnConnect && device.customResolutionWidth > 0 && device.customResolutionHeight > 0) {
-        nd.append(device.customResolutionWidth).append('x').append(device.customResolutionHeight);
+      boolean residentOk = false;
+      // 单应用模式（非拖拽自适应）：默认使用「驻留虚拟屏」。
+      // 虚拟屏由独立 holder 进程长期持有且分辨率/DPI 固定，断开时只停止镜像不销毁虚拟屏，游戏不回主屏、分辨率不变、绝不重启；
+      // 重连时用 display_id 直接镜像回原屏。若 holder 启动失败则优雅回退到 new_display 虚拟屏方案。
+      if (device.appResidentMinutes != 0
+          && device.castMode == top.saymzx.easycontrol.app.entity.CastMode.APP
+          && !singleApp.isEmpty() && !device.dragResize) {
+        try {
+          int rw = (device.customResolutionOnConnect && device.customResolutionWidth > 0) ? device.customResolutionWidth : 0;
+          int rh = (device.customResolutionOnConnect && device.customResolutionHeight > 0) ? device.customResolutionHeight : 0;
+          // -1 表示一直保留（不超时）；正整数表示分钟数；0 在上面的 if 条件已排除（走原 new_display 不驻留）
+          long idleMs = device.appResidentMinutes < 0 ? -1L : (long) device.appResidentMinutes * 60000L;
+          int vdId = top.saymzx.easycontrol.app.scrcpy.VdHolderManager.ensureResidentDisplay(
+            device, singleApp, rw, rh, dpi, packPath, idleMs, device.appResidentMaxCount);
+          cmd.append("display_id=").append(vdId).append(" ");
+          residentVdDisplayId = vdId;
+          residentOk = true;
+          android.util.Log.i("Easycontrol_stream", "single-app resident mode: pkg=" + singleApp + " display_id=" + vdId);
+        } catch (InterruptedException ie) {
+          Thread.currentThread().interrupt();
+          throw ie;
+        } catch (Exception e) {
+          android.util.Log.w("Easycontrol_stream", "resident vd failed, fallback to new_display: " + e, e);
+        }
       }
-      if (dpi > 0) nd.append('/').append(dpi);
-      cmd.append(nd).append(" ");
+      if (!residentOk) {
+        // 回退/空扩展屏方案：关闭 vd_destroy_content（默认 true 会在释放虚拟屏时销毁任务），断开时任务保留退回主屏
+        cmd.append("vd_destroy_content=false ");
+        StringBuilder nd = new StringBuilder("new_display=");
+        if (device.dragResize) {
+          android.util.DisplayMetrics metrics = top.saymzx.easycontrol.app.helper.PublicTools.getScreenSize();
+          nd.append(metrics.widthPixels).append('x').append(metrics.heightPixels);
+          cmd.append("flex_display=true ");
+        } else if (device.customResolutionOnConnect && device.customResolutionWidth > 0 && device.customResolutionHeight > 0) {
+          nd.append(device.customResolutionWidth).append('x').append(device.customResolutionHeight);
+        }
+        if (dpi > 0) nd.append('/').append(dpi);
+        cmd.append(nd).append(" ");
+      }
       // 不锁定捕获方向：让应用按自身方向显示（竖屏应用竖着显示、横屏应用横着显示），实现自适应。
-      // 虚拟屏旋转导致的尺寸变化由 ScrcpyPlayer.onNewSession -> stream.updateVideoSize 处理，
-      // 触摸坐标会跟随实际画面尺寸，不会错位。
     }
     // 用持续 shell 写入启动（保持 shell 连接打开，server 才能存活），这是本项目验证过的方式
     serverShell = adb.getShell();

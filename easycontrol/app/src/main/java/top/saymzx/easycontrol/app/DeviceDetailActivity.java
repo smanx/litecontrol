@@ -64,7 +64,7 @@ public class DeviceDetailActivity extends Activity {
 
   private SettingInputRow nameInput, addressInput, portInput;
   private SettingInputRow widthInput, heightInput, ppiInput;
-  private SettingInputRow connectDelayInput, closeDelayInput;
+  private SettingInputRow connectDelayInput, closeDelayInput, residentMinutesInput, residentMaxInput;
 
   @Override
   protected void onCreate(Bundle savedInstanceState) {
@@ -365,6 +365,23 @@ public class DeviceDetailActivity extends Activity {
       .setText(device.ppi > 0 ? String.valueOf(device.ppi) : "");
     customRes.addRow(ppiInput);
 
+    residentMinutesInput = new SettingInputRow(this)
+      .setTitle(getString(R.string.device_resident_minutes))
+      .numeric(false)
+      .setHint("15")
+      .setSuffix(getString(R.string.device_resident_minutes_unit))
+      .setHelper(getString(R.string.device_resident_minutes_hint))
+      .setText(String.valueOf(device.appResidentMinutes));
+    customRes.addRow(residentMinutesInput);
+    residentMaxInput = new SettingInputRow(this)
+      .setTitle(getString(R.string.device_resident_max))
+      .numeric(false)
+      .setHint("3")
+      .setSuffix(getString(R.string.device_resident_max_unit))
+      .setHelper(getString(R.string.device_resident_max_hint))
+      .setText(String.valueOf(device.appResidentMaxCount));
+    customRes.addRow(residentMaxInput);
+
     LinearLayout btnRow = new LinearLayout(this);
     btnRow.setOrientation(LinearLayout.HORIZONTAL);
     btnRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -528,6 +545,7 @@ public class DeviceDetailActivity extends Activity {
     d.videoDecodeMode = cfg.videoDecodeMode;
     d.customResolutionOnConnect = cfg.customResolutionOnConnect;
     d.customResolutionWidth = cfg.customResolutionWidth; d.customResolutionHeight = cfg.customResolutionHeight;
+    d.appResidentMinutes = cfg.appResidentMinutes; d.appResidentMaxCount = cfg.appResidentMaxCount;
     d.isAudio = cfg.isAudio; d.listenClip = cfg.listenClip;
     d.wakeOnConnect = cfg.wakeOnConnect; d.lightOffOnConnect = cfg.lightOffOnConnect;
     d.showNavBarOnConnect = cfg.showNavBarOnConnect; d.changeToFullOnConnect = cfg.changeToFullOnConnect;
@@ -663,6 +681,18 @@ public class DeviceDetailActivity extends Activity {
     device.customResolutionOnConnect = w > 0 && h > 0;
     device.connectOpDelay = parseDelay(connectDelayInput.getText().trim());
     device.closeDelay = parseDelay(closeDelayInput.getText().trim());
+
+    // 单应用驻留参数：驻留分钟允许 -1（一直保留）或 >=0 整数（0=不驻留）；最大数量允许 >=0 整数（0=不限）
+    int resMinutes;
+    try { resMinutes = Integer.parseInt(residentMinutesInput.getText().trim()); }
+    catch (Exception e) { failOn(1, residentMinutesInput, getString(R.string.toast_config)); return; }
+    if (resMinutes < -1 || resMinutes > 10080) { failOn(1, residentMinutesInput, getString(R.string.toast_config)); return; }
+    int resMax;
+    try { resMax = Integer.parseInt(residentMaxInput.getText().trim()); }
+    catch (Exception e) { failOn(1, residentMaxInput, getString(R.string.toast_config)); return; }
+    if (resMax < 0 || resMax > 100) { failOn(1, residentMaxInput, getString(R.string.toast_config)); return; }
+    device.appResidentMinutes = resMinutes;
+    device.appResidentMaxCount = resMax;
 
     if (isAppMode()) {
       AppStore.saveConfig(device.uuid, configPkg, device);

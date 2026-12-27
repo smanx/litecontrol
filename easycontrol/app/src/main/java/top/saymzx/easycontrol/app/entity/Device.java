@@ -82,6 +82,10 @@ public class Device {
   public boolean unlockOnCloseAdb = false;   // 断开后解锁
   // 断开时操作延迟（秒）：断开后等待 server cleanUp 完成再判断屏幕状态，默认 2 秒
   public int closeDelay = 2;
+  // 单应用后台驻留时长（分钟）：默认 15；0=关闭驻留（退出即不保留），-1=一直保留（不过期）
+  public int appResidentMinutes = 15;
+  // 单应用最多同时驻留的虚拟屏数量：默认 3，超出时淘汰最久未投屏的；0=不限数量
+  public int appResidentMaxCount = 3;
   // 宽高都留空时默认不生效；宽高都填写后自动生效（0 表示该参数为空）
   public int customResolutionWidth = 0;
   public int customResolutionHeight = 0;
@@ -170,6 +174,8 @@ public class Device {
     newDevice.lockOnCloseAdb = lockOnCloseAdb;
     newDevice.unlockOnCloseAdb = unlockOnCloseAdb;
     newDevice.closeDelay = closeDelay;
+    newDevice.appResidentMinutes = appResidentMinutes;
+    newDevice.appResidentMaxCount = appResidentMaxCount;
 
     newDevice.customResolutionWidth = customResolutionWidth;
     newDevice.customResolutionHeight = customResolutionHeight;

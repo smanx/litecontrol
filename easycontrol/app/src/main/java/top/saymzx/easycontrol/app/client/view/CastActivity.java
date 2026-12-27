@@ -205,6 +205,43 @@ public class CastActivity extends Activity {
     // RecyclerView 只绑定可见行，onResume 刷新缓存与列表开销极小，且保留滚动位置
     updateListCaches();
     rebuildFilteredList();
+    refreshResidentPkgsAsync();
+  }
+
+  // 当前在被控端持有常驻虚拟屏（单应用后台保活中）的包名集合
+  private final java.util.Set<String> cachedResidentPkgs = new java.util.HashSet<>();
+
+  private void refreshResidentPkgsAsync() {
+    if (device == null) return;
+    final Device dev = device;
+    new Thread(() -> {
+      java.util.Set<String> s = top.saymzx.easycontrol.app.scrcpy.VdHolderManager.queryResidentPackages(dev);
+      runOnUiThread(() -> {
+        if (isFinishing() || isDestroyed()) return;
+        cachedResidentPkgs.clear();
+        cachedResidentPkgs.addAll(s);
+        rebuildFilteredList();
+      });
+    }, "query-resident-vd").start();
+  }
+
+  private void stopResidentApp(String pkg) {
+    final Device dev = device;
+    new Thread(() -> {
+      boolean ok = true;
+      try {
+        top.saymzx.easycontrol.app.scrcpy.VdHolderManager.releaseResidentDisplay(dev, pkg, true);
+      } catch (Exception e) {
+        ok = false;
+      }
+      final boolean success = ok;
+      runOnUiThread(() -> {
+        if (isFinishing() || isDestroyed()) return;
+        cachedResidentPkgs.remove(pkg);
+        rebuildFilteredList();
+        Toast.makeText(this, success ? R.string.toast_resident_stopped : R.string.toast_get_apps_fail, Toast.LENGTH_SHORT).show();
+      });
+    }, "stop-resident-app").start();
   }
 
   private void loadApps() {
@@ -364,7 +401,8 @@ public class CastActivity extends Activity {
       String name = resolveName(pkg);
       ItemCastAppBinding row = holder.row;
       row.appName.setText(name);
-      row.appPackage.setText(pkg);
+      row.appPackage.setText(cachedResidentPkgs.contains(pkg)
+        ? pkg + "  ·  " + getString(R.string.cast_resident_badge) : pkg);
       boolean hasCfg = AppStore.hasConfig(device.uuid, pkg);
       row.appCfgMark.setVisibility(hasCfg ? View.VISIBLE : View.GONE);
       if (hasCfg) {
@@ -389,6 +427,12 @@ public class CastActivity extends Activity {
     UiBottomSheetDialog sheet = new UiBottomSheetDialog(this, false)
       .setTitle(appTitle).setSubtitle(pkg);
     LinearLayout rows = UiMenuRows.container(this);
+
+    if (cachedResidentPkgs.contains(pkg)) {
+      UiMenuRows.addAction(rows, R.drawable.ui_ic_power, false,
+        getString(R.string.cast_stop_resident), getString(R.string.cast_stop_resident_desc), false, false,
+        wrapSheet(sheet, () -> stopResidentApp(pkg)));
+    }
 
     UiMenuRows.addAction(rows, R.drawable.ui_ic_star, false,
       getString(fav ? R.string.cast_unfavorite : R.string.cast_favorite), null, false, false,

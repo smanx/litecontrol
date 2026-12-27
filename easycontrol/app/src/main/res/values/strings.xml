@@ -121,6 +121,12 @@
   <string name="toast_get_apps_empty">未获取到应用</string>
   <string name="device_ppi">PPI (像素密度)</string>
   <string name="device_ppi_hint">留空用本机PPI（当前 %1$d）；调整应用显示大小</string>
+  <string name="device_resident_minutes">单应用后台驻留时长</string>
+  <string name="device_resident_minutes_unit">分钟</string>
+  <string name="device_resident_minutes_hint">断开后在原虚拟屏保留多久，超时未重连自动释放屏幕并结束应用；0=不驻留（退出即结束），-1=一直保留</string>
+  <string name="device_resident_max">单应用最大驻留数量</string>
+  <string name="device_resident_max_unit">个</string>
+  <string name="device_resident_max_hint">最多同时保留几个单应用后台，超出时淘汰最久未投的；0=不限数量</string>
   <string name="device_use_local_resolution">本机分辨率/PPI</string>
   <string name="device_clear_resolution">清空分辨率配置</string>
   <string name="device_resolution_scope">分辨率与 PPI 仅对空扩展屏、单应用投屏生效，镜像投屏不生效</string>

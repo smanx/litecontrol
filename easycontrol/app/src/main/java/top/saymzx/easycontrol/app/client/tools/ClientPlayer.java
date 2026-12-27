@@ -51,8 +51,11 @@ public class ClientPlayer {
         String pkg = stream.startAppPackage;
         if (pkg != null && !pkg.isEmpty()) {
           stream.writeControl(top.saymzx.easycontrol.app.scrcpy.ScrcpyProtocol.startApp(pkg));
-          // 若断开重连前该应用任务已被 vd_destroy_content=false 保留下来，服务端普通 START_APP 只会把旧任务留在主屏；
-          // 这里在后台找到本次会话的虚拟屏 ID 与已存在的 taskId，用 am display move-stack 把原任务整体拉回新虚拟屏（不重建 Activity）。
+          // 驻留虚拟屏模式下 displayId 已知，游戏一直在这块固定分辨率的屏上（通常直接命中任务已在目标屏并立即返回）；
+          // 非驻留回退模式下则从日志解析本次会话新建虚拟屏 ID，把退回主屏的存活任务整体拉回。
+          if (stream.residentVdDisplayId > 0) {
+            this.virtualDisplayId = String.valueOf(stream.residentVdDisplayId);
+          }
           restorePackageTaskToVirtualDisplay(pkg);
         }
       }
@@ -99,7 +102,8 @@ public class ClientPlayer {
         String minStamp = (launchStamp != null && launchStamp.length() >= 19) ? launchStamp.substring(0, 19) : "";
         for (int i = 0; i < 30; i++) {
           if (isClose) return;
-          Thread.sleep(300);
+          // 首轮稍等，避开 ScrcpyStream 启动与 holder 管理 ADB 建连高峰，降低并发连接洪峰
+          Thread.sleep(i == 0 ? (virtualDisplayId != null ? 800 : 1500) : 500);
           // 1. 解析并认领本会话虚拟屏 id（认领一次即缓存）
           String vdId = this.virtualDisplayId;
           if (vdId == null) {

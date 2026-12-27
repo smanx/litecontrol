@@ -30,6 +30,10 @@
   <string name="ui_session_open">Open</string>
   <string name="ui_session_close">Close</string>
   <string name="toast_app_already_casting">This app is already casting. Opened its existing window</string>
+  <string name="cast_resident_badge">Running in background</string>
+  <string name="cast_stop_resident">Stop background app</string>
+  <string name="cast_stop_resident_desc">Release its resident display and close the app completely; next cast starts fresh</string>
+  <string name="toast_resident_stopped">Background app stopped</string>
   <string name="ui_session_casting_mode">%1$s · %2$s</string>
   <string name="ui_mode_unknown">Casting</string>
   <string name="ui_name_optional">Device name (optional)</string>

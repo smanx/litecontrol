@@ -1,0 +1,380 @@
+package top.saymzx.easycontrol.app.scrcpy;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.regex.Pattern;
+
+import top.saymzx.easycontrol.app.R;
+import top.saymzx.easycontrol.app.adb.Adb;
+import top.saymzx.easycontrol.app.client.tools.AdbTools;
+import top.saymzx.easycontrol.app.entity.AppData;
+import top.saymzx.easycontrol.app.entity.Device;
+
+/**
+ * 单应用「驻留虚拟屏」管理器：
+ * 用一个独立轻量守护进程（LiteVdHolder，约 2KB jar）创建并长期持有一块固定分辨率/DPI 的虚拟屏。
+ * scrcpy 每次连接仅通过 display_id=<vdId> 镜像它（SurfaceControl 层叠镜像），退出时只断开镜像、不销毁虚拟屏，
+ * 因此游戏全程留在同一块分辨率/DPI 不变的虚拟屏上，断开重连不会回主屏、不会触发 configuration 重建。
+ *
+ * 虚拟屏生命周期绑定于 holder 进程：Android 在 holder 进程死亡（含 SIGKILL）时会自动回收其虚拟屏，绝不残留孤儿屏。
+ * 用户若希望彻底关闭后台保留的游戏，可调用 releaseResidentDisplay()（释放虚拟屏并按需 force-stop 应用）。
+ *
+ * 所有 ADB 操作均使用独立新建的临时 ADB 连接，在 finally 关闭，绝不占用/干扰投屏主 ADB 连接。
+ */
+public final class VdHolderManager {
+  private static final String HOLDER_REMOTE_JAR = "/data/local/tmp/easycontrol_vd_holder.jar";
+  private static final String LAUNCHER_REMOTE_SCRIPT = "/data/local/tmp/easycontrol_vd_launcher.sh";
+
+  // 无竞态后台守护启动脚本：
+  // 子进程必须先完成 setsid 脱离旧 session/pgrp 后才写 .ok 标记，再 exec app_process；
+  // 外层 shell 前台等 .ok 出现才退出——保证 adbd 在 shell 关闭时清理旧进程组时，holder 早已不在该进程组内，绝不会被误杀。
+  private static final String LAUNCHER_SCRIPT_CONTENT =
+    "#!/system/bin/sh\n" +
+    "SF=\"$6\"\n" +
+    "OK=\"${SF}.ok\"\n" +
+    "echo \"$7\" > \"${SF}.cfg\"\n" +
+    "rm -f \"$OK\" \"$SF\"\n" +
+    "setsid sh -c \"export CLASSPATH='$1'; echo ok > '$OK'; exec app_process / LiteVdHolder '$2' '$3' '$4' '$5' '$6' '$7' '$8' > '${SF%.state}.log' 2>&1\" </dev/null >/dev/null 2>&1 &\n" +
+    "i=0\n" +
+    "while [ ! -f \"$OK\" ] && [ \"$i\" -lt 50 ]; do\n" +
+    "  i=$((i+1))\n" +
+    "  sleep 0.1\n" +
+    "done\n" +
+    "rm -f \"$OK\"\n";
+  private static final String VD_NAME_PREFIX = "lc:";
+  private static final Pattern DISP_ID_LINE_PREFIX = Pattern.compile("(?m)^\\s*mDisplayId\\s*=\\s*(\\d+)\\s*$");
+
+  private VdHolderManager() {}
+
+  private static String stateFile(String pkg) {
+    return "/data/local/tmp/lc_vd_" + Integer.toHexString(pkg.hashCode()) + ".state";
+  }
+
+  private static String logFile(String pkg) {
+    return "/data/local/tmp/lc_vd_" + Integer.toHexString(pkg.hashCode()) + ".log";
+  }
+
+  private static String vdName(String pkg) {
+    return VD_NAME_PREFIX + pkg;
+  }
+
+  // 带重试的独立临时 ADB 连接：投屏建连高峰期多条 TCP 同时打向被控端 5555 端口时偶发握手超时，重试可消除
+  private static Adb openAdb(Device device) throws Exception {
+    Exception last = null;
+    for (int i = 0; i < 3; i++) {
+      try {
+        return AdbTools.newAdb(device, AdbTools.CAST_ADB_MAX_DATA, AdbTools.CAST_TCP_BUFFER);
+      } catch (Exception e) {
+        last = e;
+        try { Thread.sleep(700); } catch (InterruptedException ignored) {}
+      }
+    }
+    throw last;
+  }
+
+  private static byte[] readHolderJarBytes() throws Exception {
+    InputStream in = AppData.applicationContext.getResources().openRawResource(R.raw.vd_holder);
+    try {
+      ByteArrayOutputStream bos = new ByteArrayOutputStream();
+      byte[] buf = new byte[4096];
+      int n;
+      while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+      return bos.toByteArray();
+    } finally {
+      in.close();
+    }
+  }
+
+  private static void ensureHolderJarPushed(Adb adb, byte[] jarBytes) throws Exception {
+    String check = adb.runAdbCmd("stat -c %s " + HOLDER_REMOTE_JAR + " 2>/dev/null");
+    if (check != null && check.trim().equals(String.valueOf(jarBytes.length))) return;
+    adb.pushFile(new ByteArrayInputStream(jarBytes), HOLDER_REMOTE_JAR, null);
+  }
+
+  // 解析 dumpsys display 判断指定 displayId 的逻辑屏是否仍存在
+  private static boolean isDisplayAlive(Adb adb, int vdId) throws Exception {
+    String out = adb.runAdbCmd("dumpsys display");
+    if (out == null) return false;
+    java.util.regex.Matcher m = DISP_ID_LINE_PREFIX.matcher(out);
+    String target = String.valueOf(vdId);
+    while (m.find()) {
+      if (target.equals(m.group(1))) return true;
+    }
+    return false;
+  }
+
+  private static int[] parseMainScreenSize(Adb adb) {
+    try {
+      String s = adb.runAdbCmd("wm size");
+      if (s != null) {
+        java.util.regex.Matcher m = Pattern.compile("(\\d+)\\s*x\\s*(\\d+)").matcher(s);
+        int lastW = 0, lastH = 0;
+        while (m.find()) {
+          lastW = Integer.parseInt(m.group(1));
+          lastH = Integer.parseInt(m.group(2));
+        }
+        if (lastW > 0 && lastH > 0) return new int[]{lastW, lastH};
+      }
+    } catch (Exception ignored) {}
+    return new int[]{1080, 1920};
+  }
+
+  /**
+   * 获取（或创建）指定包名的驻留虚拟屏 displayId。若已有驻留屏且分辨率/DPI 参数未变则直接复用；
+   * 若用户修改了自定义分辨率/DPI，则先释放旧 holder 再按新参数重建。
+   * idleTimeoutMillis：空闲超时毫秒数（<=0 表示一直保留不超时）；每次访问都会写入 .cfg 供 holder 热生效。
+   * maxCount：最多同时驻留数量（<=0 表示不限）；新建前若超出上限会按 LRU 淘汰最久未投屏的后台应用。
+   */
+  public static int ensureResidentDisplay(Device device, String pkg, int reqW, int reqH, int reqDpi,
+                                          String serverPackPath, long idleTimeoutMillis, int maxCount) throws Exception {
+    // 硬时间预算 7 秒：ClientStream 外层有 15 秒总超时，预留充足余量给后续 scrcpy server 启动与流握手，
+    // 超预算立即回退 new_display，绝不卡住整个串流构造。
+    final long tEnter = System.currentTimeMillis();
+    final long deadline = tEnter + 8500L;
+    Adb adb = openAdb(device);
+    try {
+      // 1 次往返同时读 jar 大小和旧状态文件
+      String initOut = adb.runAdbCmd("stat -c %s " + HOLDER_REMOTE_JAR + " 2>/dev/null; echo \"|\"; cat " + stateFile(pkg) + " 2>/dev/null");
+      String sf = stateFile(pkg);
+      byte[] holderBytes = readHolderJarBytes();
+      String jarSizeStr = initOut != null && initOut.contains("|") ? initOut.split("\\|", 2)[0].trim() : "";
+      if (!jarSizeStr.equals(String.valueOf(holderBytes.length))) {
+        ensureHolderJarPushed(adb, holderBytes);
+      }
+      String existing = initOut != null && initOut.contains("|") ? initOut.substring(initOut.indexOf('|') + 1).trim() : "";
+
+      if (reqW <= 0 || reqH <= 0) {
+        int[] mainSize = parseMainScreenSize(adb);
+        reqW = mainSize[0];
+        reqH = mainSize[1];
+      }
+      if (reqDpi <= 0) reqDpi = 240;
+
+      if (!existing.isEmpty()) {
+        String[] p = existing.trim().split("\\s+");
+        if (p.length >= 6) {
+          String pid = p[0];
+          int vdId = -1, ow = 0, oh = 0, odpi = 0;
+          try {
+            vdId = Integer.parseInt(p[1]);
+            ow = Integer.parseInt(p[2]);
+            oh = Integer.parseInt(p[3]);
+            odpi = Integer.parseInt(p[4]);
+          } catch (Exception ignored) {}
+          if (vdId > 0) {
+            // 设备端 shell 内一次完成：进程存活 + mDisplayId 匹配，只回传 ALIVE 几字节
+            String alive = adb.runAdbCmd("if [ -d /proc/" + pid + " ] && dumpsys display 2>/dev/null | grep -E \"mDisplayId="
+              + vdId + "[[:space:]]*$\" >/dev/null; then echo ALIVE; fi");
+            if (alive != null && alive.contains("ALIVE")) {
+              if (ow == reqW && oh == reqH && odpi == reqDpi) {
+                adb.runAdbCmd("echo " + idleTimeoutMillis + " > " + sf + ".cfg");
+                android.util.Log.i("Easycontrol_stream", "reuse resident vd: pkg=" + pkg + " vdId=" + vdId + " pid=" + pid);
+                return vdId;
+              }
+              android.util.Log.i("Easycontrol_stream", "resident vd config changed, recreate: pkg=" + pkg
+                + " old=" + ow + "x" + oh + "/" + odpi + " new=" + reqW + "x" + reqH + "/" + reqDpi);
+              stopHolderProcesses(adb, pkg, pid);
+            } else {
+              adb.runAdbCmd("rm -f " + sf + " " + sf + ".active " + sf + ".cfg");
+            }
+          } else {
+            adb.runAdbCmd("rm -f " + sf + " " + sf + ".active " + sf + ".cfg");
+          }
+        } else {
+          adb.runAdbCmd("rm -f " + sf + " " + sf + ".active " + sf + ".cfg");
+        }
+      }
+
+      // 新建前执行最大驻留数量限制（LRU 淘汰最久未投屏的旧驻留应用）
+      if (maxCount > 0 && System.currentTimeMillis() < deadline - 1500L) {
+        evictLruIfNeeded(adb, device, pkg, maxCount);
+      }
+
+      // 推送无竞态启动脚本（每次确保内容最新，仅几百字节）
+      byte[] scriptBytes = LAUNCHER_SCRIPT_CONTENT.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+      adb.pushFile(new ByteArrayInputStream(scriptBytes), LAUNCHER_REMOTE_SCRIPT, null);
+
+      String holderCls = HOLDER_REMOTE_JAR + ":" + serverPackPath;
+      String name = vdName(pkg);
+      String launchCmd = "sh " + LAUNCHER_REMOTE_SCRIPT
+        + " \"" + holderCls + "\" \"" + name + "\" " + reqW + " " + reqH + " " + reqDpi
+        + " \"" + sf + "\" " + idleTimeoutMillis + " \"" + pkg + "\"";
+
+      if (System.currentTimeMillis() < deadline - 500L) {
+        if (Thread.currentThread().isInterrupted()) throw new InterruptedException("interrupted");
+        long tL = System.currentTimeMillis();
+        adb.runAdbCmd(launchCmd);
+        android.util.Log.i("Easycontrol_stream", "holder handshake launcher returned cost=" + (System.currentTimeMillis() - tL)
+          + "ms total=" + (System.currentTimeMillis() - tEnter) + "ms pkg=" + pkg);
+
+        String readyCmd = "s=$(cat " + sf + " 2>/dev/null); set -- $s; if [ -n \"$1\" ] && [ -n \"$2\" ] && [ -d \"/proc/$1\" ] "
+          + "&& dumpsys display 2>/dev/null | grep -E \"mDisplayId=$2[[:space:]]*$\" >/dev/null; then echo \"OK $2\"; fi";
+        while (System.currentTimeMillis() < deadline) {
+          Thread.sleep(200);
+          String st = adb.runAdbCmd(readyCmd);
+          if (st != null && st.trim().startsWith("OK ")) {
+            try {
+              int vdId = Integer.parseInt(st.trim().substring(3).trim());
+              android.util.Log.i("Easycontrol_stream", "created resident vd ok: pkg=" + pkg + " vdId=" + vdId
+                + " size=" + reqW + "x" + reqH + "/" + reqDpi + " totalCost=" + (System.currentTimeMillis() - tEnter) + "ms");
+              return vdId;
+            } catch (NumberFormatException ignored) {}
+          }
+        }
+      }
+      stopHolderProcesses(adb, pkg, null);
+      adb.runAdbCmd("rm -f " + sf + " " + sf + ".active " + sf + ".cfg");
+      throw new RuntimeException("holder start over budget");
+    } catch (InterruptedException ie) {
+      Thread.currentThread().interrupt();
+      throw ie;
+    } finally {
+      try { adb.close(); } catch (Exception ignored) {}
+    }
+  }
+
+  // 杀掉匹配该包名的所有 holder 进程（先 TERM 优雅释放虚拟屏，超时再 KILL）
+  private static void stopHolderProcesses(Adb adb, String pkg, String extraPid) throws Exception {
+    Set<String> pids = new HashSet<>();
+    if (extraPid != null && extraPid.matches("\\d+")) pids.add(extraPid);
+    String ps = adb.runAdbCmd("ps -A -o PID,ARGS");
+    if (ps != null) {
+      String tag = "LiteVdHolder";
+      String nameTag = vdName(pkg);
+      for (String line : ps.split("\n")) {
+        if (line.contains(tag) && line.contains(nameTag) && line.contains("app_process") && !line.contains("sh -c")) {
+          String t = line.trim();
+          String first = t.split("\\s+")[0];
+          if (first.matches("\\d+")) pids.add(first);
+        }
+      }
+    }
+    if (pids.isEmpty()) return;
+    StringBuilder killTerm = new StringBuilder();
+    for (String pid : pids) killTerm.append("kill ").append(pid).append("; ");
+    adb.runAdbCmd(killTerm.toString());
+    Thread.sleep(2000);
+    StringBuilder kill9 = new StringBuilder();
+    for (String pid : pids) {
+      String alive = adb.runAdbCmd("test -d /proc/" + pid + " && echo ALIVE");
+      if (alive != null && alive.contains("ALIVE")) kill9.append("kill -9 ").append(pid).append("; ");
+    }
+    if (kill9.length() > 0) adb.runAdbCmd(kill9.toString());
+  }
+
+  /**
+   * LRU 数量上限控制：新建一块驻留屏前，若当前存活驻留数量已达到上限，按 .active 文件修改时间（最后投屏活跃时间）
+   * 升序挑选最久未投屏的应用淘汰（释放其虚拟屏并 force-stop 彻底结束），为即将新建的屏腾出名额。
+   * 保护当前正被本机投屏会话使用的其它应用不被淘汰。
+   */
+  private static void evictLruIfNeeded(Adb adb, Device device, String newPkg, int maxCount) throws Exception {
+    String out = adb.runAdbCmd(
+      "for f in /data/local/tmp/lc_vd_*.state; do [ -f \"$f\" ] || continue; "
+        + "set -- $(cat \"$f\" 2>/dev/null); "
+        + "if [ -n \"$1\" ] && [ -d \"/proc/$1\" ] && [ -n \"$6\" ]; then "
+        + "t=$(stat -c %Y \"$f.active\" 2>/dev/null || stat -c %Y \"$f\" 2>/dev/null || echo 0); "
+        + "echo \"$t|$6\"; fi; done");
+    List<String[]> items = new ArrayList<>();
+    if (out != null) {
+      for (String raw : out.split("\\r?\\n")) {
+        String line = raw.trim();
+        if (!line.contains("|")) continue;
+        String[] parts = line.split("\\|", 2);
+        if (parts.length < 2 || !parts[1].startsWith(VD_NAME_PREFIX)) continue;
+        String p = parts[1].substring(VD_NAME_PREFIX.length()).trim();
+        if (p.equals(newPkg) || p.isEmpty()) continue;
+        long ts;
+        try { ts = Long.parseLong(parts[0].trim()); } catch (Exception e) { ts = 0L; }
+        items.add(new String[]{String.valueOf(ts), p});
+      }
+    }
+    if (items.size() < maxCount) return; // 加一个后仍不超过上限（本包当前未驻留）
+
+    // 收集当前设备正在本机投屏的应用包名作为保护名单，避免把正在投屏的实例杀掉
+    Set<String> protecting = new HashSet<>();
+    protecting.add(newPkg);
+    try {
+      for (String instanceUuid : top.saymzx.easycontrol.app.client.Client.getActiveInstanceUuids()) {
+        Device d = top.saymzx.easycontrol.app.client.Client.getDevice(instanceUuid);
+        String curApp = top.saymzx.easycontrol.app.client.Client.getCurrentApp(instanceUuid);
+        if (d != null && device.getOriginUuid().equals(d.getOriginUuid()) && curApp != null && !curApp.isEmpty()) {
+          protecting.add(curApp);
+        }
+      }
+    } catch (Exception ignored) {}
+
+    items.sort((a, b) -> {
+      long ta = Long.parseLong(a[0]), tb = Long.parseLong(b[0]);
+      return ta < tb ? -1 : (ta == tb ? 0 : 1);
+    });
+
+    int toEvict = Math.max(1, items.size() - maxCount + 1);
+    int evicted = 0;
+    for (String[] entry : items) {
+      if (evicted >= toEvict) break;
+      String victimPkg = entry[1];
+      if (protecting.contains(victimPkg)) continue;
+      android.util.Log.i("Easycontrol_stream", "LRU evict resident app: " + victimPkg + " to make room for " + newPkg);
+      stopHolderProcesses(adb, victimPkg, null);
+      adb.runAdbCmd("am force-stop " + victimPkg + "; rm -f " + stateFile(victimPkg)
+        + " " + stateFile(victimPkg) + ".active " + stateFile(victimPkg) + ".cfg " + logFile(victimPkg));
+      evicted++;
+    }
+  }
+
+  /**
+   * 彻底结束后台驻留：释放该包名的常驻虚拟屏（应用在释放时退回主屏），并按需 force-stop 该应用进程。
+   */
+  public static void releaseResidentDisplay(Device device, String pkg, boolean forceStopApp) throws Exception {
+    Adb adb = openAdb(device);
+    try {
+      String sf = stateFile(pkg);
+      String existing = adb.runAdbCmd("cat " + sf + " 2>/dev/null");
+      String extraPid = null;
+      if (existing != null && !existing.trim().isEmpty()) {
+        String first = existing.trim().split("\\s+")[0];
+        if (first.matches("\\d+")) extraPid = first;
+      }
+      stopHolderProcesses(adb, pkg, extraPid);
+      adb.runAdbCmd("rm -f " + sf + " " + sf + ".active " + sf + ".cfg " + logFile(pkg));
+      if (forceStopApp) {
+        adb.runAdbCmd("am force-stop " + pkg);
+      }
+    } finally {
+      try { adb.close(); } catch (Exception ignored) {}
+    }
+  }
+
+  /**
+   * 查询被控端当前有哪些包正处于「后台驻留中」（holder 进程存活且状态文件有效）。
+   * 只执行一次 shell 命令完成批量检查，返回包名集合。
+   */
+  public static Set<String> queryResidentPackages(Device device) {
+    Set<String> result = new HashSet<>();
+    Adb adb = null;
+    try {
+      adb = openAdb(device);
+      String out = adb.runAdbCmd(
+        "for f in /data/local/tmp/lc_vd_*.state; do [ -f \"$f\" ] || continue; "
+          + "set -- $(cat \"$f\" 2>/dev/null); "
+          + "[ -n \"$1\" ] && [ -d \"/proc/$1\" ] && [ -n \"$6\" ] && echo \"$6\"; done");
+      if (out != null) {
+        for (String raw : out.split("\\r?\\n")) {
+          String s = raw.trim();
+          if (s.startsWith(VD_NAME_PREFIX) && s.length() > VD_NAME_PREFIX.length()) {
+            result.add(s.substring(VD_NAME_PREFIX.length()));
+          }
+        }
+      }
+    } catch (Exception ignored) {
+    } finally {
+      if (adb != null) try { adb.close(); } catch (Exception ignored) {}
+    }
+    return result;
+  }
+}
