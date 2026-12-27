@@ -150,27 +150,15 @@ public class CastControlPanel {
     lightTile = addTile(context, row2, R.drawable.ui_ic_sun, context.getString(R.string.ui_panel_light_off),
       STYLE_NORMAL, listener::onToggleLight);
 
-    // ===== 分组 3：导航与应用（含显示/隐藏导航；快速切换在非镜像下保持在末尾） =====
+    // ===== 分组 3：导航与应用（镜像 / 空扩展屏 / 单应用统一：返回 / 隐藏导航 / 快速切换 一行，隐藏主页与最近任务） =====
     addGroupLabel(context, R.string.ui_panel_group_nav);
     LinearLayout row3 = addRow(context);
     addTile(context, row3, R.drawable.ui_ic_back, context.getString(R.string.ui_panel_back),
       STYLE_NORMAL, listener::onNavBack);
-    addTile(context, row3, R.drawable.ui_ic_home, context.getString(R.string.ui_panel_home),
-      STYLE_NORMAL, listener::onNavHome);
-    addTile(context, row3, R.drawable.ui_ic_recents, context.getString(R.string.ui_panel_recents),
-      STYLE_NORMAL, listener::onNavRecents);
-    if (isMirror) {
-      // 镜像：返回 / 主页 / 最近任务 / 隐藏导航 一行 4 个，不显示快速切换
-      navBarTile = addTile(context, row3, R.drawable.ui_ic_navbar, context.getString(R.string.ui_panel_hide_nav),
-        STYLE_NORMAL, listener::onToggleNavBar);
-    } else {
-      // 非镜像：返回 / 主页 / 最近任务 一行，隐藏导航 / 快速切换 在末尾一行
-      LinearLayout row3b = addRow(context);
-      navBarTile = addTile(context, row3b, R.drawable.ui_ic_navbar, context.getString(R.string.ui_panel_hide_nav),
-        STYLE_NORMAL, listener::onToggleNavBar);
-      addTile(context, row3b, R.drawable.ui_ic_apps,
-        context.getString(R.string.ui_panel_quick_switch), STYLE_ACCENT, listener::onQuickSwitchApp);
-    }
+    navBarTile = addTile(context, row3, R.drawable.ui_ic_navbar, context.getString(R.string.ui_panel_hide_nav),
+      STYLE_NORMAL, listener::onToggleNavBar);
+    addTile(context, row3, R.drawable.ui_ic_apps,
+      context.getString(R.string.ui_panel_quick_switch), STYLE_ACCENT, listener::onQuickSwitchApp);
   }
 
   public View getRootView() { return rootView; }
@@ -220,13 +208,14 @@ public class CastControlPanel {
     rootView.addView(tv);
   }
 
+  // 统一间距单位：12dp。tile 左右各 6dp、row 左右各 6dp，保证「相邻按钮间距」与「按钮到面板左右边框距离」都严格等于 12dp。
   private LinearLayout addRow(Context context) {
     LinearLayout row = new LinearLayout(context);
     row.setOrientation(LinearLayout.HORIZONTAL);
     row.setGravity(Gravity.TOP);
     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-    lp.setMargins(UiTheme.dp(context, 8f), 0, UiTheme.dp(context, 8f), 0);
+    lp.setMargins(UiTheme.dp(context, 6f), UiTheme.dp(context, 4f), UiTheme.dp(context, 6f), 0);
     row.setLayoutParams(lp);
     rootView.addView(row);
     return row;
@@ -240,10 +229,9 @@ public class CastControlPanel {
     tile.setGravity(Gravity.CENTER_HORIZONTAL);
     tile.setFocusable(false);
     tile.setClickable(true);
-    tile.setPadding(UiTheme.dp(context, 1f), UiTheme.dp(context, 5f),
-      UiTheme.dp(context, 1f), UiTheme.dp(context, 5f));
+    tile.setPadding(0, UiTheme.dp(context, 3f), 0, UiTheme.dp(context, 5f));
     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-    lp.setMargins(UiTheme.dp(context, 2f), 0, UiTheme.dp(context, 2f), 0);
+    lp.setMargins(UiTheme.dp(context, 6f), 0, UiTheme.dp(context, 6f), 0);
     tile.setLayoutParams(lp);
 
     refs.iconBox = new FrameLayout(context);
@@ -254,7 +242,9 @@ public class CastControlPanel {
     iconLp.gravity = Gravity.CENTER;
     refs.icon.setLayoutParams(iconLp);
     refs.iconBox.addView(refs.icon);
-    LinearLayout.LayoutParams boxLp = new LinearLayout.LayoutParams(UiTheme.dp(context, 32f), UiTheme.dp(context, 32f));
+    // 色块宽度占满 tile 宽度（不再固定 32dp 居中留白导致视觉间距不一致），高度 38dp 圆角块
+    LinearLayout.LayoutParams boxLp = new LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, UiTheme.dp(context, 38f));
     refs.iconBox.setLayoutParams(boxLp);
     tile.addView(refs.iconBox);
 
