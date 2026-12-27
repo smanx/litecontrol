@@ -67,11 +67,10 @@ public class MainActivity extends Activity {
     binding = ActivityMainBinding.inflate(getLayoutInflater());
     setContentView(binding.getRoot());
 
-    // 顶部栏：去掉插画与诗句，改为摘要副标题 + 扫描/添加/设置图标按钮
+    // 顶部栏：摘要副标题 + 添加(+)/设置图标按钮（不单独放自动扫描入口，手动添加抽屉内可点“扫描”按需扫描）
     topBar = new UiTopBar(this);
     topBar.setBackVisible(false);
     topBar.setTitle(getString(R.string.app_name_simple));
-    topBar.addAction(R.drawable.ui_ic_scan, getString(R.string.ui_scan_lan), v -> showQuickAddSheet("", true));
     topBar.addAction(R.drawable.ui_ic_add, getString(R.string.ui_add_device), v -> showQuickAddSheet("", false));
     topBar.addAction(R.drawable.ui_ic_settings, getString(R.string.set_title), v ->
       startActivity(new Intent(this, SetActivity.class)));
@@ -107,6 +106,7 @@ public class MainActivity extends Activity {
   @Override
   protected void onResume() {
     super.onResume();
+    if (ViewTools.recreateIfLocaleChanged(this)) return;
     resumed = true;
     // 返回首页时退出排序模式并刷新设备/会话卡片
     setSortMode(false);
@@ -151,8 +151,8 @@ public class MainActivity extends Activity {
   private void refreshHeaderSummary() {
     int total = AdbTools.devicesList.size();
     int castingCount = Client.getActiveInstanceUuids().size();
-    topBar.setSubtitle(castingCount > 0 ? getString(R.string.ui_summary_casting, total, castingCount)
-      : getString(R.string.ui_summary_devices, total));
+    topBar.setSubtitle(castingCount > 0 ? getResources().getQuantityString(R.plurals.ui_summary_casting, total, total, castingCount)
+      : getResources().getQuantityString(R.plurals.ui_summary_devices, total, total));
   }
 
   private void refreshEmptyState() {

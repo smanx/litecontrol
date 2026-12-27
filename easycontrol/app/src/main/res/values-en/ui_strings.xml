@@ -1,8 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <string name="ui_app_tagline">Remote Device Control</string>
-  <string name="ui_summary_devices">%1$d devices</string>
-  <string name="ui_summary_casting">%1$d devices · %2$d casting</string>
+  <plurals name="ui_summary_devices">
+    <item quantity="one">%1$d device</item>
+    <item quantity="other">%1$d devices</item>
+  </plurals>
+  <plurals name="ui_summary_casting">
+    <item quantity="one">%1$d device · %2$d casting</item>
+    <item quantity="other">%1$d devices · %2$d casting</item>
+  </plurals>
   <string name="ui_active_sessions">Active sessions (%1$d)</string>
   <string name="ui_my_devices">My devices</string>
   <string name="ui_sort">Sort</string>
@@ -163,5 +169,23 @@
   <string name="ui_ip_tap_copy">Tap to copy to clipboard</string>
   <string name="ui_ip_copy_desc">Copy IP %1$s</string>
   <string name="ui_connect_loading_title">Connecting to device</string>
-  <string name="ui_connect_loading_msg">Establishing stream for %1$s…</string>
+  <string name="ui_connect_loading_msg">Connecting to %1$s, please wait…</string>
+
+  <string name="ui_hud_lbl_bitrate">Bitrate</string>
+  <string name="ui_hud_lbl_resolution">Resolution</string>
+  <string name="ui_hud_lbl_format">Codec</string>
+  <string name="ui_hud_lbl_hwdec">Mode</string>
+  <string name="ui_hud_lbl_decode">Decode</string>
+  <string name="ui_hud_lbl_dropped">Dropped</string>
+  <string name="ui_hud_lbl_errors">Errors</string>
+  <string name="ui_hud_lbl_decoder">Decoder</string>
+  <string name="ui_hud_lbl_cpu">CPU</string>
+  <string name="ui_hud_lbl_mem">Mem</string>
+  <string name="ui_hud_lbl_battery">Battery</string>
+  <string name="ui_hud_lbl_temp">Temp</string>
+  <string name="ui_hud_lbl_charge">Power</string>
+  <string name="ui_hud_lbl_wifi">WiFi</string>
+  <string name="ui_hud_lbl_ping">Ping</string>
+  <string name="ui_hud_hw">HW</string>
+  <string name="ui_hud_sw">SW</string>
 </resources>

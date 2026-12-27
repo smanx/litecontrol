@@ -43,6 +43,8 @@ public class CastControlPanel {
 
     void onToggleNavBar();
 
+    void onToggleAutoRotate();
+
     void onPower();
 
     void onToggleLight();
@@ -67,9 +69,9 @@ public class CastControlPanel {
 
   private final LinearLayout rootView;
   private final TileRefs appTile;
-  private final TileRefs quickSwitchTile;
   private final TileRefs navBarTile;
   private final TileRefs lightTile;
+  private TileRefs autoRotateTile;
 
   public CastControlPanel(Context context, Device device, boolean fullMode, Listener listener) {
     rootView = new LinearLayout(context);
@@ -132,19 +134,23 @@ public class CastControlPanel {
     addTile(context, row1, R.drawable.ui_ic_close, context.getString(R.string.ui_panel_close_cast),
       STYLE_DANGER, listener::onCloseCast);
 
-    // ===== 分组 2：画面与设备 =====
+    // ===== 分组 2：画面与设备（一行图标磁贴） =====
     addGroupLabel(context, R.string.ui_panel_group_device);
     LinearLayout row2 = addRow(context);
     addTile(context, row2, R.drawable.ui_ic_rotate, context.getString(R.string.ui_panel_rotate),
       STYLE_NORMAL, listener::onRotate);
-    navBarTile = addTile(context, row2, R.drawable.ui_ic_navbar, context.getString(R.string.ui_panel_hide_nav),
-      STYLE_NORMAL, listener::onToggleNavBar);
+    if (fullMode) {
+      autoRotateTile = addTile(context, row2, R.drawable.ui_ic_auto_rotate, context.getString(R.string.ui_panel_auto_rotate),
+        STYLE_NORMAL, listener::onToggleAutoRotate);
+    } else {
+      autoRotateTile = null;
+    }
     addTile(context, row2, R.drawable.ui_ic_power, context.getString(R.string.ui_panel_power),
       STYLE_NORMAL, listener::onPower);
     lightTile = addTile(context, row2, R.drawable.ui_ic_sun, context.getString(R.string.ui_panel_light_off),
       STYLE_NORMAL, listener::onToggleLight);
 
-    // ===== 分组 3：导航与应用 =====
+    // ===== 分组 3：导航与应用（含显示/隐藏导航；快速切换在非镜像下保持在末尾） =====
     addGroupLabel(context, R.string.ui_panel_group_nav);
     LinearLayout row3 = addRow(context);
     addTile(context, row3, R.drawable.ui_ic_back, context.getString(R.string.ui_panel_back),
@@ -153,12 +159,28 @@ public class CastControlPanel {
       STYLE_NORMAL, listener::onNavHome);
     addTile(context, row3, R.drawable.ui_ic_recents, context.getString(R.string.ui_panel_recents),
       STYLE_NORMAL, listener::onNavRecents);
-    quickSwitchTile = addTile(context, row3, R.drawable.ui_ic_apps,
-      context.getString(R.string.ui_panel_quick_switch), STYLE_ACCENT, listener::onQuickSwitchApp);
-    quickSwitchTile.root.setVisibility(!isMirror ? View.VISIBLE : View.GONE);
+    if (isMirror) {
+      // 镜像：返回 / 主页 / 最近任务 / 隐藏导航 一行 4 个，不显示快速切换
+      navBarTile = addTile(context, row3, R.drawable.ui_ic_navbar, context.getString(R.string.ui_panel_hide_nav),
+        STYLE_NORMAL, listener::onToggleNavBar);
+    } else {
+      // 非镜像：返回 / 主页 / 最近任务 一行，隐藏导航 / 快速切换 在末尾一行
+      LinearLayout row3b = addRow(context);
+      navBarTile = addTile(context, row3b, R.drawable.ui_ic_navbar, context.getString(R.string.ui_panel_hide_nav),
+        STYLE_NORMAL, listener::onToggleNavBar);
+      addTile(context, row3b, R.drawable.ui_ic_apps,
+        context.getString(R.string.ui_panel_quick_switch), STYLE_ACCENT, listener::onQuickSwitchApp);
+    }
   }
 
   public View getRootView() { return rootView; }
+
+  public void setAutoRotateState(boolean enabled, Context context) {
+    if (autoRotateTile == null) return;
+    applyTileStyle(context, autoRotateTile, enabled ? STYLE_ACCENT : STYLE_NORMAL);
+    autoRotateTile.root.setContentDescription(
+      context.getString(enabled ? R.string.ui_panel_auto_rotate_on : R.string.ui_panel_auto_rotate_off));
+  }
 
   /** 同步导航栏当前显隐状态（shown=true 表示底部/侧边导航栏当前显示中，点击后隐藏）。 */
   public void setNavBarState(boolean shown, Context context) {

@@ -763,87 +763,87 @@ public class ClientController implements SurfaceHolder.Callback {
     }
   }
 
-  // 按用户勾选组装性能信息文本，推送给已注册的 HUD（每项一行，横条样式由 HUD 合并为单行）
+  private static String perfStr(int resId) {
+    return AppData.applicationContext.getString(resId);
+  }
+
+  // 每项一行，标签与数值用 \t 分隔（兼容英文含空格标签）；showTitle=false 时只输出数值
+  private static void appendHudItem(StringBuilder sb, boolean[] firstFlag, String label, CharSequence value, boolean showTitle) {
+    if (!firstFlag[0]) sb.append('\n');
+    firstFlag[0] = false;
+    if (showTitle) sb.append(label).append('\t');
+    sb.append(value);
+  }
+
+  // 按用户勾选组装性能信息文本，推送给已注册的 HUD（每项一行，多语言标签）
   private void updatePerfText() {
     PerfHud hud = perfHudRef == null ? null : perfHudRef.get();
     if (hud == null) return;
     String sel = AppData.setting.getPerfHudItems();
     boolean showTitle = AppData.setting.getPerfHudShowTitle();
     StringBuilder sb = new StringBuilder();
-    boolean first = true;
-    if (PerfHudItems.has(sel, "fps")) { if (showTitle) sb.append("FPS: "); sb.append(lastFps); first = false; }
+    boolean[] first = {true};
+    if (PerfHudItems.has(sel, "fps")) appendHudItem(sb, first, "FPS", String.valueOf(lastFps), showTitle);
     if (PerfHudItems.has(sel, "bitrate")) {
-      if (!first) sb.append('\n');
-      if (showTitle) sb.append("码率 ");
-      sb.append(String.format(java.util.Locale.US, "%.2f", lastMbps)).append("Mbps"); first = false;
+      appendHudItem(sb, first, perfStr(R.string.ui_hud_lbl_bitrate),
+        String.format(java.util.Locale.US, "%.2f", lastMbps) + "Mbps", showTitle);
     }
     if (PerfHudItems.has(sel, "resolution") && videoSize != null) {
-      if (!first) sb.append('\n');
-      if (showTitle) sb.append("分辨率 ");
-      sb.append(videoSize.first).append('x').append(videoSize.second); first = false;
+      appendHudItem(sb, first, perfStr(R.string.ui_hud_lbl_resolution),
+        videoSize.first + "x" + videoSize.second, showTitle);
     }
     if (PerfHudItems.has(sel, "codec")) {
-      if (!first) sb.append('\n');
-      if (showTitle) sb.append("格式 ");
-      sb.append(VideoStats.getCodec()); first = false;
+      appendHudItem(sb, first, perfStr(R.string.ui_hud_lbl_format), VideoStats.getCodec(), showTitle);
     }
     if (PerfHudItems.has(sel, "hwdec")) {
-      if (!first) sb.append('\n');
-      if (showTitle) sb.append("解码方式 ");
-      sb.append(VideoStats.isHardware() ? "硬解" : "软解"); first = false;
+      appendHudItem(sb, first, perfStr(R.string.ui_hud_lbl_hwdec),
+        VideoStats.isHardware() ? perfStr(R.string.ui_hud_hw) : perfStr(R.string.ui_hud_sw), showTitle);
     }
     if (PerfHudItems.has(sel, "decode")) {
-      if (!first) sb.append('\n');
-      if (showTitle) sb.append("解码 ");
-      sb.append(VideoStats.getDecodeLatencyMs()).append("ms"); first = false;
+      appendHudItem(sb, first, perfStr(R.string.ui_hud_lbl_decode), VideoStats.getDecodeLatencyMs() + "ms", showTitle);
     }
     if (PerfHudItems.has(sel, "dropped")) {
-      if (!first) sb.append('\n');
-      if (showTitle) sb.append("丢帧 ");
-      sb.append(VideoStats.getDroppedFrames()); first = false;
+      appendHudItem(sb, first, perfStr(R.string.ui_hud_lbl_dropped), String.valueOf(VideoStats.getDroppedFrames()), showTitle);
     }
     if (PerfHudItems.has(sel, "errors")) {
-      if (!first) sb.append('\n');
-      if (showTitle) sb.append("错误 ");
-      sb.append(VideoStats.getDecodeErrors()); first = false;
+      appendHudItem(sb, first, perfStr(R.string.ui_hud_lbl_errors), String.valueOf(VideoStats.getDecodeErrors()), showTitle);
     }
     if (PerfHudItems.has(sel, "name")) {
       String name = VideoStats.getCodecName();
       if (name != null && !name.isEmpty()) {
-        if (!first) sb.append('\n');
         if (name.length() > 32) name = name.substring(name.length() - 32);
-        if (showTitle) sb.append("解码器 ");
-        sb.append(name);
+        appendHudItem(sb, first, perfStr(R.string.ui_hud_lbl_decoder), name, showTitle);
       }
     }
     // ===== 远端性能（按需采集，3 秒刷新）=====
     if (PerfHudItems.has(sel, "cpu")) {
       String v = RemoteStats.getCpuLoad();
-      if (!v.isEmpty()) { if (!first) sb.append('\n'); if (showTitle) sb.append("CPU "); sb.append(v); first = false; }
+      if (!v.isEmpty()) appendHudItem(sb, first, perfStr(R.string.ui_hud_lbl_cpu), v, showTitle);
     }
     if (PerfHudItems.has(sel, "mem")) {
       String v = RemoteStats.getMemory();
-      if (!v.isEmpty()) { if (!first) sb.append('\n'); if (showTitle) sb.append("内存 "); sb.append(v); first = false; }
+      if (!v.isEmpty()) appendHudItem(sb, first, perfStr(R.string.ui_hud_lbl_mem), v, showTitle);
     }
     if (PerfHudItems.has(sel, "battery")) {
       int lv = RemoteStats.getBatteryLevel();
-      if (lv >= 0) { if (!first) sb.append('\n'); if (showTitle) sb.append("电量 "); sb.append(lv).append('%'); first = false; }
+      if (lv >= 0) appendHudItem(sb, first, perfStr(R.string.ui_hud_lbl_battery), lv + "%", showTitle);
     }
     if (PerfHudItems.has(sel, "temp")) {
       float t = RemoteStats.getTemperature();
-      if (t >= 0) { if (!first) sb.append('\n'); if (showTitle) sb.append("温度 "); sb.append(String.format(java.util.Locale.US, "%.1f", t)).append("℃"); first = false; }
+      if (t >= 0) appendHudItem(sb, first, perfStr(R.string.ui_hud_lbl_temp),
+        String.format(java.util.Locale.US, "%.1f", t) + "℃", showTitle);
     }
     if (PerfHudItems.has(sel, "charging")) {
       String v = RemoteStats.getCharging();
-      if (!v.isEmpty()) { if (!first) sb.append('\n'); if (showTitle) sb.append("充电 "); sb.append(v); first = false; }
+      if (!v.isEmpty()) appendHudItem(sb, first, perfStr(R.string.ui_hud_lbl_charge), v, showTitle);
     }
     if (PerfHudItems.has(sel, "wifi")) {
       int r = RemoteStats.getWifiRssi();
-      if (r != Integer.MIN_VALUE) { if (!first) sb.append('\n'); if (showTitle) sb.append("WiFi "); sb.append(r).append("dBm"); first = false; }
+      if (r != Integer.MIN_VALUE) appendHudItem(sb, first, perfStr(R.string.ui_hud_lbl_wifi), r + "dBm", showTitle);
     }
     if (PerfHudItems.has(sel, "ping")) {
       long p = RemoteStats.getPingMs();
-      if (p >= 0) { if (!first) sb.append('\n'); if (showTitle) sb.append("延迟 "); sb.append(p).append("ms"); first = false; }
+      if (p >= 0) appendHudItem(sb, first, perfStr(R.string.ui_hud_lbl_ping), p + "ms", showTitle);
     }
     AppData.uiHandler.post(() -> hud.updateText(sb.toString()));
   }

@@ -32,15 +32,40 @@ public class ViewTools {
         View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
   }
 
-  // 设置语言
+  private static final java.util.Map<Activity, String> appliedLocales =
+    java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+
+  // 设置语言（使用 config.setLocale 同步更新 locales 列表，同时应用到 Activity 与 Application Resources）
   public static void setLocale(Activity context) {
+    String locale = AppData.setting != null && AppData.setting.getLocale() != null ? AppData.setting.getLocale() : "";
+    Locale target = locale.isEmpty() ? Locale.getDefault()
+      : ("en".equals(locale) ? Locale.ENGLISH : Locale.SIMPLIFIED_CHINESE);
     Resources resources = context.getResources();
-    Configuration config = resources.getConfiguration();
-    String locale = AppData.setting.getLocale();
-    if (locale.equals("")) config.locale = Locale.getDefault();
-    else if (locale.equals("en")) config.locale = Locale.ENGLISH;
-    else if (locale.equals("zh")) config.locale = Locale.CHINESE;
+    Configuration config = new Configuration(resources.getConfiguration());
+    config.setLocale(target);
+    config.setLayoutDirection(target);
     resources.updateConfiguration(config, resources.getDisplayMetrics());
+
+    if (AppData.applicationContext != null) {
+      Resources appRes = AppData.applicationContext.getResources();
+      if (appRes != resources) {
+        Configuration appCfg = new Configuration(appRes.getConfiguration());
+        appCfg.setLocale(target);
+        appCfg.setLayoutDirection(target);
+        appRes.updateConfiguration(appCfg, appRes.getDisplayMetrics());
+      }
+    }
+    appliedLocales.put(context, locale);
+  }
+
+  /** 返回前台时若全局语言已变而本 Activity 仍是旧语言构建，则立即按新语言重建；已重建或无需变更返回 false。 */
+  public static boolean recreateIfLocaleChanged(Activity activity) {
+    String cur = AppData.setting != null && AppData.setting.getLocale() != null ? AppData.setting.getLocale() : "";
+    String applied = appliedLocales.get(activity);
+    if (applied == null || applied.equals(cur) || activity.isFinishing() || activity.isDestroyed()) return false;
+    setLocale(activity);
+    activity.recreate();
+    return true;
   }
 
   // 全屏投屏窗口系统栏标志（普通页面请使用 UiTheme.applyActivityBars）

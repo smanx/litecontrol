@@ -34,7 +34,7 @@ public final class Setting {
   // ===== 本机屏幕常亮策略：三种投屏视图各自配置（0=全屏 1=悬浮小窗 2=悬浮按钮）=====
   // 是否常亮：true=一直亮；false=无操作超过超时时间后允许系统锁屏
   public boolean getScreenOn(int mode) {
-    return sharedPreferences.getBoolean("screenOn_" + mode, true);
+    return sharedPreferences.getBoolean("screenOn_" + mode, false);
   }
 
   public void setScreenOn(int mode, boolean value) {

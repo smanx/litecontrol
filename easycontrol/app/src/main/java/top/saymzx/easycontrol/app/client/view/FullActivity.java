@@ -350,11 +350,10 @@ public class FullActivity extends Activity implements SensorEventListener {
     clientController.setFullView(this);
     touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
     activityFullBinding.barView.setVisibility(View.GONE);
+    autoRotate = AppData.setting.getAutoRotate();
     buildControlPanel();
     applyNavBarOrientation();
     setNavBarHide(clientController.isNavBarShown());
-    autoRotate = AppData.setting.getAutoRotate();
-    refreshAutoRotateIcon();
     if (!Objects.equals(device.startApp, "")) {
       activityFullBinding.buttonHome.setVisibility(View.GONE);
       activityFullBinding.buttonSwitch.setVisibility(View.GONE);
@@ -487,6 +486,12 @@ public class FullActivity extends Activity implements SensorEventListener {
         hideMenu();
       }
 
+      @Override public void onToggleAutoRotate() {
+        autoRotate = !autoRotate;
+        AppData.setting.setAutoRotate(autoRotate);
+        controlPanel.setAutoRotateState(autoRotate, menuContext);
+      }
+
       @Override public void onPower() {
         clientController.handleAction("buttonPower", null, 0);
         hideMenu();
@@ -524,14 +529,9 @@ public class FullActivity extends Activity implements SensorEventListener {
       }
     });
     controlPanel.setLightState(light, menuContext);
+    controlPanel.setAutoRotateState(autoRotate, menuContext);
     activityFullBinding.barView.removeAllViews();
     activityFullBinding.barView.addView(controlPanel.getRootView());
-  }
-
-  private void refreshAutoRotateIcon() {
-    activityFullBinding.buttonAutoRotate.setImageResource(autoRotate ? R.drawable.un_auto : R.drawable.auto);
-    activityFullBinding.buttonAutoRotate.setColorFilter(
-      autoRotate ? UiTheme.primary(this) : UiTheme.textSecondary(this));
   }
 
   // 单一 XML 同时支持竖屏底部导航栏与横屏左侧竖向导航栏，避免维护两份布局漏 ID
@@ -547,9 +547,14 @@ public class FullActivity extends Activity implements SensorEventListener {
       LinearLayout.LayoutParams navLp = new LinearLayout.LayoutParams(
         UiTheme.dp(this, 40f), LinearLayout.LayoutParams.MATCH_PARENT);
       body.addView(navBar, 0, navLp);
-      navBar.setPadding(0, UiTheme.dp(this, 20f), 0, UiTheme.dp(this, 12f));
+      navBar.setPadding(0, UiTheme.dp(this, 20f), 0, UiTheme.dp(this, 44f));
       activityFullBinding.textureViewLayout.setLayoutParams(new LinearLayout.LayoutParams(
         0, LinearLayout.LayoutParams.MATCH_PARENT, 1f));
+      android.widget.FrameLayout.LayoutParams mfLp = new android.widget.FrameLayout.LayoutParams(
+        UiTheme.dp(this, 40f), UiTheme.dp(this, 40f), android.view.Gravity.BOTTOM | android.view.Gravity.START);
+      activityFullBinding.buttonMoreFixed.setLayoutParams(mfLp);
+      activityFullBinding.buttonMoreFixed.setBackground(UiTheme.ripple(UiTheme.surface(this), 0f,
+        UiTheme.color(this, R.color.ui_ripple_neutral)));
     } else {
       LinearLayout.LayoutParams navLp = new LinearLayout.LayoutParams(
         LinearLayout.LayoutParams.MATCH_PARENT, UiTheme.dp(this, 40f));
@@ -557,12 +562,24 @@ public class FullActivity extends Activity implements SensorEventListener {
       navBar.setPadding(0, 0, 0, 0);
       activityFullBinding.textureViewLayout.setLayoutParams(new LinearLayout.LayoutParams(
         LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+      android.widget.FrameLayout.LayoutParams mfLp = new android.widget.FrameLayout.LayoutParams(
+        UiTheme.dp(this, 44f), UiTheme.dp(this, 40f), android.view.Gravity.BOTTOM | android.view.Gravity.START);
+      activityFullBinding.buttonMoreFixed.setLayoutParams(mfLp);
+      activityFullBinding.buttonMoreFixed.setBackground(UiTheme.ripple(UiTheme.surface(this), 0f,
+        UiTheme.color(this, R.color.ui_ripple_neutral)));
     }
     for (int i = 0; i < navBar.getChildCount(); i++) {
       View child = navBar.getChildAt(i);
       LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) child.getLayoutParams();
-      lp.width = land ? LinearLayout.LayoutParams.MATCH_PARENT : 0;
-      lp.height = land ? 0 : LinearLayout.LayoutParams.MATCH_PARENT;
+      boolean spacer = child instanceof android.widget.Space;
+      if (land) {
+        lp.width = LinearLayout.LayoutParams.MATCH_PARENT;
+        lp.height = spacer ? 0 : UiTheme.dp(this, 56f);
+      } else {
+        lp.width = spacer ? 0 : UiTheme.dp(this, 56f);
+        lp.height = LinearLayout.LayoutParams.MATCH_PARENT;
+      }
+      lp.weight = spacer ? 1f : 0f;
       child.setLayoutParams(lp);
     }
   }
@@ -625,11 +642,6 @@ public class FullActivity extends Activity implements SensorEventListener {
     });
     activityFullBinding.buttonMoreEdge.setOnClickListener(v -> expandMoreFromEdge(false));
     activityFullBinding.buttonMoreFixed.setOnClickListener(v -> toggleMenu(v));
-    activityFullBinding.buttonAutoRotate.setOnClickListener(v -> {
-      autoRotate = !autoRotate;
-      AppData.setting.setAutoRotate(autoRotate);
-      refreshAutoRotateIcon();
-    });
   }
 
   // 快速切换应用：与设备投屏页 APP 列表同一套展示逻辑（收藏 / 最近运行 / 所有应用 + 关键词筛选）

@@ -1,68 +1,118 @@
-# 易控(Easycontrol)
+# 轻控 LiteControl
 
-## 简介
+**简体中文** | [English](README.en.md)
 
-**原项目来源**：本项目基于开源项目 [Easycontrol](https://github.com/mingzhixian/Easycontrol) 二次开发。原项目基于 [Scrcpy](https://github.com/Genymobile/scrcpy) 深度定制，实现了安卓端控制安卓端，其最后一个版本为 V1.5.7；本项目从 v2.0.0 起在其基础上独立演进（当前仓库：[smanx/Easycontrol](https://github.com/smanx/Easycontrol)）。
+一款轻量、开源、无广告的 **Android 控制 Android** 工具。基于官方 scrcpy-server v5.0.1 串流核心，主打低延迟、多实例并发投屏与干净直观的现代交互界面。
 
-**本项目特色**：
-- 开源纯净：移除了原项目的激活与密钥管理模块，无任何授权限制，构建即可用
-- 核心串流替换为官方 scrcpy-server v5.0.1，低延迟、启动快、支持音频传输
-- 三种投屏方式：镜像 / 空扩展屏 / 单应用，同类别切换数据流不断
-- APP 独立管理：收藏、最近运行、按设备隔离的独立配置
-- 完善的状态保持：断线重连由配置决定、重连后自动恢复原视图状态
-- 横竖屏全面适配：投屏选择页、设置页均针对横屏重新布局
-- 可拖动的性能 HUD：横条/竖列、可选显示项、远端性能、标题开关、点击效果
+- **开源纯净**：无激活码、无密钥授权模块，克隆构建即可使用
+- **轻量小巧**：安装包约 650 KB，最低支持 Android 5.0（API 21）
+- **低延迟串流**：支持 H.264 / H.265、音频传输与背压流控优化
+- **双语言界面**：支持简体中文与 English，应用内切换实时生效、无需重启 App
 
-**相比原项目（V1.x）新增的功能**：
-- 核心串流替换为官方 scrcpy-server v5.0.1，音视频延迟优化（背压流控、控制通道分离、只渲染最新帧）
-- 去除激活与密钥管理，彻底开源；新增可拖动性能 HUD（横条/竖列、可选显示项、远端性能、标题开关）
-- 投屏方式选择界面（镜像 / 空扩展屏 / 单应用），APP 收藏、最近运行与独立配置（按设备隔离）
-- 扩展屏内 APP 无缝切换（A→B→空→A 数据流不断），配置差异时三选一弹框提示
-- 投屏中状态标识（设备列表流动绿框）、断连即时消失；断线重连由配置决定、重连后恢复原视图状态
-- 镜像投屏连接前分辨率预检与降级询问；全屏/窗口化菜单交互（可拖动半透明悬浮按钮、位置记忆、空闲自动淡化）
-- 投屏选择页与设置页 UI 重设计并适配横竖屏；中英文切换免重启
-- 设备列表导入导出、拖动排序、导航条状态持久化、后台断连保活与自动重连
+## 界面预览
 
-## 功能特色
-- 使用简单
-- 支持音频传输
-- 多设备连接
-- 支持有线连接
-- 多设备剪切板同步
-- 多设备共享主控端物理键盘(需配合微信输入法或QQ输入法等输入中文)
-- 启动迅速
-- 低延迟
-- 支持分辨率自适应
-- 良好的旋转支持
-- 支持小窗显示与全屏显示
-- 三种投屏方式（镜像 / 空扩展屏 / 单应用）与无缝切换应用
-- APP 收藏、最近运行与独立配置
-- 可拖动性能 HUD、中英文切换
-- 横竖屏适配
-- 功能齐全且精简小巧，安装包仅 1 MB 出头
-- 最低支持安卓 5.0
+| 首页（快捷直投） | 局域网手动扫描 | 应用弹出菜单 | 设备控制台 |
+| :---: | :---: | :---: | :---: |
+| <img src="screenshots/zh/home.png" alt="首页" width="200"/> | <img src="screenshots/zh/lan-scan.png" alt="局域网扫描" width="200"/> | <img src="screenshots/zh/app-menu.png" alt="应用弹出菜单" width="200"/> | <img src="screenshots/zh/device-console.png" alt="设备控制台" width="200"/> |
+| **设备参数配置** | **悬浮小窗** | **投屏分组菜单** | **性能 HUD** |
+| <img src="screenshots/zh/device-settings.png" alt="设备参数配置" width="200"/> | <img src="screenshots/zh/small-window.png" alt="小窗控制" width="200"/> | <img src="screenshots/zh/cast-menu.png" alt="投屏分组菜单" width="200"/> | <img src="screenshots/zh/cast-hud.png" alt="性能 HUD" width="200"/> |
 
-## 软件下载
-- [点击此处查看](https://github.com/smanx/Easycontrol/releases)
+## 功能特性
 
-## 截图
-<p align="center">
-  <img src="https://gitee.com/mingzhixianweb/easycontrol/raw/master/pic/screenshot/1.jpg" width="150"/> <img src="https://gitee.com/mingzhixianweb/easycontrol/raw/master/pic/screenshot/2.jpg" width="150"/> <img src="https://gitee.com/mingzhixianweb/easycontrol/raw/master/pic/screenshot/3.jpg" width="150"/> <img src="https://gitee.com/mingzhixianweb/easycontrol/raw/master/pic/screenshot/4.jpg" width="150"/>
-</p>
-<p align="center">
-  <img src="https://gitee.com/mingzhixianweb/easycontrol/raw/master/pic/screenshot/5.jpg" width="150"/> <img src="https://gitee.com/mingzhixianweb/easycontrol/raw/master/pic/screenshot/6.jpg" width="150"/> <img src="https://gitee.com/mingzhixianweb/easycontrol/raw/master/pic/screenshot/7.jpg" width="150"/> <img src="https://gitee.com/mingzhixianweb/easycontrol/raw/master/pic/screenshot/8.jpg" width="150"/>
-</p>
+### 简洁现代的主页与设备管理
+- **快捷直投**：设备卡片底部提供「镜像 / 扩展屏 / 单应用」一键入口，点击卡片主体进入设备控制台。
+- **正在投屏会话卡片**：后台投屏时首页自动显示会话卡片，一键「打开」回到画面或「关闭」断开连接。
+- **三种添加方式**：点右上角 `+` 打开手动添加抽屉（不会自动扫描），支持无线 ADB 手动输入（兼容 `IP:端口`）、按需手动「扫描局域网」以及「本机 USB」有线设备添加。
+- **卡片菜单与排序**：点右侧 `⋮` 或长按卡片弹出底部菜单（修改设置、发送文件、恢复默认分辨率、克隆配置、删除二次确认等），「排序」模式下拖动把手调整设备顺序。
+- **配置导入导出**：支持文件与剪贴板两种备份方式，导入可选「合并」（按 UUID 去重）或「覆盖」。
 
-## 构建
-如果您想要自己构建，请注意以下几项
-- 请遵循本项目的开源协议
-- 本项目已移除激活与密钥管理模块，无需激活码或密钥即可构建使用
+### 三种投屏方式与独立控制台
+- **镜像投屏**：完整复制被控端屏幕，支持分辨率自适应。
+- **空扩展屏**：创建独立虚拟显示屏，不影响被控端主屏操作。
+- **单应用投屏**：仅投屏指定应用；支持 APP **收藏**、**最近运行**、关键字实时搜索，以及按设备与包名隔离的 **APP 独立配置**。
+- **多实例并发**：同一台被控设备可同时开启多个独立投屏实例，互不覆盖配置。
+- **便捷 APK 工具**：可直接向被控端安装 APK（从本机文件或本机已装应用选择），也可把被控端应用 APK 导出为文件或拉取到本机安装。
+- **无缝切换应用**：单应用与空扩展屏投屏中可通过「快速切换」直接更换目标应用。
 
-## 反馈
-请在Github或Gitee提出Issue。
+### 细致入微的参数与电源自动化
+- **分组参数页**：配置项按「基础与行为 / 投屏与画质 / 电源操作」三个 Tab 分组展示，开关与选择一目了然，切换分组不丢失未保存修改。
+- **画质与编码**：最大边长（跟随分辨率或指定像素）、最大帧率、最大码率、H.265 编码、音频传输、拖拽自适应虚拟屏分辨率、自定义虚拟屏宽高与 PPI（一键填入本机参数）。
+- **电源与按键自动化**：连接时唤醒/关背光、连接后与断开后的亮屏/熄屏、锁屏/解锁 ADB 操作（互斥联动）及可配置执行延迟、意外断线自动重连。
 
-## 附加
-- 基于 Easycontrol（原项目） [点击前往](https://github.com/mingzhixian/Easycontrol)
-- ADB协议说明(官方的文档写的真烂，感谢cstyan大佬) [点击前往](https://github.com/cstyan/adbDocumentation)
-- Scrcpy官方地址 [点击前往](https://github.com/Genymobile/scrcpy)
-- 易控车机版(第三方用户专为车机进行了调整优化) [点击前往](https://github.com/eiyooooo/Easycontrol_For_Car)
+### 顺手的投屏内控制体验
+- **分组悬浮卡片菜单**：带文字说明的分组控制卡片（窗口模式 / 画面与设备 / 导航与应用），功能不再只靠猜图标。
+  - 窗口模式：转单应用（仅镜像显示）、最小化为悬浮钮、切换小窗/全屏、关闭投屏。
+  - 画面与设备：旋转屏幕、自动旋转开关、电源键、背光开关。
+  - 导航与应用：返回、主页、最近任务、显示/隐藏导航，以及非镜像模式末尾的快速切换应用。
+- **灵活的入口方式**：导航栏左下角菜单键与底部导航键（返回、主页、多任务四间隙均分排布），或隐藏导航栏后的可拖动蓝色圆形悬浮钮。
+- **贴边吸附与闲置半透明**：悬浮按钮靠近边缘自动缩成 `16×44dp` 窄条（全屏入口内含 3 个小点、Mini 入口为杠标），3 秒无操作自动半透明，点按即可恢复。
+- **多形态自由切换**：全屏、可等比缩放与拖动的悬浮小窗、后台 Mini 双键悬浮钮之间随时切换。
+
+### 可定制的性能监控 HUD
+- **现代深色圆角卡片**：竖列为「标签 + 等宽数值」对齐排版（FPS 高亮），横条为带分隔线的胶囊条。
+- **丰富的可选指标**：本地串流/解码指标（FPS、码率、分辨率、格式、软硬解、解码耗时、丢帧、错误、解码器名）以及按需采集的被控端 CPU、内存、电量、温度、充电状态、Wi-Fi 信号与 Ping 延迟，标签随应用语言自动中英切换。
+- **自由拖动与记忆**：竖列和横条位置分别记忆；支持标题显隐开关，与画面解码管线独立运行。
+
+### 系统与实用工具
+- **实时中英文切换**：在设置页切换语言后返回各页面自动实时生效，无需重启应用。
+- **本机屏幕常亮策略**：全屏投屏、悬浮小窗、悬浮按钮三种模式的保持常亮合并管理，首次安装默认关闭；关闭常亮时可自定义无操作超时秒数（≥10 秒）。
+- **工具箱**：查看并一键复制本机 IP、按来源分析并一键清理缓存、版本更新检查（检测 `smanx/litecontrol` Releases）。
+
+## 使用指南
+
+### 1. 被控端准备
+1. 被控 Android 设备开启「开发者选项」→「无线调试」（或通过 USB 线先完成一次调试授权后开启网络 ADB，监听默认端口 `5555`）。
+2. 主控与被控处于同一局域网；也可直接用 USB 数据线连接主控端走有线 ADB。
+
+### 2. 添加设备
+- 点首页右上角 **`+`** 手动输入被控端 IP 和端口（也可在地址栏直接写 `IP:端口`），或点抽屉内的 **「扫描局域网」** 手动搜索同网段开放 `5555` 端口的设备。
+- 添加时点 **「完成添加」** 保存回首页，或点 **「保存并配置」** 立即进入参数配置页。
+- 首次连接若被控端弹出「允许 USB/无线调试吗？」授权框，勾选允许并确认。
+
+### 3. 投屏与控制
+- 首页设备卡底部点 **镜像 / 扩展屏** 直接投屏，点 **单应用** 选择应用后直投；点卡片空白处进入控制台查看全部应用与安装工具。
+- 投屏中点左下角 **`⋮`**（导航栏显示时）或悬浮圆钮展开控制卡片，可切换小窗/全屏/Mini、旋转、开关导航栏等。
+
+## 下载与运行要求
+- 发布版本请前往 GitHub Releases：<https://github.com/smanx/litecontrol/releases>
+- 仓库地址：`git@github.com:smanx/litecontrol.git`（<https://github.com/smanx/litecontrol>）
+- 运行环境：主控端 Android 5.0（API 21）及以上；被控端同样支持 Android 5.0 及以上（部分高阶虚拟屏/音频能力需更高 Android 版本，以系统支持为准）。
+
+## 构建说明
+
+Android 工程位于仓库的 `easycontrol/` 子目录，使用 Gradle Wrapper 构建，不依赖 AppCompat/Material 组件库。
+
+**获取源码**
+```bash
+git clone git@github.com:smanx/litecontrol.git
+cd litecontrol/easycontrol
+```
+
+**环境要求**
+- JDK 17 或更高版本（AGP 8.2.2）
+- Android SDK 34 与对应 Build-Tools
+- 在 `easycontrol/local.properties` 中配置 `sdk.dir=<你的 Android SDK 路径>`
+
+**命令行构建**
+```bash
+# 当前目录为 litecontrol/easycontrol
+
+# Debug 包（可直接安装调试）
+./gradlew assembleDebug
+
+# Release 包（输出未签名 APK，位于 app/build/outputs/apk/release/，需自行签名后安装）
+./gradlew assembleRelease
+```
+也可以使用 Android Studio 直接打开 `easycontrol/` 目录进行构建与运行。Release 构建会自动编译并打包 `:server` 模块中的 scrcpy 串流服务到 `res/raw`。
+
+## 问题反馈
+
+使用中遇到问题或有功能建议，欢迎到 GitHub Issues 反馈：
+<https://github.com/smanx/litecontrol/issues>
+
+## 开源协议与致谢
+
+- 本项目遵循 **GPL-3.0** 开源协议，详见根目录 [`LICENSE`](LICENSE) 文件。
+- 串流核心基于 [Scrcpy](https://github.com/Genymobile/scrcpy)（scrcpy-server v5.0.1）。
+- 项目早期基于开源项目 [Easycontrol](https://github.com/mingzhixian/Easycontrol) 演进，现以独立项目持续维护；感谢原作者与开源社区。
+- ADB 协议参考文档：[adbDocumentation](https://github.com/cstyan/adbDocumentation)。

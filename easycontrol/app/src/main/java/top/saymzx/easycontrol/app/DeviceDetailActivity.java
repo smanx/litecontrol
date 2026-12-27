@@ -100,6 +100,12 @@ public class DeviceDetailActivity extends Activity {
     b.saveButton.setOnClickListener(v -> saveConfig());
   }
 
+  @Override
+  protected void onResume() {
+    super.onResume();
+    ViewTools.recreateIfLocaleChanged(this);
+  }
+
   private boolean isAppMode() { return configPkg != null; }
 
   private String cleanConfigName() {

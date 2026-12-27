@@ -36,68 +36,76 @@
       android:gravity="center"
       android:orientation="horizontal">
 
-      <ImageView
-        android:id="@+id/button_switch"
+      <!-- 返回（左）、主页（正中）、多任务（右）：固定宽按钮 + 4 个等权重 Space，使左右边缘与相邻按钮间共 4 个间隙严格相等 -->
+      <Space
         android:layout_width="0dp"
         android:layout_height="match_parent"
-        android:layout_weight="2"
-        android:background="?android:attr/selectableItemBackground"
-        android:contentDescription="@string/ui_panel_recents"
-        android:focusable="false"
-        android:padding="9dp"
-        android:src="@drawable/ui_ic_recents"
-        android:tint="@color/ui_text" />
-
-      <ImageView
-        android:id="@+id/button_home"
-        android:layout_width="0dp"
-        android:layout_height="match_parent"
-        android:layout_weight="2"
-        android:background="?android:attr/selectableItemBackground"
-        android:contentDescription="@string/ui_panel_home"
-        android:focusable="false"
-        android:padding="9dp"
-        android:src="@drawable/ui_ic_home"
-        android:tint="@color/ui_text" />
+        android:layout_weight="1" />
 
       <ImageView
         android:id="@+id/button_back"
-        android:layout_width="0dp"
+        android:layout_width="56dp"
         android:layout_height="match_parent"
-        android:layout_weight="2"
         android:background="?android:attr/selectableItemBackground"
         android:contentDescription="@string/ui_panel_back"
         android:focusable="false"
-        android:padding="9dp"
+        android:padding="8dp"
         android:src="@drawable/ui_ic_back"
         android:tint="@color/ui_text" />
 
-      <ImageView
-        android:id="@+id/button_auto_rotate"
+      <Space
         android:layout_width="0dp"
         android:layout_height="match_parent"
-        android:layout_weight="1"
-        android:background="?android:attr/selectableItemBackground"
-        android:contentDescription="@string/ui_panel_auto_rotate"
-        android:focusable="false"
-        android:padding="10dp"
-        android:src="@drawable/un_auto"
-        android:tint="@color/ui_text_secondary" />
+        android:layout_weight="1" />
 
       <ImageView
-        android:id="@+id/button_more_fixed"
+        android:id="@+id/button_home"
+        android:layout_width="56dp"
+        android:layout_height="match_parent"
+        android:background="?android:attr/selectableItemBackground"
+        android:contentDescription="@string/ui_panel_home"
+        android:focusable="false"
+        android:padding="8dp"
+        android:src="@drawable/ui_ic_home"
+        android:tint="@color/ui_text" />
+
+      <Space
         android:layout_width="0dp"
         android:layout_height="match_parent"
-        android:layout_weight="1"
+        android:layout_weight="1" />
+
+      <ImageView
+        android:id="@+id/button_switch"
+        android:layout_width="56dp"
+        android:layout_height="match_parent"
         android:background="?android:attr/selectableItemBackground"
-        android:contentDescription="@string/ui_panel_open_menu"
+        android:contentDescription="@string/ui_panel_recents"
         android:focusable="false"
-        android:padding="10dp"
-        android:src="@drawable/ui_ic_more"
-        android:tint="@color/ui_primary"
-        android:visibility="gone" />
+        android:padding="8dp"
+        android:src="@drawable/ui_ic_recents"
+        android:tint="@color/ui_text" />
+
+      <Space
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1" />
     </LinearLayout>
   </LinearLayout>
+
+  <!-- 导航栏显示时：左下角独立的 3 点菜单键（悬浮在左下角，不打乱三个导航键的 1:1:1 均分） -->
+  <ImageView
+    android:id="@+id/button_more_fixed"
+    android:layout_width="44dp"
+    android:layout_height="40dp"
+    android:layout_gravity="bottom|start"
+    android:background="@color/ui_surface"
+    android:contentDescription="@string/ui_panel_open_menu"
+    android:elevation="8dp"
+    android:focusable="false"
+    android:padding="11dp"
+    android:src="@drawable/ui_ic_more"
+    android:tint="@color/ui_primary"
+    android:visibility="gone" />
 
   <!-- 全屏悬浮控制按钮：蓝色圆底白图标、可拖动；单击展开分组悬浮卡片；3秒闲置淡化 -->
   <ImageView

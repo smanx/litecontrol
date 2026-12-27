@@ -303,6 +303,10 @@ public class SmallView extends ViewOutlineProvider {
         hideMenu();
       }
 
+      @Override public void onToggleAutoRotate() {
+        // 小窗菜单不显示自动旋转项
+      }
+
       @Override public void onPower() {
         clientController.handleAction("buttonPower", null, 0);
         hideMenu();

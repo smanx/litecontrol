@@ -79,6 +79,12 @@ public class SetActivity extends Activity {
     drawUi();
   }
 
+  @Override
+  protected void onResume() {
+    super.onResume();
+    ViewTools.recreateIfLocaleChanged(this);
+  }
+
   private void drawUi() {
     LinearLayout container = b.settingsContainer;
     container.removeAllViews();
@@ -96,6 +102,7 @@ public class SetActivity extends Activity {
       new String[]{getString(R.string.ui_language_zh), getString(R.string.ui_language_en)}, isZh ? 0 : 1,
       index -> {
         AppData.setting.setLocale(index == 0 ? "zh" : "en");
+        ViewTools.setLocale(this);
         recreate();
       }));
     general.addRow(langRow);
@@ -141,20 +148,19 @@ public class SetActivity extends Activity {
 
     UiSections.addSection(container, hud, R.drawable.ui_ic_chart, getString(R.string.set_hud_title));
 
-    // ===== 本机屏幕常亮：三种模式各自一个卡片 =====
+    // ===== 本机屏幕常亮：三种模式合并为一张分组卡片（模式之间细分割线分隔，开关与同模式超时输入成组） =====
     int[] modes = {0, 1, 2};
-    int[] titles = {R.string.set_screen_on_full, R.string.set_screen_on_small, R.string.set_screen_on_mini};
+    int[] modeNames = {R.string.set_screen_on_full, R.string.set_screen_on_small, R.string.set_screen_on_mini};
+    UiCardGroup screenOnCard = new UiCardGroup(this);
     for (int i = 0; i < modes.length; i++) {
       final int mode = modes[i];
-      UiCardGroup modeCard = new UiCardGroup(this);
-      final SettingSwitchRow[] holder = new SettingSwitchRow[1];
+      LinearLayout modeBlock = new LinearLayout(this);
+      modeBlock.setOrientation(LinearLayout.VERTICAL);
       SettingSwitchRow swRow = new SettingSwitchRow(this)
-        .setTitle(getString(R.string.set_screen_on_keep))
+        .setTitle(getString(modeNames[i]))
         .init(AppData.setting.getScreenOn(mode), val -> {
           AppData.setting.setScreenOn(mode, val);
         });
-      holder[0] = swRow;
-      modeCard.addRow(swRow);
 
       SettingInputRow timeoutRow = new SettingInputRow(this)
         .setTitle(getString(R.string.set_screen_on_timeout))
@@ -185,14 +191,16 @@ public class SetActivity extends Activity {
         AppData.setting.setScreenOn(mode, val);
         timeoutRow.setVisibility(val ? View.GONE : View.VISIBLE);
       });
-      modeCard.addRow(timeoutRow);
-      UiSections.addSection(container, modeCard, R.drawable.ui_ic_sun, getString(titles[i]));
+      modeBlock.addView(swRow);
+      modeBlock.addView(timeoutRow);
+      screenOnCard.addRow(modeBlock);
     }
+    UiSections.addSection(container, screenOnCard, R.drawable.ui_ic_sun, getString(R.string.set_screen_on_title));
 
     // ===== 关于 =====
     UiCardGroup about = new UiCardGroup(this);
     about.addRow(choiceRow(getString(R.string.set_about_website), null, "", v ->
-      PublicTools.startUrl(this, "https://github.com/smanx/Easycontrol")));
+      PublicTools.startUrl(this, "https://github.com/smanx/litecontrol")));
     about.addRow(choiceRow(getString(R.string.set_about_version) + BuildConfig.VERSION_NAME, null, "", v -> checkForUpdate()));
     UiSections.addSection(container, about, R.drawable.ui_ic_info, getString(R.string.set_about_title));
   }
@@ -216,12 +224,12 @@ public class SetActivity extends Activity {
       String latest = null;
       try {
         java.net.HttpURLConnection conn = (java.net.HttpURLConnection) new java.net.URL(
-          "https://api.github.com/repos/smanx/Easycontrol/releases/latest").openConnection();
+          "https://api.github.com/repos/smanx/litecontrol/releases/latest").openConnection();
         conn.setRequestMethod("GET");
         conn.setConnectTimeout(10000);
         conn.setReadTimeout(10000);
         conn.setRequestProperty("Accept", "application/vnd.github+json");
-        conn.setRequestProperty("User-Agent", "Easycontrol");
+        conn.setRequestProperty("User-Agent", "LiteControl");
         if (conn.getResponseCode() == 200) {
           InputStream is = conn.getInputStream();
           java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
@@ -256,7 +264,7 @@ public class SetActivity extends Activity {
           .setSubtitle(getString(R.string.update_found_message, BuildConfig.VERSION_NAME, newest));
         sheet.addButton(getString(android.R.string.cancel), UiBottomSheetDialog.BUTTON_SECONDARY, (Runnable) null);
         sheet.addButton(getString(R.string.update_download), UiBottomSheetDialog.BUTTON_PRIMARY,
-          (Runnable) () -> PublicTools.startUrl(this, "https://github.com/smanx/Easycontrol/releases/latest"));
+          (Runnable) () -> PublicTools.startUrl(this, "https://github.com/smanx/litecontrol/releases/latest"));
         sheet.show();
       });
     }, "check-update").start();

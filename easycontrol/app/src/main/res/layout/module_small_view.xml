@@ -38,16 +38,17 @@
       android:paddingEnd="12dp"
       tools:ignore="RtlSymmetry">
 
+      <!-- 与全屏一致：返回（左）、主页（中）、多任务（右） -->
       <ImageView
-        android:id="@+id/button_switch"
+        android:id="@+id/button_back"
         android:layout_width="0dp"
         android:layout_height="match_parent"
         android:layout_weight="1"
         android:background="?android:attr/selectableItemBackground"
-        android:contentDescription="@string/ui_panel_recents"
+        android:contentDescription="@string/ui_panel_back"
         android:focusable="false"
         android:padding="8dp"
-        android:src="@drawable/ui_ic_recents"
+        android:src="@drawable/ui_ic_back"
         android:tint="@color/ui_text" />
 
       <ImageView
@@ -63,15 +64,15 @@
         android:tint="@color/ui_text" />
 
       <ImageView
-        android:id="@+id/button_back"
+        android:id="@+id/button_switch"
         android:layout_width="0dp"
         android:layout_height="match_parent"
         android:layout_weight="1"
         android:background="?android:attr/selectableItemBackground"
-        android:contentDescription="@string/ui_panel_back"
+        android:contentDescription="@string/ui_panel_recents"
         android:focusable="false"
         android:padding="8dp"
-        android:src="@drawable/ui_ic_back"
+        android:src="@drawable/ui_ic_recents"
         android:tint="@color/ui_text" />
     </LinearLayout>
   </LinearLayout>

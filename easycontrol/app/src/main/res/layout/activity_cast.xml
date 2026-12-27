@@ -16,13 +16,178 @@
     android:paddingStart="8dp"
     android:paddingEnd="8dp" />
 
-  <!-- 固定搜索框：放在 RecyclerView 外，避免列表刷新抢焦点，滚动列表时也可随时搜索 -->
+  <!-- 顶部两张快捷投屏大卡：镜像投屏 / 空扩展屏 -->
   <LinearLayout
     android:layout_width="match_parent"
-    android:layout_height="42dp"
-    android:layout_marginStart="20dp"
-    android:layout_marginTop="2dp"
-    android:layout_marginEnd="20dp"
+    android:layout_height="wrap_content"
+    android:layout_marginStart="16dp"
+    android:layout_marginTop="4dp"
+    android:layout_marginEnd="16dp"
+    android:orientation="horizontal">
+
+    <LinearLayout
+      android:id="@+id/btn_mirror"
+      android:layout_width="0dp"
+      android:layout_height="wrap_content"
+      android:layout_weight="1"
+      android:background="@drawable/ui_card_bg"
+      android:gravity="center_vertical"
+      android:orientation="horizontal"
+      android:paddingStart="12dp"
+      android:paddingTop="11dp"
+      android:paddingEnd="12dp"
+      android:paddingBottom="11dp">
+
+      <FrameLayout
+        android:layout_width="36dp"
+        android:layout_height="36dp"
+        android:background="@drawable/ui_soft_box_bg">
+
+        <ImageView
+          android:layout_width="20dp"
+          android:layout_height="20dp"
+          android:layout_gravity="center"
+          android:src="@drawable/ui_ic_mirror"
+          android:tint="@color/ui_primary" />
+      </FrameLayout>
+
+      <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="10dp"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <TextView
+          android:layout_width="match_parent"
+          android:layout_height="wrap_content"
+          android:text="@string/cast_mirror"
+          android:textColor="@color/ui_text"
+          android:textSize="14sp"
+          android:textStyle="bold" />
+
+        <TextView
+          android:layout_width="match_parent"
+          android:layout_height="wrap_content"
+          android:layout_marginTop="2dp"
+          android:ellipsize="end"
+          android:maxLines="1"
+          android:text="@string/cast_mirror_desc"
+          android:textColor="@color/ui_text_secondary"
+          android:textSize="11sp" />
+      </LinearLayout>
+    </LinearLayout>
+
+    <Space
+      android:layout_width="12dp"
+      android:layout_height="1dp" />
+
+    <LinearLayout
+      android:id="@+id/btn_extend"
+      android:layout_width="0dp"
+      android:layout_height="wrap_content"
+      android:layout_weight="1"
+      android:background="@drawable/ui_card_bg"
+      android:gravity="center_vertical"
+      android:orientation="horizontal"
+      android:paddingStart="12dp"
+      android:paddingTop="11dp"
+      android:paddingEnd="12dp"
+      android:paddingBottom="11dp">
+
+      <FrameLayout
+        android:layout_width="36dp"
+        android:layout_height="36dp"
+        android:background="@drawable/ui_soft_box_bg">
+
+        <ImageView
+          android:layout_width="20dp"
+          android:layout_height="20dp"
+          android:layout_gravity="center"
+          android:src="@drawable/ui_ic_extend"
+          android:tint="@color/ui_primary" />
+      </FrameLayout>
+
+      <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="10dp"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <TextView
+          android:layout_width="match_parent"
+          android:layout_height="wrap_content"
+          android:text="@string/cast_extend"
+          android:textColor="@color/ui_text"
+          android:textSize="14sp"
+          android:textStyle="bold" />
+
+        <TextView
+          android:layout_width="match_parent"
+          android:layout_height="wrap_content"
+          android:layout_marginTop="2dp"
+          android:ellipsize="end"
+          android:maxLines="1"
+          android:text="@string/cast_extend_desc"
+          android:textColor="@color/ui_text_secondary"
+          android:textSize="11sp" />
+      </LinearLayout>
+    </LinearLayout>
+  </LinearLayout>
+
+  <!-- 单应用区块标题行 -->
+  <LinearLayout
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginTop="10dp"
+    android:gravity="center_vertical"
+    android:minHeight="32dp"
+    android:orientation="horizontal"
+    android:paddingStart="20dp"
+    android:paddingEnd="12dp">
+
+    <ImageView
+      android:layout_width="18dp"
+      android:layout_height="18dp"
+      android:layout_marginEnd="6dp"
+      android:src="@drawable/ui_ic_apps"
+      android:tint="@color/ui_text_secondary" />
+
+    <TextView
+      android:layout_width="0dp"
+      android:layout_height="wrap_content"
+      android:layout_weight="1"
+      android:text="@string/cast_app"
+      android:textColor="@color/ui_text_secondary"
+      android:textSize="14sp"
+      android:textStyle="bold" />
+
+    <TextView
+      android:id="@+id/app_count_text"
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:layout_marginEnd="4dp"
+      android:textColor="@color/ui_text_secondary"
+      android:textSize="12sp"
+      tools:text="551 个应用" />
+
+    <ImageView
+      android:id="@+id/button_refresh_apps"
+      android:layout_width="36dp"
+      android:layout_height="36dp"
+      android:contentDescription="@string/ui_console_refresh_apps"
+      android:padding="8dp"
+      android:src="@drawable/ui_ic_refresh" />
+  </LinearLayout>
+
+  <!-- APP 搜索框：放在“单应用”标题下面、APP 列表上面（固定在 RecyclerView 外避免刷新抢焦点） -->
+  <LinearLayout
+    android:layout_width="match_parent"
+    android:layout_height="40dp"
+    android:layout_marginStart="16dp"
+    android:layout_marginTop="4dp"
+    android:layout_marginEnd="16dp"
     android:background="@drawable/ui_card_bg"
     android:backgroundTint="@color/ui_surface_subtle"
     android:gravity="center_vertical"
@@ -61,7 +226,7 @@
       android:visibility="gone" />
   </LinearLayout>
 
-  <!-- 固定分段 Tab 容器 -->
+  <!-- 分段筛选（全部 / 收藏 / 最近） -->
   <FrameLayout
     android:id="@+id/app_tab_container"
     android:layout_width="match_parent"
@@ -71,7 +236,7 @@
     android:layout_marginEnd="16dp"
     android:layout_marginBottom="6dp" />
 
-  <!-- 应用列表区（含模式大卡头部）与空状态/加载提示浮层 -->
+  <!-- APP 列表区 -->
   <FrameLayout
     android:layout_width="match_parent"
     android:layout_height="0dp"
@@ -89,13 +254,10 @@
       android:id="@+id/loading_row"
       android:layout_width="match_parent"
       android:layout_height="wrap_content"
-      android:layout_gravity="bottom|center_horizontal"
+      android:layout_gravity="center"
       android:gravity="center"
       android:orientation="horizontal"
-      android:paddingStart="16dp"
-      android:paddingTop="20dp"
-      android:paddingEnd="16dp"
-      android:paddingBottom="36dp"
+      android:padding="24dp"
       android:visibility="gone">
 
       <ProgressBar
@@ -117,13 +279,10 @@
       android:id="@+id/app_empty_container"
       android:layout_width="match_parent"
       android:layout_height="wrap_content"
-      android:layout_gravity="bottom|center_horizontal"
+      android:layout_gravity="center"
       android:gravity="center"
       android:orientation="vertical"
-      android:paddingStart="24dp"
-      android:paddingTop="24dp"
-      android:paddingEnd="24dp"
-      android:paddingBottom="32dp"
+      android:padding="24dp"
       android:visibility="gone">
 
       <TextView

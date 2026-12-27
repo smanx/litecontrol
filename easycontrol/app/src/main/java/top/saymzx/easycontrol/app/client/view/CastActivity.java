@@ -21,7 +21,6 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
-import androidx.recyclerview.widget.ConcatAdapter;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -44,7 +43,6 @@ import top.saymzx.easycontrol.app.client.Client;
 import top.saymzx.easycontrol.app.client.tools.AdbTools;
 import top.saymzx.easycontrol.app.databinding.ActivityCastBinding;
 import top.saymzx.easycontrol.app.databinding.ItemCastAppBinding;
-import top.saymzx.easycontrol.app.databinding.ViewCastHeaderBinding;
 import top.saymzx.easycontrol.app.entity.AppData;
 import top.saymzx.easycontrol.app.entity.CastMode;
 import top.saymzx.easycontrol.app.entity.Device;
@@ -73,7 +71,6 @@ public class CastActivity extends Activity {
   private static final int TAB_ALL = 0, TAB_FAV = 1, TAB_RECENT = 2;
 
   private ActivityCastBinding b;
-  private ViewCastHeaderBinding header;
   private UiTopBar topBar;
   private UiSegmentedControl tabs;
   private Device device;
@@ -141,23 +138,16 @@ public class CastActivity extends Activity {
   }
 
   private void setupHeaderAndRecycler() {
-    header = ViewCastHeaderBinding.inflate(getLayoutInflater());
-    header.getRoot().setLayoutParams(new RecyclerView.LayoutParams(
-      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-    header.getRoot().setBackgroundColor(UiTheme.bg(this));
-
-    // 两张快捷大卡涟漪背景 + 图标统一主色
-    header.btnMirror.setBackground(UiTheme.cardRipple(this, UiTheme.divider(this), UiTheme.strokePx(this, 1f)));
-    header.btnExtend.setBackground(UiTheme.cardRipple(this, UiTheme.divider(this), UiTheme.strokePx(this, 1f)));
-    tintSoftBoxIcon(header.btnMirror);
-    tintSoftBoxIcon(header.btnExtend);
-    header.btnMirror.setOnClickListener(v -> startCast(CastMode.MIRROR, null, null));
-    header.btnExtend.setOnClickListener(v -> startCast(CastMode.EXTEND, null, null));
+    // 两张快捷大卡涟漪背景 + 点击投屏
+    b.btnMirror.setBackground(UiTheme.cardRipple(this, UiTheme.divider(this), UiTheme.strokePx(this, 1f)));
+    b.btnExtend.setBackground(UiTheme.cardRipple(this, UiTheme.divider(this), UiTheme.strokePx(this, 1f)));
+    b.btnMirror.setOnClickListener(v -> startCast(CastMode.MIRROR, null, null));
+    b.btnExtend.setOnClickListener(v -> startCast(CastMode.EXTEND, null, null));
 
     // 刷新应用按钮
-    header.buttonRefreshApps.setColorFilter(UiTheme.primary(this));
-    header.buttonRefreshApps.setBackground(UiTheme.rippleBorderless(UiTheme.color(this, R.color.ui_ripple_neutral)));
-    header.buttonRefreshApps.setOnClickListener(v -> loadApps());
+    b.buttonRefreshApps.setColorFilter(UiTheme.primary(this));
+    b.buttonRefreshApps.setBackground(UiTheme.rippleBorderless(UiTheme.color(this, R.color.ui_ripple_neutral)));
+    b.buttonRefreshApps.setOnClickListener(v -> loadApps());
 
     // 搜索框
     b.appSearch.setTextColor(UiTheme.text(this));
@@ -195,21 +185,13 @@ public class CastActivity extends Activity {
     b.castRecycler.setItemAnimator(null);
     appAdapter = new AppListAdapter();
     b.castRecycler.setLayoutManager(new LinearLayoutManager(this));
-    b.castRecycler.setAdapter(new ConcatAdapter(new HeaderAdapter(header.getRoot()), appAdapter));
-  }
-
-  private void tintSoftBoxIcon(LinearLayout card) {
-    if (card.getChildAt(0) instanceof FrameLayout) {
-      FrameLayout box = (FrameLayout) card.getChildAt(0);
-      if (box.getChildAt(0) instanceof ImageView) {
-        ((ImageView) box.getChildAt(0)).setColorFilter(UiTheme.primary(this));
-      }
-    }
+    b.castRecycler.setAdapter(appAdapter);
   }
 
   @Override
   protected void onResume() {
     super.onResume();
+    if (ViewTools.recreateIfLocaleChanged(this)) return;
     if (device == null || b == null) return;
     Device latest = AppData.dbHelper.getByUUID(device.uuid);
     if (latest != null) {
@@ -286,7 +268,7 @@ public class CastActivity extends Activity {
   }
 
   private void rebuildFilteredList() {
-    if (header == null || appAdapter == null || device == null) return;
+    if (b == null || appAdapter == null || device == null) return;
     String kw = String.valueOf(b.appSearch.getText()).trim().toLowerCase();
     List<String> next = new ArrayList<>();
     if (selectedTab == TAB_FAV) {
@@ -316,7 +298,7 @@ public class CastActivity extends Activity {
     // 数量与加载/空状态提示
     int totalInTab = selectedTab == TAB_FAV ? cachedFavorites.size()
       : (selectedTab == TAB_RECENT ? cachedRecents.size() : allPackages.size());
-    header.appCountText.setText(getString(R.string.ui_console_apps_count, totalInTab));
+    b.appCountText.setText(getString(R.string.ui_console_apps_count, totalInTab));
 
     boolean showLoading = loadingApps && next.isEmpty();
     b.loadingRow.setVisibility(showLoading ? View.VISIBLE : View.GONE);
@@ -398,15 +380,6 @@ public class CastActivity extends Activity {
 
     @Override
     public int getItemCount() { return data.size(); }
-  }
-
-  private static class HeaderAdapter extends RecyclerView.Adapter<HeaderAdapter.VH> {
-    private final View view;
-    HeaderAdapter(View view) { this.view = view; }
-    static class VH extends RecyclerView.ViewHolder { VH(View v) { super(v); } }
-    @NonNull @Override public VH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) { return new VH(view); }
-    @Override public void onBindViewHolder(@NonNull VH holder, int position) {}
-    @Override public int getItemCount() { return 1; }
   }
 
   private void showAppMenu(String pkg) {

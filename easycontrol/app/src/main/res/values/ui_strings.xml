@@ -2,8 +2,12 @@
 <resources>
   <!-- P1 新首页 / 配置组件 / 设置页文案 -->
   <string name="ui_app_tagline">远程设备控制中心</string>
-  <string name="ui_summary_devices">%1$d 台设备</string>
-  <string name="ui_summary_casting">%1$d 台设备 · %2$d 台投屏中</string>
+  <plurals name="ui_summary_devices">
+    <item quantity="other">%1$d 台设备</item>
+  </plurals>
+  <plurals name="ui_summary_casting">
+    <item quantity="other">%1$d 台设备 · %2$d 台投屏中</item>
+  </plurals>
   <string name="ui_active_sessions">正在投屏（%1$d）</string>
   <string name="ui_my_devices">我的设备</string>
   <string name="ui_sort">排序</string>
@@ -168,5 +172,24 @@
   <string name="ui_ip_tap_copy">点击复制到剪贴板</string>
   <string name="ui_ip_copy_desc">复制 IP %1$s</string>
   <string name="ui_connect_loading_title">正在连接设备</string>
-  <string name="ui_connect_loading_msg">正在建立连接与投屏：%1$s</string>
+  <string name="ui_connect_loading_msg">正在连接 %1$s，请稍候…</string>
+
+  <!-- HUD 面板指标短标签与软硬解值 -->
+  <string name="ui_hud_lbl_bitrate">码率</string>
+  <string name="ui_hud_lbl_resolution">分辨率</string>
+  <string name="ui_hud_lbl_format">格式</string>
+  <string name="ui_hud_lbl_hwdec">解码方式</string>
+  <string name="ui_hud_lbl_decode">解码</string>
+  <string name="ui_hud_lbl_dropped">丢帧</string>
+  <string name="ui_hud_lbl_errors">错误</string>
+  <string name="ui_hud_lbl_decoder">解码器</string>
+  <string name="ui_hud_lbl_cpu">CPU</string>
+  <string name="ui_hud_lbl_mem">内存</string>
+  <string name="ui_hud_lbl_battery">电量</string>
+  <string name="ui_hud_lbl_temp">温度</string>
+  <string name="ui_hud_lbl_charge">充电</string>
+  <string name="ui_hud_lbl_wifi">WiFi</string>
+  <string name="ui_hud_lbl_ping">延迟</string>
+  <string name="ui_hud_hw">硬解</string>
+  <string name="ui_hud_sw">软解</string>
 </resources>

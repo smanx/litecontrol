@@ -2,7 +2,7 @@ package top.saymzx.easycontrol.app.client.view;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
-import android.graphics.Color;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
@@ -11,61 +11,97 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.widget.TextView;
+
+import java.util.ArrayList;
+import java.util.List;
 
 import top.saymzx.easycontrol.app.entity.AppData;
 import top.saymzx.easycontrol.app.helper.PublicTools;
+import top.saymzx.easycontrol.app.ui.UiTheme;
 
 /**
- * 投屏性能信息 HUD：覆盖在投屏画面顶部，可拖动。
- * - 竖列：左上角多行显示；横条：顶部中间单行显示（文字完整，不截断）。
- * - 开关、横竖样式、拖动位置均为全局设置（Setting），全屏与小窗共用一套。
- * - 由 ClientController 每秒推送文本，updateText 时感知设置变化实时生效。
- * - 窗口模式（小窗悬浮窗）下：用与窗口等大的裁剪容器包裹 HUD，超出窗口的文字
- *   不显示（被裁剪），但可拖动 HUD 把超出部分拖进窗口查看，不做 ellipsize 截断。
+ * 投屏性能信息 HUD（重设计）：
+ * - 深色半透明磨砂圆角卡片 + 1px 细亮描边，不遮挡看不清、也不生硬笨重。
+ * - 竖列：顶部极简 PERF 小标识，下方「标签(浅灰蓝) + 数值(白色等宽)」对齐行，FPS 用亮蓝强调；等宽数字刷新不抖动。
+ * - 横条：胶囊条内每个指标「标签 + 数值」紧凑排列，指标之间用竖向细分隔线隔开。
+ * - 保留全部原有设置（开关、竖列/横条、显示标题、勾选指标）与拖动位置记忆、小窗 mask 裁剪、钳制逻辑。
+ * - panelView 自身不设 elevation，保证 windowMode 下不被绕过父容器裁剪。
  */
 public class PerfHud {
-  private final TextView textView;
+  private static final int COLOR_CARD_BG = 0xE81B1E26;      // ~91% 深石板色（避免底图文字透出干扰标签）
+  private static final int COLOR_CARD_STROKE = 0x26FFFFFF;  // 细亮描边
+  private static final int COLOR_LABEL = 0xFFA6B3C4;        // 浅灰蓝标签
+  private static final int COLOR_VALUE = 0xFFF8FAFC;        // 近白数值
+  private static final int COLOR_ACCENT = 0xFF60A5FA;       // FPS 亮蓝
+  private static final int COLOR_HINT = 0xFF8E9AAF;         // 小标识灰
+
+  private final Context context;
+  private final LinearLayout panelView;
+  private final LinearLayout headerView;
+  private final LinearLayout metricsBox;
+  private final List<LinearLayout> rows = new ArrayList<>();
   private final FrameLayout mask; // 窗口模式下的裁剪容器，尺寸=窗口大小
   private ViewGroup parent;
-  private View sizeRef; // 窗口尺寸参照（小窗 body），避免用被 mask 撑大的 root 尺寸
+  private View sizeRef; // 窗口尺寸参照（小窗 body）
   private boolean attached = false;
   private boolean windowMode = false;
   private int windowW = 0, windowH = 0;
-  private int maskX = 0, maskY = 0; // mask 相对 root 的位置，对齐 body 实际边界（含 margin，不含阴影）
+  private int maskX = 0, maskY = 0;
   private boolean lastEnabled;
   private boolean lastVertical;
-  // 竖列与横条各自保存位置，避免切换样式时沿用它样式的偏移导致横条偏出屏幕
-  private int offsetXV, offsetYV;
-  private int offsetXH, offsetYH;
+  private int offsetXV, offsetYV, offsetXH, offsetYH;
   private int offsetX, offsetY;
-  private int contentWidth = 0; // 文字完整宽度（不受容器限制），避免被 FrameLayout 的 AT_MOST 截断
+  private int contentWidth = 0;
   private float dragStartX, dragStartY;
   private int dragBaseX, dragBaseY;
   private final int screenW, screenH, baseMargin;
 
   public PerfHud(Context context) {
+    this.context = context;
     DisplayMetrics dm = context.getResources().getDisplayMetrics();
     screenW = dm.widthPixels;
     screenH = dm.heightPixels;
     baseMargin = PublicTools.dp2px(8f);
-    textView = new TextView(context);
-    // 半透明深色圆角背景 + 浅色字体
-    GradientDrawable bg = new GradientDrawable();
-    bg.setColor(0xCC1C1C1C);
-    bg.setCornerRadius(PublicTools.dp2px(6f));
-    textView.setBackground(bg);
-    textView.setTextColor(Color.rgb(0xF0, 0xF0, 0xF0));
-    textView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-    int pad = PublicTools.dp2px(6f);
-    textView.setPadding(pad, pad, pad, pad);
-    // 不设 elevation：高 elevation 子 View 会绕过父容器裁剪，导致超出窗口的文字仍显示
-    // 文字完整显示，绝不截断；超出显示区域的部分由容器裁剪
-    textView.setEllipsize(null);
+
+    panelView = new LinearLayout(context);
+    panelView.setOrientation(LinearLayout.VERTICAL);
+    panelView.setFocusable(false);
+    panelView.setClickable(true);
+
+    // 顶部小标识：小绿点 + PERF 字样
+    headerView = new LinearLayout(context);
+    headerView.setOrientation(LinearLayout.HORIZONTAL);
+    headerView.setGravity(Gravity.CENTER_VERTICAL);
+    View dot = new View(context);
+    GradientDrawable dotBg = new GradientDrawable();
+    dotBg.setShape(GradientDrawable.OVAL);
+    dotBg.setColor(0xFF34D399);
+    dotBg.setSize(dp(6f), dp(6f));
+    dot.setBackground(dotBg);
+    LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(6f), dp(6f));
+    headerView.addView(dot, dotLp);
+    TextView tag = new TextView(context);
+    tag.setText("PERF");
+    tag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
+    tag.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+    tag.setLetterSpacing(0.12f);
+    tag.setTextColor(COLOR_HINT);
+    LinearLayout.LayoutParams tagLp = new LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    tagLp.setMarginStart(dp(6f));
+    headerView.addView(tag, tagLp);
+    panelView.addView(headerView);
+
+    metricsBox = new LinearLayout(context);
+    metricsBox.setOrientation(LinearLayout.VERTICAL);
+    panelView.addView(metricsBox);
+
     mask = new FrameLayout(context);
     mask.setClipChildren(true);
     mask.setClipToPadding(true);
-    // mask 需盖在小窗 body(elevation=4dp) 之上，否则 HUD 被画面挡住
+    // mask 需盖在小窗 body(elevation=4dp) 之上，否则 HUD 被画面挡住；panelView 自身不加 elevation 保证被 mask 裁剪
     mask.setElevation(PublicTools.dp2px(12f));
     offsetXV = AppData.setting.getPerfHudX();
     offsetYV = AppData.setting.getPerfHudY();
@@ -76,6 +112,10 @@ public class PerfHud {
     loadOffset();
     applyStyle();
     setDragListener();
+  }
+
+  private int dp(float v) {
+    return UiTheme.dp(context, v);
   }
 
   private void loadOffset() {
@@ -103,50 +143,188 @@ public class PerfHud {
   }
 
   private void applyStyle() {
-    // 文字完整：不限宽、不省略。超出的部分靠显示区域裁剪，拖动可拖进来。
+    int targetOrientation = lastVertical ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL;
+    if (metricsBox.getOrientation() != targetOrientation) {
+      metricsBox.setOrientation(targetOrientation);
+      metricsBox.removeAllViews();
+      rows.clear();
+    }
     if (lastVertical) {
-      textView.setSingleLine(false);
-      textView.setMaxWidth(Integer.MAX_VALUE);
-      textView.setGravity(Gravity.START | Gravity.TOP);
+      panelView.setBackground(UiTheme.roundStroke(COLOR_CARD_BG, dp(14f), COLOR_CARD_STROKE, UiTheme.strokePx(context, 1f)));
+      panelView.setGravity(Gravity.START | Gravity.TOP);
+      panelView.setPadding(dp(12f), dp(9f), dp(12f), dp(10f));
+      headerView.setVisibility(View.VISIBLE);
+      LinearLayout.LayoutParams hLp = (LinearLayout.LayoutParams) headerView.getLayoutParams();
+      hLp.bottomMargin = dp(5f);
+      headerView.setLayoutParams(hLp);
+      LinearLayout.LayoutParams mLp = (LinearLayout.LayoutParams) metricsBox.getLayoutParams();
+      mLp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+      metricsBox.setLayoutParams(mLp);
     } else {
-      textView.setSingleLine(true);
-      textView.setMaxWidth(Integer.MAX_VALUE);
-      textView.setGravity(Gravity.CENTER);
+      panelView.setBackground(UiTheme.roundStroke(COLOR_CARD_BG, dp(20f), COLOR_CARD_STROKE, UiTheme.strokePx(context, 1f)));
+      panelView.setGravity(Gravity.CENTER_VERTICAL);
+      panelView.setPadding(dp(12f), dp(7f), dp(12f), dp(7f));
+      headerView.setVisibility(View.GONE);
     }
     measureContentWidth();
-    textView.requestLayout();
+    panelView.requestLayout();
   }
 
-  /**
-   * 用 UNSPECIFIED 测量文字的完整宽度，作为 TextView 的固定宽度。
-   * 否则 FrameLayout 对 WRAP_CONTENT 子 View 施加 AT_MOST 容器宽度，
-   * 横条文字会被 TextView 自身截断，拖动也看不到被截掉的内容。
-   */
+  private LinearLayout buildVerticalRow() {
+    LinearLayout row = new LinearLayout(context);
+    row.setOrientation(LinearLayout.HORIZONTAL);
+    row.setGravity(Gravity.CENTER_VERTICAL);
+    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    lp.topMargin = dp(1.5f);
+    row.setLayoutParams(lp);
+
+    TextView label = makeLabel();
+    LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(dp(62f), ViewGroup.LayoutParams.WRAP_CONTENT);
+    label.setLayoutParams(labelLp);
+    row.addView(label);
+
+    TextView value = makeValue();
+    row.addView(value);
+    return row;
+  }
+
+  private LinearLayout buildHorizontalRow() {
+    LinearLayout wrapper = new LinearLayout(context);
+    wrapper.setOrientation(LinearLayout.HORIZONTAL);
+    wrapper.setGravity(Gravity.CENTER_VERTICAL);
+
+    View sep = new View(context);
+    sep.setBackgroundColor(0x2EFFFFFF);
+    LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(UiTheme.strokePx(context, 1f), dp(11f));
+    sLp.setMarginStart(dp(9f));
+    sLp.setMarginEnd(dp(9f));
+    wrapper.addView(sep, sLp);
+
+    LinearLayout item = new LinearLayout(context);
+    item.setOrientation(LinearLayout.HORIZONTAL);
+    item.setGravity(Gravity.CENTER_VERTICAL);
+    item.addView(makeLabel());
+    item.addView(makeValue());
+    wrapper.addView(item);
+    return wrapper;
+  }
+
+  private TextView makeLabel() {
+    TextView tv = new TextView(context);
+    tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
+    tv.setTextColor(COLOR_LABEL);
+    tv.setSingleLine(true);
+    return tv;
+  }
+
+  private TextView makeValue() {
+    TextView tv = new TextView(context);
+    tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+    tv.setTypeface(Typeface.MONOSPACE);
+    tv.setTextColor(COLOR_VALUE);
+    return tv;
+  }
+
+  /** 将 updateText 推送的多行文本渲染为结构化指标行（支持“显示标题”开/关）。 */
+  private void renderMetrics(String raw) {
+    List<String> lines = new ArrayList<>();
+    if (raw != null && !raw.trim().isEmpty()) {
+      for (String s : raw.split("\\n")) {
+        if (!s.trim().isEmpty()) lines.add(s.trim());
+      }
+    }
+    boolean showTitle = AppData.setting.getPerfHudShowTitle();
+    for (int i = 0; i < lines.size(); i++) {
+      LinearLayout row;
+      if (i < rows.size()) {
+        row = rows.get(i);
+      } else {
+        row = lastVertical ? buildVerticalRow() : buildHorizontalRow();
+        rows.add(row);
+        metricsBox.addView(row);
+      }
+      row.setVisibility(View.VISIBLE);
+
+      String ln = lines.get(i);
+      String label = "";
+      String value = ln;
+      boolean hasLabel = false;
+      if (showTitle) {
+        int tab = ln.indexOf('\t');
+        if (tab > 0) {
+          label = ln.substring(0, tab).trim();
+          value = ln.substring(tab + 1).trim();
+          hasLabel = !label.isEmpty() && !value.isEmpty();
+        } else {
+        int colon = ln.indexOf(':');
+        int sp = ln.indexOf(' ');
+        if (colon > 0 && (sp < 0 || colon < sp)) {
+          label = ln.substring(0, colon).trim();
+          value = ln.substring(colon + 1).trim();
+          hasLabel = !label.isEmpty() && !value.isEmpty();
+        } else if (sp > 0) {
+          label = ln.substring(0, sp).trim();
+          value = ln.substring(sp + 1).trim();
+          hasLabel = !label.isEmpty() && !value.isEmpty();
+        }
+        }
+      }
+
+      boolean isFps = hasLabel && label.equalsIgnoreCase("FPS");
+      float valSize = value.length() > 16 ? 9.5f : 11.5f;
+      if (lastVertical) {
+        TextView labelTv = (TextView) row.getChildAt(0);
+        TextView valueTv = (TextView) row.getChildAt(1);
+        labelTv.setVisibility(hasLabel ? View.VISIBLE : View.GONE);
+        labelTv.setText(label);
+        LinearLayout.LayoutParams vlp = (LinearLayout.LayoutParams) valueTv.getLayoutParams();
+        vlp.setMarginStart(hasLabel ? dp(10f) : 0);
+        valueTv.setLayoutParams(vlp);
+        valueTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, valSize);
+        valueTv.setTextColor(isFps ? COLOR_ACCENT : COLOR_VALUE);
+        valueTv.setText(value);
+      } else {
+        View sep = row.getChildAt(0);
+        sep.setVisibility(i == 0 ? View.GONE : View.VISIBLE);
+        LinearLayout item = (LinearLayout) row.getChildAt(1);
+        TextView labelTv = (TextView) item.getChildAt(0);
+        TextView valueTv = (TextView) item.getChildAt(1);
+        labelTv.setVisibility(hasLabel ? View.VISIBLE : View.GONE);
+        labelTv.setText(label);
+        LinearLayout.LayoutParams vlp = (LinearLayout.LayoutParams) valueTv.getLayoutParams();
+        vlp.setMarginStart(hasLabel ? dp(4f) : 0);
+        valueTv.setLayoutParams(vlp);
+        valueTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, valSize);
+        valueTv.setTextColor(isFps ? COLOR_ACCENT : COLOR_VALUE);
+        valueTv.setText(value);
+      }
+    }
+    for (int i = lines.size(); i < rows.size(); i++) {
+      rows.get(i).setVisibility(View.GONE);
+    }
+  }
+
   private void measureContentWidth() {
     int w = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
     int h = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
-    textView.measure(w, h);
-    contentWidth = textView.getMeasuredWidth();
+    panelView.measure(w, h);
+    contentWidth = panelView.getMeasuredWidth();
   }
 
-  private FrameLayout.LayoutParams buildTextParams() {
+  private FrameLayout.LayoutParams buildPanelParams() {
     int gravity = lastVertical ? (Gravity.TOP | Gravity.START) : (Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-    // width 用测量出的完整内容宽度，height 仍 WRAP_CONTENT
     int width = contentWidth > 0 ? contentWidth : FrameLayout.LayoutParams.WRAP_CONTENT;
-    FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-      width, FrameLayout.LayoutParams.WRAP_CONTENT, gravity);
+    FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(width, FrameLayout.LayoutParams.WRAP_CONTENT, gravity);
     lp.leftMargin = offsetX;
     lp.topMargin = baseMargin + offsetY;
     return lp;
   }
 
-  /** mask 精确对齐 body 的实际边界（body 有 6dp margin + 阴影在外侧），裁剪边界与窗口边框一致。 */
   private void syncWindowBounds() {
     if (sizeRef == null) return;
     windowW = sizeRef.getWidth();
     windowH = sizeRef.getHeight();
-    // body 在 root 中带 layout_margin，getLeft/getTop 是相对 root 的真实位置；
-    // 阴影(elevation)绘制在 body 边界之外，不计入裁剪范围。
     maskX = sizeRef.getLeft();
     maskY = sizeRef.getTop();
   }
@@ -175,12 +353,12 @@ public class PerfHud {
     if (parent == null || attached) return;
     try {
       if (windowMode) {
-        // 裁剪容器对齐 body 实际边界，避免 HUD 把窗口撑大；HUD 放入其中被裁剪
         syncWindowBounds();
-        mask.addView(textView, buildTextParams());
+        mask.removeAllViews();
+        mask.addView(panelView, buildPanelParams());
         parent.addView(mask, buildMaskParams());
       } else {
-        parent.addView(textView, buildTextParams());
+        parent.addView(panelView, buildPanelParams());
       }
       attached = true;
     } catch (Exception ignored) {
@@ -191,10 +369,10 @@ public class PerfHud {
     if (!attached) return;
     try {
       if (windowMode) {
-        mask.removeView(textView);
+        mask.removeAllViews();
         if (parent != null) parent.removeView(mask);
       } else if (parent != null) {
-        parent.removeView(textView);
+        parent.removeView(panelView);
       }
     } catch (Exception ignored) {
     }
@@ -208,6 +386,7 @@ public class PerfHud {
 
   /** ClientController 推送性能文本；同时感知全局设置变化实时生效。 */
   public void updateText(String text) {
+    lastRaw = text == null ? "" : text;
     boolean enabled = AppData.setting.getPerfHudEnabled();
     if (enabled != lastEnabled) {
       lastEnabled = enabled;
@@ -221,22 +400,16 @@ public class PerfHud {
       lastVertical = vertical;
       loadOffset();
       applyStyle();
-      if (attached) {
-        textView.setLayoutParams(buildTextParams());
-        relayout();
-      }
+      if (attached) relayout();
     }
+    renderMetrics(lastRaw);
     if (attached) {
-      textView.setText(vertical ? text : text.replace('\n', ' '));
-      // 内容变化后重新测量完整宽度并应用，避免文字被容器宽度截断
       measureContentWidth();
-      textView.setLayoutParams(buildTextParams());
-      // 每秒刷新：窗口缩放后重算裁剪容器尺寸
+      panelView.setLayoutParams(buildPanelParams());
       if (windowMode) relayout();
     }
   }
 
-  /** 窗口模式下同步裁剪容器尺寸，并在测量完成后钳制位置。 */
   private void relayout() {
     if (!attached) return;
     if (windowMode && sizeRef != null) {
@@ -244,7 +417,8 @@ public class PerfHud {
       if (windowW > 0 && windowH > 0) mask.setLayoutParams(buildMaskParams());
     }
     applyStyle();
-    textView.post(() -> {
+    renderMetricsCurrentSafe();
+    panelView.post(() -> {
       if (!attached) return;
       if (windowMode && sizeRef != null) {
         syncWindowBounds();
@@ -252,17 +426,22 @@ public class PerfHud {
       }
       measureContentWidth();
       clampOffset();
-      textView.setLayoutParams(buildTextParams());
+      panelView.setLayoutParams(buildPanelParams());
     });
   }
 
-  /** 窗口模式下钳制偏移：保证 HUD 至少露出一角可被拖回，其余可被拖进窗口。 */
+  private String lastRaw = "";
+
+  private void renderMetricsCurrentSafe() {
+    renderMetrics(lastRaw);
+  }
+
   private void clampOffset() {
     if (!windowMode || windowW <= 0 || windowH <= 0) return;
-    int w = textView.getWidth();
-    int h = textView.getHeight();
+    int w = panelView.getWidth() > 0 ? panelView.getWidth() : contentWidth;
+    int h = panelView.getHeight();
     if (w <= 0 || h <= 0) return;
-    int keep = PublicTools.dp2px(32f); // 至少保留可见可拖动的部分
+    int keep = PublicTools.dp2px(32f);
     if (lastVertical) {
       offsetX = clamp(offsetX, -(w - keep), windowW - keep);
       offsetY = clamp(offsetY, -(h - keep), windowH - keep);
@@ -281,7 +460,7 @@ public class PerfHud {
 
   @SuppressLint("ClickableViewAccessibility")
   private void setDragListener() {
-    textView.setOnTouchListener((v, event) -> {
+    panelView.setOnTouchListener((v, event) -> {
       switch (event.getActionMasked()) {
         case MotionEvent.ACTION_DOWN:
           dragStartX = event.getRawX();
@@ -298,7 +477,7 @@ public class PerfHud {
             offsetX = Math.max(-baseMargin, Math.min(offsetX, screenW - baseMargin));
             offsetY = Math.max(-baseMargin, Math.min(offsetY, screenH - baseMargin));
           }
-          textView.setLayoutParams(buildTextParams());
+          panelView.setLayoutParams(buildPanelParams());
           saveOffset();
           return true;
         case MotionEvent.ACTION_UP:

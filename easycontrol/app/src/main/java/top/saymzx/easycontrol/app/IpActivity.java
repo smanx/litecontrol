@@ -45,6 +45,12 @@ public class IpActivity extends Activity {
     drawUi();
   }
 
+  @Override
+  protected void onResume() {
+    super.onResume();
+    ViewTools.recreateIfLocaleChanged(this);
+  }
+
   private void drawUi() {
     b.ipContainer.removeAllViews();
     Pair<ArrayList<String>, ArrayList<String>> listPair = PublicTools.getLocalIp();
