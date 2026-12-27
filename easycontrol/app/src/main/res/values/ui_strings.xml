@@ -85,6 +85,14 @@
   <string name="ui_action_edit">修改设置</string>
   <string name="ui_action_send_file">发送文件到设备</string>
   <string name="ui_action_enable_wireless">开启无线 ADB</string>
+  <string name="ui_action_open_tcpip5555">开启端口直连</string>
+  <string name="ui_usb_5555_confirm_title">开启端口直连</string>
+  <string name="ui_usb_5555_confirm_msg">将通过当前 USB 连接让这台设备开启 ADB 网络调试（固定端口 5555）。开启并自动验证连接成功后，会在首页新增一个「IP:5555」的端口直连设备卡片，之后不插数据线也能通过局域网投屏控制（需要被控设备已连接 Wi-Fi 并与本机处于同一局域网）。\n\n确认开启吗？</string>
+  <string name="ui_usb_5555_confirm_ok">确认开启</string>
+  <string name="ui_5555_progress">正在开启 5555 端口并验证直连…</string>
+  <string name="ui_5555_ok_switched">已开启并切换为 5555 端口直连（%1$s:5555）</string>
+  <string name="ui_5555_ok_added">已开启 5555 并添加端口直连设备（%1$s:5555）</string>
+  <string name="ui_5555_fail">未能自动连上 5555 端口：请确认被控 Wi-Fi 已连接并与本机处于同一局域网，可在「端口直连」中手动添加其 IP 地址</string>
   <string name="ui_action_reset_resolution">恢复默认分辨率</string>
   <string name="ui_action_clone">克隆设备配置</string>
   <string name="ui_action_delete">删除设备</string>

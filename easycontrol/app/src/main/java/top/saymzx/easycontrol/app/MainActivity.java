@@ -542,6 +542,63 @@ public class MainActivity extends Activity {
               addUsbDevice(finalUsb, devSerial, label);
               sheet.dismiss();
             });
+
+          // 行右侧紧凑小图标按钮：开启端口直连（Wi-Fi 图标；点击弹确认说明框，不影响行本身的 USB 添加点击）
+          android.view.View rowView = usbList.getChildAt(usbList.getChildCount() - 1);
+          if (rowView instanceof LinearLayout) {
+            android.widget.ImageButton btn5555 = new android.widget.ImageButton(this);
+            btn5555.setImageResource(R.drawable.ui_ic_wifi);
+            btn5555.setColorFilter(UiTheme.primary(this));
+            btn5555.setContentDescription(getString(R.string.ui_action_open_tcpip5555));
+            btn5555.setPadding(UiTheme.dp(this, 7f), UiTheme.dp(this, 7f), UiTheme.dp(this, 7f), UiTheme.dp(this, 7f));
+            btn5555.setBackground(UiTheme.ripple(UiTheme.primarySoft(this), UiTheme.dp(this, 9f),
+              UiTheme.color(this, R.color.ui_ripple_neutral)));
+            LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(
+              UiTheme.dp(this, 34f), UiTheme.dp(this, 34f));
+            iconLp.setMarginStart(UiTheme.dp(this, 6f));
+            btn5555.setLayoutParams(iconLp);
+            btn5555.setOnClickListener(v -> {
+              if (!AppData.usbManager.hasPermission(finalUsb)) {
+                Toast.makeText(this, "请先点击列表项允许 USB 访问权限后再开启端口直连", Toast.LENGTH_LONG).show();
+                return;
+              }
+              // 确保开启通道可直接使用当前已授权的 USB 设备
+              AdbTools.usbDevicesList.put(devSerial, finalUsb);
+              UiBottomSheetDialog confirm = new UiBottomSheetDialog(this, false)
+                .setTitle(getString(R.string.ui_usb_5555_confirm_title))
+                .setSubtitle(getString(R.string.ui_usb_5555_confirm_msg));
+              confirm.addButton(getString(android.R.string.cancel), UiBottomSheetDialog.BUTTON_SECONDARY, (Runnable) null);
+              confirm.addButton(getString(R.string.ui_usb_5555_confirm_ok), UiBottomSheetDialog.BUTTON_PRIMARY, () -> {
+                top.saymzx.easycontrol.app.ui.UiProgressDialog loading = new top.saymzx.easycontrol.app.ui.UiProgressDialog(this, getString(R.string.ui_action_open_tcpip5555));
+                loading.setIndeterminate(getString(R.string.ui_5555_progress)).show();
+                Device usbDev = new Device(devSerial, Device.TYPE_LINK);
+                usbDev.address = devSerial;
+                AdbTools.enableTcpip5555(usbDev, ip -> {
+                  loading.dismiss();
+                  if (ip == null) {
+                    Toast.makeText(this, R.string.ui_5555_fail, Toast.LENGTH_SHORT).show();
+                    return;
+                  }
+                  Device target = null;
+                  for (Device d : AppData.dbHelper.getAll()) {
+                    if (d.isNetworkDevice() && !d.adbTls && ip.equals(d.address) && d.adbPort == 5555) { target = d; break; }
+                  }
+                  if (target == null) {
+                    target = new Device(UUID.randomUUID().toString(), Device.TYPE_NETWORK);
+                    target.name = label.isEmpty() ? ip : label;
+                    target.address = ip;
+                    target.adbPort = 5555;
+                    target.adbTls = false;
+                    AppData.dbHelper.insert(target);
+                  }
+                  updateDeviceListAfterUsb5555(sheet);
+                  Toast.makeText(this, getString(R.string.ui_5555_ok_added, ip), Toast.LENGTH_LONG).show();
+                });
+              });
+              confirm.show();
+            });
+            ((LinearLayout) rowView).addView(btn5555);
+          }
         }
       }
       if (shown == 0) {
@@ -891,6 +948,12 @@ public class MainActivity extends Activity {
       } catch (Exception ignored) {}
     }
     return open;
+  }
+
+  private void updateDeviceListAfterUsb5555(UiBottomSheetDialog sheet) {
+    sendBroadcast(new Intent(MyBroadcastReceiver.ACTION_UPDATE_DEVICE_LIST));
+    if (deviceListAdapter != null) deviceListAdapter.update();
+    sheet.dismiss(); // 开启成功关闭抽屉回到首页，方便立即看到新增的端口直连卡片
   }
 
   private void saveNewDevice(Device d) {

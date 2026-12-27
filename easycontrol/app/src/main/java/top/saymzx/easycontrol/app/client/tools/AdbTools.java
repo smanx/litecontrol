@@ -122,6 +122,59 @@ public class AdbTools {
     }).start();
   }
 
+  // 通过当前 USB 或无线调试 TLS 连接让目标设备开启 5555 端口直连，返回被控 IP（失败返回 null）。handle 在主线程回调。
+  public static void enableTcpip5555(Device device, MyInterface.MyFunctionString handle) {
+    new Thread(() -> {
+      String resultIp = null;
+      String knownIp = null;
+      try {
+        // 重启前先从现有通道查出被控局域网 IPv4（USB 设备 address 是序列号，必须先查真 IP）
+        if (device.isNetworkDevice()) knownIp = PublicTools.getIp(device.address);
+        try {
+          Adb adb = connectADB(device);
+          String ipOut = adb.runAdbCmd("ip -o -4 addr show");
+          for (String line : ipOut.split("\\r?\\n")) {
+            int idx = line.indexOf(" inet ");
+            if (idx >= 0) {
+              String rest = line.substring(idx + 5).trim();
+              int slash = rest.indexOf('/');
+              String cand = (slash > 0 ? rest.substring(0, slash) : rest.split("\\s+")[0]).trim();
+              if (cand.matches("\\d+\\.\\d+\\.\\d+\\.\\d+") && !cand.startsWith("127.") && !cand.startsWith("169.254.")) {
+                knownIp = cand;
+                break;
+              }
+            }
+          }
+        } catch (Exception ignored) {}
+
+        // 发送 ADB tcpip:5555 指令；adbd 重启监听时当前流可能直接断开抛异常，不据此判失败，以稍后 5555 实测连通为准
+        try {
+          Adb adb = connectADB(device);
+          adb.restartOnTcpip(5555);
+        } catch (Exception ignored) {}
+
+        // 轮询实测 IP:5555 普通 TCP ADB 通道直到可用（最多约 12 秒）
+        for (int i = 0; i < 12; i++) {
+          try { Thread.sleep(i == 0 ? 1200 : 1000); } catch (InterruptedException ignored) {}
+          String tryIp = knownIp != null ? knownIp : (device.isNetworkDevice() ? PublicTools.getIp(device.address) : null);
+          if (tryIp == null || tryIp.isEmpty()) continue;
+          Adb test = null;
+          try {
+            test = new Adb(tryIp, 5555, AppData.keyPair, 0, 512 * 1024, 3500);
+            test.runAdbCmd("echo ok");
+            resultIp = tryIp;
+          } catch (Exception ignored) {
+          } finally {
+            if (test != null) try { test.close(); } catch (Exception ignored) {}
+          }
+          if (resultIp != null) break;
+        }
+      } catch (Exception ignored) {}
+      final String fIp = resultIp;
+      AppData.uiHandler.post(() -> handle.run(fIp));
+    }, "Enable5555Worker").start();
+  }
+
   public static void restartOnTcpip(Device device, MyInterface.MyFunctionBoolean handle) {
     new Thread(() -> {
       try {
