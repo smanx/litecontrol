@@ -2,14 +2,14 @@
 
 [简体中文](README.md) | **English**
 
-A lightweight, open-source, ad-free **Android-to-Android remote control** app built for low latency, concurrent multi-instance casting, and a clean, modern interface.
+LiteControl is an **Android-to-Android remote control** app that connects to another phone or tablet over Wireless ADB (LAN) or USB, focusing on low-latency A/V sync, multi-device and multi-window concurrency, and flexible single-app sessions.
 
-- **Compact**: Around 650 KB APK, supporting Android 5.0 (API 21) and above
-- **Low-latency A/V sync**: H.264 / H.265 and audio streaming, with audio-clock sync and lag catch-up so video never keeps drifting behind sound
-- **Three cast modes & concurrency**: Mirror, Extended display, and Single app; run multiple independent instances on the same target without overwriting each other's config
-- **Per-app configs**: Configs isolated by device and package name, combined with Favorites, Recent apps, and instant search
+- **Compact**: APK under 1 MB, requiring only Android 5.0 (API 21) or later
+- **Low-latency A/V sync**: **H.264 / H.265 / AV1** video codecs with audio streaming, audio-clock sync, and lag catch-up; four selectable decoder modes (HW-first, SW-first, HW-only, SW-only)
+- **Multi-device & multi-window**: Control multiple phones simultaneously, or stream the same phone into several independent windows at once (Mirror, Extended display, or Single app), each running with isolated settings
+- **Single-app isolation & resumable sessions**: Per-app isolated configs; on disconnect, an app can keep running on its fixed-resolution resident virtual display and resume right where you left off—no restart (configurable keep-alive duration and max count)
 - **Built-in APK tools**: Push APKs directly to the target, export target APKs as files or pull and install them locally; import/export device configs via file or clipboard
-- **Flexible windows & power automation**: Switch freely between Fullscreen, resizable floating window, and Mini bubble, with edge snapping and idle fade; automatic wake/sleep, backlight, lock/unlock, and reconnect on connect or disconnect
+- **Flexible windows & power automation**: Switch freely between Fullscreen, resizable floating window, and Mini bubble with edge snapping and idle fade; automatic wake, backlight, lock/unlock, and reconnect on connect or disconnect
 
 ## Screenshots
 
@@ -38,7 +38,7 @@ A lightweight, open-source, ad-free **Android-to-Android remote control** app bu
 
 ### Detailed Parameters & Power Automation
 - **Grouped settings tabs**: Config options organized into **Basics / Media / Power** tabs that never lose unsaved edits when switching tabs.
-- **Quality & codec**: Max size (follow resolution or custom pixels), max FPS, bitrate, H.265, audio, drag-to-resize virtual display, and custom width/height/PPI (one-tap fill with local values).
+- **Quality & codec**: Max size (follow resolution or custom pixels), max FPS, bitrate, H.264 / H.265 / AV1 codecs, HW/SW decoder mode selection, audio, drag-to-resize virtual display, and custom width/height/PPI (one-tap fill with local values).
 - **Power & key automation**: Wake/light-off on connect, and ADB wake/sleep, lock/unlock after connect or on disconnect (mutually exclusive pairs) with adjustable execution delays, plus auto-reconnect on unexpected drops.
 
 ### In-Cast Control Experience
