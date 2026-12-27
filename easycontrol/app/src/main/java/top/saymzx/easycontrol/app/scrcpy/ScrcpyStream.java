@@ -309,6 +309,12 @@ public class ScrcpyStream {
         if (dpi > 0) nd.append('/').append(dpi);
         cmd.append(nd).append(" ");
       }
+      // 让被控软键盘在虚拟屏本地显示（scrcpy display_ime_policy=local）：默认 fallback 策略会把键盘弹到物理主屏 display 0，
+      // 导致单应用画面里看不到远端键盘。仅 Android 10+ 支持该策略，低版本不传。
+      try {
+        int sdk = Integer.parseInt(adb.runAdbCmd("getprop ro.build.version.sdk").trim());
+        if (sdk >= 29) cmd.append("display_ime_policy=local ");
+      } catch (Exception ignored) {}
       // 不锁定捕获方向：让应用按自身方向显示（竖屏应用竖着显示、横屏应用横着显示），实现自适应。
     }
     // 用持续 shell 写入启动（保持 shell 连接打开，server 才能存活），这是本项目验证过的方式
