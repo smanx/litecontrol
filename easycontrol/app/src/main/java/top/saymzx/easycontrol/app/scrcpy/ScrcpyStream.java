@@ -266,6 +266,9 @@ public class ScrcpyStream {
        .append("send_frame_meta=true ")
        .append("send_dummy_byte=false ");
     if (!isMirror) {
+      // 关闭 vd_destroy_content（默认 true 会加 VIRTUAL_DISPLAY_FLAG_DESTROY_CONTENT_ON_REMOVAL）：
+      // 断开释放虚拟屏时不销毁上面的 Activity/任务（让游戏/浏览器保留运行），重连时 START_APP 复用原任务而非重启。
+      cmd.append("vd_destroy_content=false ");
       // 空扩展屏 / 单应用投屏：新建虚拟显示。
       // singleApp 为空即"空扩展屏"（虚拟屏不启动任何应用）。
       // 若启用了自定义分辨率，用自定义宽高（new_display=WxH）；否则用被控端主屏默认尺寸。
@@ -292,7 +295,8 @@ public class ScrcpyStream {
     // 用持续 shell 写入启动（保持 shell 连接打开，server 才能存活），这是本项目验证过的方式
     serverShell = adb.getShell();
     try {
-      String st = adb.runAdbCmd("date '+%m-%d %H:%M:%S'");
+      // 毫秒级时间戳（与 logcat -v time 的 MM-DD HH:MM:SS.mmm 对齐前 19 位），避免多实例同秒启动时虚拟屏日志归属混淆
+      String st = adb.runAdbCmd("date '+%m-%d %H:%M:%S.%N'");
       if (st != null) serverLaunchStamp = st.trim();
     } catch (Exception ignored) { }
     serverShell.write(ByteBuffer.wrap((cmd.toString() + " \n").getBytes()));

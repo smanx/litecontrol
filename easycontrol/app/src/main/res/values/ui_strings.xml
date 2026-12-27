@@ -28,6 +28,7 @@
   <string name="ui_casting_badge">投屏中</string>
   <string name="ui_session_open">打开</string>
   <string name="ui_session_close">关闭</string>
+  <string name="toast_app_already_casting">该应用正在投屏中，已打开现有窗口</string>
   <string name="ui_session_casting_mode">%1$s · %2$s</string>
   <string name="ui_mode_unknown">投屏中</string>
   <string name="ui_name_optional">设备名称（选填）</string>

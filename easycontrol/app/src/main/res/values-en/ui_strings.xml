@@ -29,6 +29,7 @@
   <string name="ui_casting_badge">Casting</string>
   <string name="ui_session_open">Open</string>
   <string name="ui_session_close">Close</string>
+  <string name="toast_app_already_casting">This app is already casting. Opened its existing window</string>
   <string name="ui_session_casting_mode">%1$s · %2$s</string>
   <string name="ui_mode_unknown">Casting</string>
   <string name="ui_name_optional">Device name (optional)</string>

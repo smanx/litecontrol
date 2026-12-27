@@ -643,6 +643,17 @@ public class CastActivity extends Activity {
   }
 
   private void startCast(int mode, String pkg, String appName) {
+    // 单应用模式：同一台被控设备同一个包只允许一个单应用会话（安卓同一任务不支持同时出现在两块屏上）。
+    // 若该应用已在单应用投屏中，直接打开现有投屏窗口，不再新建虚拟屏互抢任务。
+    if (mode == CastMode.APP && pkg != null) {
+      String existingUuid = Client.findActiveSingleAppInstance(device.getOriginUuid(), pkg);
+      if (existingUuid != null) {
+        Toast.makeText(this, R.string.toast_app_already_casting, Toast.LENGTH_SHORT).show();
+        Client.sendAction(existingUuid, "changeToFull", null, 0);
+        finish();
+        return;
+      }
+    }
     Device latest = AppData.dbHelper.getByUUID(device.uuid);
     if (latest != null) device = latest;
     Device d = device.clone(UUID.randomUUID().toString());

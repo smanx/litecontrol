@@ -187,7 +187,8 @@ public class MainActivity extends Activity {
         : mode == top.saymzx.easycontrol.app.entity.CastMode.EXTEND ? getString(R.string.cast_extend)
         : getString(R.string.cast_app);
       String currentApp = Client.getCurrentApp(instanceUuid);
-      String detail = (currentApp != null && !currentApp.isEmpty()) ? modeLabel + " · " + currentApp : modeLabel;
+      String appLabel = resolveAppLabel(currentApp);
+      String detail = (appLabel != null && !appLabel.isEmpty()) ? modeLabel + " · " + appLabel : modeLabel;
 
       ItemActiveSessionBinding sb = ItemActiveSessionBinding.inflate(getLayoutInflater(), list, false);
       sb.sessionTitle.setText(name);
@@ -214,6 +215,24 @@ public class MainActivity extends Activity {
       list.addView(sb.getRoot());
     }
     binding.activeSessionsContainer.addView(scroll);
+  }
+
+  // 把单应用包名解析为主控本机可读的应用名（带缓存），让「正在投屏」列表一眼区分多个单应用会话
+  private final java.util.Map<String, String> appLabelCache = new java.util.HashMap<>();
+
+  private String resolveAppLabel(String pkg) {
+    if (pkg == null || pkg.isEmpty()) return "";
+    String cached = appLabelCache.get(pkg);
+    if (cached != null) return cached;
+    String label = pkg;
+    try {
+      android.content.pm.ApplicationInfo info = getPackageManager().getApplicationInfo(pkg, 0);
+      CharSequence cs = getPackageManager().getApplicationLabel(info);
+      if (cs != null && cs.length() > 0) label = cs.toString();
+    } catch (Exception ignored) {
+    }
+    appLabelCache.put(pkg, label);
+    return label;
   }
 
   // ===== 快速添加设备底部抽屉（无线 ADB / 本机 USB + 局域网扫描） =====
