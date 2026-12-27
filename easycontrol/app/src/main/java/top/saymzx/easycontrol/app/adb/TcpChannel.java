@@ -10,8 +10,8 @@ import java.nio.ByteBuffer;
 
 public class TcpChannel implements AdbChannel {
   private final Socket socket;
-  private final InputStream inputStream;
-  private final OutputStream outputStream;
+  private InputStream inputStream;
+  private OutputStream outputStream;
 
   public TcpChannel(String host, int port) throws IOException {
     this(host, port, 0, 0);
@@ -40,6 +40,14 @@ public class TcpChannel implements AdbChannel {
     }
     inputStream = socket.getInputStream();
     outputStream = socket.getOutputStream();
+  }
+
+  public Socket getSocket() { return socket; }
+
+  // 完成明文 CNXN -> STLS 协商后，把底层流切换到已握手的 SSLSocket 加密流
+  public void upgradeToTls(javax.net.ssl.SSLSocket sslSocket) throws IOException {
+    this.inputStream = sslSocket.getInputStream();
+    this.outputStream = sslSocket.getOutputStream();
   }
 
   @Override

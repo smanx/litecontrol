@@ -18,6 +18,8 @@ public class AdbProtocol {
   public static final int CMD_OKAY = 0x59414b4f;
   public static final int CMD_CLSE = 0x45534c43;
   public static final int CMD_WRTE = 0x45545257;
+  public static final int CMD_STLS = 0x534c5453;
+  public static final int STLS_VERSION = 0x01000000;
 
   public static final int CONNECT_VERSION = 0x01000000;
   // 最大数据大小一般为1024*1024，此处设置为15*1024，是因为有些设备USB仅支持最大16*1024，所以如果ADB使用了过大的数据，会导致USB无法传输，丢失数据，所以限制ADB协议最大为15k
@@ -34,6 +36,10 @@ public class AdbProtocol {
 
   public static ByteBuffer generateConnect(int maxData) {
     return generateMessage(CMD_CNXN, CONNECT_VERSION, maxData, CONNECT_PAYLOAD);
+  }
+
+  public static ByteBuffer generateStls() {
+    return generateMessage(CMD_STLS, STLS_VERSION, 0, null);
   }
 
   public static ByteBuffer generateAuth(int type, byte[] data) {

@@ -37,6 +37,8 @@ public class UiBottomSheetDialog {
   private final UiBottomSheetBinding b;
   private final Dialog dialog;
   private final boolean overlayWindow;
+  private MaxHeightScrollView contentScrollView;
+  private float requestedMaxContentHeightDp = -1f;
 
   public UiBottomSheetDialog(Context context, boolean overlayWindow) {
     this.context = context;
@@ -77,13 +79,41 @@ public class UiBottomSheetDialog {
   /** 把普通线性内容包进限高滚动容器，超过最大高度后内部滚动。 */
   public UiBottomSheetDialog setScrollContent(View content, float maxHeightDp) {
     MaxHeightScrollView scroll = new MaxHeightScrollView(context);
-    scroll.setMaxHeightPx(UiTheme.dp(context, maxHeightDp));
+    requestedMaxContentHeightDp = maxHeightDp;
+    scroll.setMaxHeightPx(resolveContentMaxHeightPx(maxHeightDp));
     scroll.setFillViewport(false);
     scroll.setVerticalScrollBarEnabled(true);
     scroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
     scroll.addView(content, new android.widget.ScrollView.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    contentScrollView = scroll;
     return setContentView(scroll);
+  }
+
+  // 按当前屏幕高度动态计算弹窗内容区最大高度：竖屏基本保持原值，横屏防止写死的 400/480dp 把标题和底部按钮挤出屏幕
+  private int resolveContentMaxHeightPx(float requestedDp) {
+    int requestedPx = UiTheme.dp(context, requestedDp);
+    android.util.DisplayMetrics dm = context.getResources().getDisplayMetrics();
+    int windowMaxHeightPx = (int) (dm.heightPixels * 0.86f);
+    int reserveForChromePx = UiTheme.dp(context, 140f); // 标题栏 + 副标题 + 底部按钮 + 上下 padding/margin
+    int availablePx = Math.max(UiTheme.dp(context, 110f), windowMaxHeightPx - reserveForChromePx);
+    return Math.min(requestedPx, availablePx);
+  }
+
+  // 兼容 setContentView 直接放入的固定高度列表/滚动容器：超过弹窗允许内容区高度时收敛其高度，避免底部按钮溢出屏幕
+  private void constrainOversizedChildren(ViewGroup group, int maxHeightPx) {
+    if (group == null || maxHeightPx <= 0) return;
+    for (int i = 0; i < group.getChildCount(); i++) {
+      View child = group.getChildAt(i);
+      if (child == contentScrollView) continue;
+      ViewGroup.LayoutParams lp = child.getLayoutParams();
+      if (lp != null && lp.height > maxHeightPx
+          && (child instanceof android.widget.ScrollView || child instanceof androidx.recyclerview.widget.RecyclerView)) {
+        lp.height = maxHeightPx;
+        child.setLayoutParams(lp);
+      }
+      if (child instanceof ViewGroup) constrainOversizedChildren((ViewGroup) child, maxHeightPx);
+    }
   }
 
   public TextView addButtonView(String text, int style, ButtonHandler handler) {
@@ -140,7 +170,8 @@ public class UiBottomSheetDialog {
       window.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
       window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
       window.setDimAmount(0.32f);
-      window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN);
+      // 键盘弹出时调整窗口尺寸而非整体上移，避免横屏下底部按钮或输入框被顶出屏幕
+      window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
       if (overlayWindow) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
           window.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);
@@ -158,6 +189,12 @@ public class UiBottomSheetDialog {
     int width;
     if (dm.widthPixels > dm.heightPixels) width = Math.min((int) (dm.widthPixels * 0.62f), UiTheme.dp(context, 560f));
     else width = Math.min((int) (dm.widthPixels * 0.94f), UiTheme.dp(context, 560f));
+    // 每次 show 或尺寸刷新都按当前屏幕高度重算内容限高，适配横竖屏与折叠屏展开
+    if (contentScrollView != null && requestedMaxContentHeightDp > 0) {
+      contentScrollView.setMaxHeightPx(resolveContentMaxHeightPx(requestedMaxContentHeightDp));
+    }
+    int maxChildPx = resolveContentMaxHeightPx(999f);
+    constrainOversizedChildren(b.contentContainer, maxChildPx);
     window.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
   }
 

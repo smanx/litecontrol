@@ -49,6 +49,13 @@ public class SetActivity extends Activity {
   private static final int REQUEST_EXPORT_FILE = 2;
 
   private ActivitySetBinding b;
+  private UiTopBar topBar;
+  private android.view.View settingsScrollView;
+  private LinearLayout settingsRail;
+  private LinearLayout settingsBodyRow;
+  private final java.util.List<TextView> settingsRailItems = new java.util.ArrayList<>();
+  private final java.util.List<java.util.List<android.view.View>> settingsGroups = new java.util.ArrayList<>();
+  private int settingsCategory = 0;
   private String pendingExportJson = null;
   private UiBottomSheetDialog cacheSheet = null;
   private java.io.File pendingInstallLocalFile = null;
@@ -70,13 +77,175 @@ public class SetActivity extends Activity {
       if (pendingPath != null) pendingInstallLocalFile = new java.io.File(pendingPath);
     }
 
-    UiTopBar topBar = new UiTopBar(this);
+    topBar = new UiTopBar(this);
     topBar.setBackVisible(true);
     topBar.setTitle(getString(R.string.set_title));
     topBar.setOnBackClickListener(v -> finish());
     b.topBarContainer.addView(topBar);
 
     drawUi();
+    applyResponsiveLayout();
+  }
+
+  // 横屏：左侧自动提取各分组标题作为纵向分类菜单，点击切换右侧只显示当前分类卡片（干净聚焦不用长滚）；
+  // 竖屏恢复全部展开的连续列表。设置项 View 实例不动，开关与输入状态不丢。
+  private void applyResponsiveLayout() {
+    if (b == null) return;
+    LinearLayout root = (LinearLayout) b.getRoot();
+    // ScrollView 引用必须在横竖分支判断之前初始化，否则竖屏首次进入时字段为 null 会把原容器摘空导致白屏
+    if (settingsScrollView == null && b.settingsContainer.getParent() instanceof android.view.View) {
+      settingsScrollView = (android.view.View) b.settingsContainer.getParent();
+    }
+    boolean land = top.saymzx.easycontrol.app.ui.UiScreen.isLandscape(this);
+    if (topBar != null) topBar.setCompact(land);
+
+    // 收集 settingsContainer 里的 [分组标题, 分组卡片] 配对
+    settingsGroups.clear();
+    for (int i = 0; i < b.settingsContainer.getChildCount(); i++) {
+      android.view.View child = b.settingsContainer.getChildAt(i);
+      if (child instanceof top.saymzx.easycontrol.app.ui.UiSections.UiSectionHeader
+          && i + 1 < b.settingsContainer.getChildCount()) {
+        java.util.List<android.view.View> pair = new java.util.ArrayList<>();
+        pair.add(child);
+        pair.add(b.settingsContainer.getChildAt(i + 1));
+        settingsGroups.add(pair);
+        i++; // 跳过紧随其后的卡片
+      } else {
+        java.util.List<android.view.View> single = new java.util.ArrayList<>();
+        single.add(child);
+        settingsGroups.add(single);
+      }
+    }
+
+    if (land && !settingsGroups.isEmpty()) {
+      if (settingsCategory < 0 || settingsCategory >= settingsGroups.size()) settingsCategory = 0;
+
+      if (settingsBodyRow == null) {
+        settingsBodyRow = new LinearLayout(this);
+        settingsBodyRow.setOrientation(LinearLayout.HORIZONTAL);
+      } else {
+        settingsBodyRow.removeAllViews();
+      }
+      if (settingsRail == null) {
+        settingsRail = new LinearLayout(this);
+        settingsRail.setOrientation(LinearLayout.VERTICAL);
+      } else {
+        settingsRail.removeAllViews();
+      }
+      settingsRail.setBackground(UiTheme.round(UiTheme.surfaceSubtle(this), UiTheme.dp(this, 14f)));
+      settingsRail.setPadding(UiTheme.dp(this, 8f), UiTheme.dp(this, 10f),
+        UiTheme.dp(this, 8f), UiTheme.dp(this, 10f));
+      settingsRailItems.clear();
+
+      for (int i = 0; i < settingsGroups.size(); i++) {
+        java.util.List<android.view.View> pair = settingsGroups.get(i);
+        CharSequence title = "设置";
+        if (!pair.isEmpty() && pair.get(0) instanceof top.saymzx.easycontrol.app.ui.UiSections.UiSectionHeader) {
+          title = ((top.saymzx.easycontrol.app.ui.UiSections.UiSectionHeader) pair.get(0)).getTitleText();
+        }
+        final int idx = i;
+        TextView tv = new TextView(this);
+        tv.setText(title);
+        tv.setTextSize(13.5f);
+        tv.setGravity(Gravity.CENTER_VERTICAL);
+        tv.setPadding(UiTheme.dp(this, 12f), 0, UiTheme.dp(this, 8f), 0);
+        tv.setMaxLines(2);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.height = UiTheme.dp(this, 46f);
+        lp.bottomMargin = UiTheme.dp(this, 4f);
+        tv.setLayoutParams(lp);
+        tv.setOnClickListener(v -> {
+          settingsCategory = idx;
+          applyResponsiveLayout();
+          if (settingsScrollView instanceof android.widget.ScrollView) {
+            ((android.widget.ScrollView) settingsScrollView).scrollTo(0, 0);
+          }
+        });
+        settingsRailItems.add(tv);
+        settingsRail.addView(tv);
+      }
+      // 导航栏过长时在横屏高度有限情况下可上下滚动；先摘除 settingsRail 旧 parent 再挂载到新滚动容器
+      if (settingsRail.getParent() instanceof ViewGroup) {
+        ((ViewGroup) settingsRail.getParent()).removeView(settingsRail);
+      }
+      settingsBodyRow.removeAllViews();
+      android.widget.ScrollView railScroll = new android.widget.ScrollView(this);
+      railScroll.setVerticalScrollBarEnabled(false);
+      railScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+      railScroll.addView(settingsRail, new android.widget.ScrollView.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+      LinearLayout.LayoutParams railOuterLp = new LinearLayout.LayoutParams(
+        UiTheme.dp(this, 176f), ViewGroup.LayoutParams.MATCH_PARENT);
+      railOuterLp.setMarginStart(UiTheme.dp(this, 10f));
+      railOuterLp.rightMargin = UiTheme.dp(this, 6f);
+      railOuterLp.topMargin = UiTheme.dp(this, 4f);
+      railOuterLp.bottomMargin = UiTheme.dp(this, 10f);
+      settingsBodyRow.addView(railScroll, railOuterLp);
+      if (settingsScrollView != null) {
+        if (settingsScrollView.getParent() instanceof ViewGroup) {
+          ((ViewGroup) settingsScrollView.getParent()).removeView(settingsScrollView);
+        }
+        settingsBodyRow.addView(settingsScrollView, new LinearLayout.LayoutParams(
+          0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+      }
+
+      root.removeAllViews();
+      root.addView(b.topBarContainer, new LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+      root.addView(settingsBodyRow, new LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+      for (int i = 0; i < settingsGroups.size(); i++) {
+        boolean show = i == settingsCategory;
+        for (android.view.View v : settingsGroups.get(i)) v.setVisibility(show ? View.VISIBLE : View.GONE);
+      }
+      b.settingsContainer.setPadding(UiTheme.dp(this, 14f), UiTheme.dp(this, 4f),
+        UiTheme.dp(this, 14f), UiTheme.dp(this, 16f));
+      top.saymzx.easycontrol.app.ui.UiScreen.applyInputRowsOrientation(b.settingsContainer, true);
+      refreshSettingsRailSelection();
+    } else {
+      if (settingsRail != null) settingsRail.removeAllViews();
+      settingsBodyRow = null;
+      settingsRail = null;
+      if (settingsScrollView != null && settingsScrollView.getParent() instanceof ViewGroup) {
+        ((ViewGroup) settingsScrollView.getParent()).removeView(settingsScrollView);
+      }
+      root.removeAllViews();
+      root.addView(b.topBarContainer, new LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+      if (settingsScrollView instanceof android.widget.ScrollView) {
+        settingsScrollView.setVisibility(View.VISIBLE);
+        root.addView(settingsScrollView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+      }
+      for (java.util.List<android.view.View> group : settingsGroups) {
+        for (android.view.View v : group) v.setVisibility(View.VISIBLE);
+      }
+      b.settingsContainer.setPadding(UiTheme.dp(this, 16f), 0, UiTheme.dp(this, 16f), UiTheme.dp(this, 32f));
+      top.saymzx.easycontrol.app.ui.UiScreen.applyInputRowsOrientation(b.settingsContainer, false);
+    }
+  }
+
+  private void refreshSettingsRailSelection() {
+    for (int i = 0; i < settingsRailItems.size(); i++) {
+      TextView tv = settingsRailItems.get(i);
+      boolean sel = i == settingsCategory;
+      if (sel) {
+        tv.setBackground(UiTheme.round(UiTheme.surface(this), UiTheme.dp(this, 10f)));
+        tv.setTextColor(UiTheme.primary(this));
+        tv.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+      } else {
+        tv.setBackground(UiTheme.rippleBorderless(UiTheme.color(this, R.color.ui_ripple_neutral)));
+        tv.setTextColor(UiTheme.textSecondary(this));
+        tv.setTypeface(android.graphics.Typeface.DEFAULT);
+      }
+    }
+  }
+
+  @Override
+  public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+    super.onConfigurationChanged(newConfig);
+    applyResponsiveLayout();
   }
 
   @Override

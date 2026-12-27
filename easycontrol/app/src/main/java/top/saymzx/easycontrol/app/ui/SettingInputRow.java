@@ -14,10 +14,15 @@ import top.saymzx.easycontrol.app.databinding.UiInputRowBinding;
 /** 文本/数值输入配置行，支持后缀、辅助说明、错误提示。 */
 public class SettingInputRow extends LinearLayout {
   private final UiInputRowBinding b;
+  // XML 根 LinearLayout（非 merge，是 this 的唯一子容器），重排必须作用于它而非外层 this
+  private final LinearLayout innerRoot;
+  private boolean landscapeCompact = false;
+  private LinearLayout compactLeftBox;
 
   public SettingInputRow(Context context) {
     super(context);
     b = UiInputRowBinding.inflate(LayoutInflater.from(context), this, true);
+    innerRoot = (LinearLayout) b.title.getParent();
     b.inputContainer.setBackground(UiTheme.round(UiTheme.surfaceSubtle(context),
       UiTheme.dp(context, 10f)));
     // 用户继续输入时先清除旧错误提示（外部校验监听在构造之后注册，仍会覆盖此结果）
@@ -28,6 +33,66 @@ public class SettingInputRow extends LinearLayout {
         if (b.error.getVisibility() == VISIBLE) setError(null);
       }
     });
+  }
+
+  /**
+   * 横屏横排紧凑模式：左侧标题/说明、右侧输入框（行高约 60dp 替代竖排近 100dp），保留 EditText 实例不丢输入内容。
+   */
+  public void setLandscapeCompact(boolean compact) {
+    if (landscapeCompact == compact || innerRoot == null) return;
+    int hPad = UiTheme.dp(getContext(), 16f);
+    if (compact) {
+      innerRoot.removeView(b.title);
+      innerRoot.removeView(b.inputContainer);
+      innerRoot.removeView(b.helper);
+      innerRoot.removeView(b.error);
+
+      compactLeftBox = new LinearLayout(getContext());
+      compactLeftBox.setOrientation(VERTICAL);
+      compactLeftBox.setGravity(Gravity.CENTER_VERTICAL);
+      LinearLayout.LayoutParams leftLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.44f);
+      leftLp.rightMargin = UiTheme.dp(getContext(), 12f);
+      compactLeftBox.addView(b.title, new LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+      compactLeftBox.addView(b.helper, new LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+      compactLeftBox.addView(b.error, new LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+      innerRoot.setOrientation(HORIZONTAL);
+      innerRoot.setGravity(Gravity.CENTER_VERTICAL);
+      innerRoot.setPadding(hPad, UiTheme.dp(getContext(), 8f), hPad, UiTheme.dp(getContext(), 8f));
+      innerRoot.addView(compactLeftBox, leftLp);
+      LinearLayout.LayoutParams inputLp = new LinearLayout.LayoutParams(0, UiTheme.dp(getContext(), 40f), 0.56f);
+      innerRoot.addView(b.inputContainer, inputLp);
+      landscapeCompact = true;
+    } else {
+      if (compactLeftBox != null) {
+        compactLeftBox.removeView(b.title);
+        compactLeftBox.removeView(b.helper);
+        compactLeftBox.removeView(b.error);
+      }
+      innerRoot.removeView(compactLeftBox);
+      innerRoot.removeView(b.inputContainer);
+
+      innerRoot.setOrientation(VERTICAL);
+      innerRoot.setPadding(hPad, UiTheme.dp(getContext(), 12f), hPad, UiTheme.dp(getContext(), 12f));
+      innerRoot.addView(b.title, 0, matchWrapLp(0));
+      LinearLayout.LayoutParams inputLp = new LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, UiTheme.dp(getContext(), 44f));
+      inputLp.topMargin = UiTheme.dp(getContext(), 8f);
+      innerRoot.addView(b.inputContainer, 1, inputLp);
+      innerRoot.addView(b.helper, 2, matchWrapLp(UiTheme.dp(getContext(), 6f)));
+      innerRoot.addView(b.error, 3, matchWrapLp(UiTheme.dp(getContext(), 6f)));
+      landscapeCompact = false;
+    }
+  }
+
+  private LinearLayout.LayoutParams matchWrapLp(int topMarginPx) {
+    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    lp.topMargin = topMarginPx;
+    return lp;
   }
 
   public SettingInputRow setTitle(CharSequence text) { b.title.setText(text); return this; }

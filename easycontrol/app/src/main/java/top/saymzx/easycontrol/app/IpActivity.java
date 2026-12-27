@@ -26,6 +26,7 @@ import top.saymzx.easycontrol.app.ui.UiTopBar;
 /** 本机 IP 地址页（P4 重设计：统一 UiTopBar + 分组白卡片 + 点击复制）。 */
 public class IpActivity extends Activity {
   private ActivityIpBinding b;
+  private UiTopBar topBar;
 
   @Override
   public void onCreate(Bundle savedInstanceState) {
@@ -35,7 +36,7 @@ public class IpActivity extends Activity {
     b = ActivityIpBinding.inflate(getLayoutInflater());
     setContentView(b.getRoot());
 
-    UiTopBar topBar = new UiTopBar(this);
+    topBar = new UiTopBar(this);
     topBar.setBackVisible(true);
     topBar.setTitle(getString(R.string.set_other_ip));
     topBar.setSubtitle(getString(R.string.ui_ip_subtitle));
@@ -43,6 +44,27 @@ public class IpActivity extends Activity {
     b.topBarContainer.addView(topBar);
 
     drawUi();
+    applyResponsiveLayout();
+  }
+
+  private void applyResponsiveLayout() {
+    if (b == null) return;
+    boolean land = top.saymzx.easycontrol.app.ui.UiScreen.isLandscape(this);
+    if (topBar != null) topBar.setCompact(land);
+    int screenW = getResources().getDisplayMetrics().widthPixels;
+    int targetW = land ? Math.min(screenW - top.saymzx.easycontrol.app.ui.UiTheme.dp(this, 32f),
+      top.saymzx.easycontrol.app.ui.UiTheme.dp(this, 680f)) : ViewGroup.LayoutParams.MATCH_PARENT;
+    android.view.View parentScroll = (android.view.View) b.ipContainer.getParent();
+    if (parentScroll instanceof android.widget.ScrollView) {
+      top.saymzx.easycontrol.app.ui.UiScreen.applyScrollChildWidth(
+        (android.widget.ScrollView) parentScroll, b.ipContainer, targetW);
+    }
+  }
+
+  @Override
+  public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+    super.onConfigurationChanged(newConfig);
+    applyResponsiveLayout();
   }
 
   @Override

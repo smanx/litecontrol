@@ -6,6 +6,7 @@
   <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" /> <!-- 悬浮窗 -->
   <uses-permission android:name="android.permission.SYSTEM_OVERLAY_WINDOW" />
   <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" /> <!-- WIFI状态 -->
+  <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" /> <!-- 无线调试 mDNS 端口发现 -->
   <!-- 投屏保活前台服务 -->
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
   <uses-permission android:name="android.permission.WAKE_LOCK" />
@@ -43,6 +44,7 @@
 
     <activity
       android:name=".MainActivity"
+      android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|density"
       android:exported="true">
       <intent-filter>
         <action android:name="android.intent.action.MAIN" />
@@ -56,15 +58,18 @@
     </activity>
     <activity
       android:name=".DeviceDetailActivity"
+      android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|density"
       android:exported="false" />
     <activity
       android:name=".client.view.CastActivity"
       android:exported="false" />
     <activity
       android:name=".SetActivity"
+      android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|density"
       android:exported="false" />
     <activity
       android:name=".IpActivity"
+      android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|density"
       android:exported="false" />
     <activity
       android:name=".client.view.FullActivity"

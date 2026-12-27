@@ -26,7 +26,7 @@ public class AdbTools {
 
   // 连接ADB（复用缓存连接）
   public static Adb connectADB(Device device) throws Exception {
-    String addressId = device.isLinkDevice() ? device.address : device.address + ":" + device.adbPort;
+    String addressId = device.isLinkDevice() ? device.address : (device.adbTls ? "tls:" : "") + device.address + ":" + device.adbPort;
     Adb adb = allAdbConnect.get(addressId);
     if (adb == null || adb.isClosed()) {
       adb = newAdb(device);
@@ -52,7 +52,12 @@ public class AdbTools {
 
   public static Adb newAdb(Device device, int maxData, int socketBufferSize, int readTimeoutMs) throws Exception {
     if (device.isLinkDevice()) return new Adb(usbDevicesList.get(device.address), AppData.keyPair);
-    return new Adb(PublicTools.getIp(device.address), device.adbPort, AppData.keyPair, maxData, socketBufferSize, readTimeoutMs);
+    String ip = PublicTools.getIp(device.address);
+    if (device.adbTls) {
+      java.security.cert.X509Certificate tlsCert = top.saymzx.easycontrol.app.adb.TlsCertHelper.getOrCreateCert(AppData.keyPair.getPrivateKey());
+      return new Adb(ip, device.adbPort, AppData.keyPair, tlsCert, maxData, socketBufferSize, readTimeoutMs, true);
+    }
+    return new Adb(ip, device.adbPort, AppData.keyPair, maxData, socketBufferSize, readTimeoutMs);
   }
 
   public static void runOnceCmd(Device device, String cmd, MyInterface.MyFunctionBoolean handle) {

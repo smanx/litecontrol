@@ -118,7 +118,10 @@ public final class QuickSwitchAppDialog {
     binding.getRoot().requestFocus();
 
     DisplayMetrics dm = context.getResources().getDisplayMetrics();
-    int listHeight = Math.min((int) (dm.heightPixels * 0.46f), UiTheme.dp(context, 360f));
+    boolean landscape = dm.widthPixels > dm.heightPixels;
+    int listHeight = landscape
+      ? Math.max(UiTheme.dp(context, 96f), Math.min(UiTheme.dp(context, 280f), (int) (dm.heightPixels * 0.40f)))
+      : Math.min((int) (dm.heightPixels * 0.46f), UiTheme.dp(context, 360f));
     ViewGroup.LayoutParams scrollLp = binding.qsScroll.getLayoutParams();
     scrollLp.height = listHeight;
     binding.qsScroll.setLayoutParams(scrollLp);

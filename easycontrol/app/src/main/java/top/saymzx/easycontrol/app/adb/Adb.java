@@ -55,6 +55,52 @@ public class Adb {
     connect(keyPair);
   }
 
+  // Android 11+ 原生无线调试随机端口（ADB over TLS）：先发明文 CNXN，收到 STLS 后回 STLS 并在同一 Socket 上握手 TLS 1.3，
+  // 之后复用原 CNXN/AUTH 逻辑与接收循环，对上层透明返回普通 Adb 实例。
+  public Adb(String address, int port, AdbKeyPair keyPair, java.security.cert.X509Certificate tlsCert,
+             int maxData, int socketBufferSize, int readTimeoutMs, boolean wirelessTls) throws Exception {
+    this.requestedMaxData = maxData;
+    channel = new TcpChannel(address, port, socketBufferSize, readTimeoutMs);
+    if (!wirelessTls) {
+      connect(keyPair);
+      return;
+    }
+    int defaultMaxData = AdbProtocol.CONNECT_MAXDATA_TCP;
+    int localMaxData = maxData > 0 ? Math.min(maxData, defaultMaxData) : defaultMaxData;
+    channel.write(AdbProtocol.generateConnect(localMaxData));
+    AdbProtocol.AdbMessage first = AdbProtocol.AdbMessage.parseAdbMessage(channel);
+    if (first != null && first.command == AdbProtocol.CMD_STLS) {
+      channel.write(AdbProtocol.generateStls());
+      javax.net.ssl.SSLContext ctx = TlsCertHelper.createSslContext(keyPair.getPrivateKey(), tlsCert);
+      java.net.Socket rawSock = ((TcpChannel) channel).getSocket();
+      javax.net.ssl.SSLSocket ssl = (javax.net.ssl.SSLSocket) ctx.getSocketFactory().createSocket(rawSock, address, port, true);
+      ssl.setUseClientMode(true);
+      ssl.setTcpNoDelay(true);
+      if (readTimeoutMs > 0) ssl.setSoTimeout(readTimeoutMs);
+      javax.net.ssl.SSLParameters p = ssl.getSSLParameters();
+      p.setProtocols(new String[]{"TLSv1.3"});
+      ssl.setSSLParameters(p);
+      ssl.startHandshake();
+      ((TcpChannel) channel).upgradeToTls(ssl);
+      // ADB over TLS：TLS 握手完成后由 adbd 主动下发 CNXN，客户端直接读取即可；
+      // 切勿再主动发送客户端 CNXN（已连接状态下重复 CNXN 会导致 adbd 重置连接，后续 OPEN 无响应）。
+      AdbProtocol.AdbMessage tlsMsg = AdbProtocol.AdbMessage.parseAdbMessage(channel);
+      if (tlsMsg != null && tlsMsg.command == AdbProtocol.CMD_CNXN) {
+        int remoteMaxData = tlsMsg.arg1 > 0 ? tlsMsg.arg1 : localMaxData;
+        MAX_DATA = Math.min(remoteMaxData, localMaxData);
+        handleInThread.setPriority(Thread.MAX_PRIORITY);
+        handleInThread.start();
+      } else {
+        close();
+        throw new IOException("ADB TLS unexpected handshake reply");
+      }
+    } else {
+      // wirelessTls 模式下若对端直接回明文 CNXN（如 5555 明文端口），拒绝降级为非加密连接，避免误认端口
+      close();
+      throw new Exception("ADB TLS port did not respond with STLS");
+    }
+  }
+
   private void connect(AdbKeyPair keyPair) throws Exception {
     boolean isTcp = channel instanceof TcpChannel;
     int defaultMaxData = isTcp ? AdbProtocol.CONNECT_MAXDATA_TCP : AdbProtocol.CONNECT_MAXDATA;

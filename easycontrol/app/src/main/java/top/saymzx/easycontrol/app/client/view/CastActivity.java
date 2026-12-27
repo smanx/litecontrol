@@ -56,6 +56,7 @@ import top.saymzx.easycontrol.app.ui.UiMenuRows;
 import top.saymzx.easycontrol.app.ui.UiProgressDialog;
 import top.saymzx.easycontrol.app.ui.UiSegmentedControl;
 import top.saymzx.easycontrol.app.ui.UiTheme;
+import top.saymzx.easycontrol.app.ui.UiScreen;
 import top.saymzx.easycontrol.app.ui.UiTopBar;
 
 /**
@@ -122,8 +123,93 @@ public class CastActivity extends Activity {
     setupHeaderAndRecycler();
 
     updateListCaches();
+    // 旋转/横竖屏切换重建时恢复已加载的应用列表、Tab 与搜索现场，避免重新转圈拉取几十秒
+    boolean restoredApps = false;
+    int restoreScrollPos = -1;
+    if (savedInstanceState != null) {
+      java.util.ArrayList<String> savedPkgs = savedInstanceState.getStringArrayList("saved_all_pkgs");
+      if (savedPkgs != null && !savedPkgs.isEmpty()) {
+        allPackages.addAll(savedPkgs);
+        java.util.ArrayList<String> savedLabels = savedInstanceState.getStringArrayList("saved_app_labels");
+        if (savedLabels != null) {
+          for (int i = 0; i < savedPkgs.size() && i < savedLabels.size(); i++) {
+            nameOfPkg.put(savedPkgs.get(i), savedLabels.get(i));
+          }
+        }
+        selectedTab = savedInstanceState.getInt("saved_selected_tab", TAB_ALL);
+        appsLoaded = true;
+        loadingApps = false;
+        loadFailed = savedInstanceState.getBoolean("saved_load_failed", false);
+        restoredApps = true;
+      }
+      restoreScrollPos = savedInstanceState.getInt("saved_scroll_pos", -1);
+    }
     rebuildFilteredList();
-    loadApps();
+    if (!restoredApps) loadApps();
+    if (restoreScrollPos >= 0) {
+      final int sp = restoreScrollPos;
+      b.castRecycler.post(() -> b.castRecycler.scrollToPosition(sp));
+    }
+    applyCastGridLayout();
+  }
+
+  private RecyclerView.ItemDecoration castItemDeco;
+  private int castSpanCount = -1;
+
+  // 横屏使用自适应多列网格（手机横屏 2 列、宽屏 3~4 列），竖屏保持单列；同时切换顶栏紧凑态
+  private void applyCastGridLayout() {
+    if (b == null || b.castRecycler == null) return;
+    boolean land = top.saymzx.easycontrol.app.ui.UiScreen.isLandscape(this);
+    if (topBar != null) topBar.setCompact(land);
+    if (tabs != null) {
+      ViewGroup.LayoutParams tlp = tabs.getLayoutParams();
+      if (tlp != null) {
+        int wantW = land ? UiTheme.dp(this, 206f) : ViewGroup.LayoutParams.MATCH_PARENT;
+        if (tlp.width != wantW) {
+          tlp.width = wantW;
+          tabs.setLayoutParams(tlp);
+        }
+      }
+    }
+
+    int availPx = b.castRecycler.getWidth() - b.castRecycler.getPaddingLeft() - b.castRecycler.getPaddingRight();
+    if (availPx <= 0) availPx = getResources().getDisplayMetrics().widthPixels - UiTheme.dp(this, 248f);
+    int span = land ? Math.max(2, Math.min(4, availPx / Math.max(1, UiTheme.dp(this, 270f)))) : 1;
+    int firstPos = -1;
+    RecyclerView.LayoutManager oldLm = b.castRecycler.getLayoutManager();
+    if (oldLm instanceof LinearLayoutManager) {
+      firstPos = ((LinearLayoutManager) oldLm).findFirstVisibleItemPosition();
+    }
+    if (!(oldLm instanceof androidx.recyclerview.widget.GridLayoutManager) || castSpanCount != span) {
+      b.castRecycler.setLayoutManager(new androidx.recyclerview.widget.GridLayoutManager(this, span));
+      castSpanCount = span;
+      if (firstPos >= 0) b.castRecycler.scrollToPosition(firstPos);
+    }
+    if (castItemDeco != null) {
+      b.castRecycler.removeItemDecoration(castItemDeco);
+      castItemDeco = null;
+    }
+    if (span > 1) {
+      final int bottomGap = UiTheme.dp(this, 4f);
+      castItemDeco = new RecyclerView.ItemDecoration() {
+        @Override
+        public void getItemOffsets(@androidx.annotation.NonNull android.graphics.Rect outRect,
+                                  @androidx.annotation.NonNull View view,
+                                  @androidx.annotation.NonNull RecyclerView parent,
+                                  @androidx.annotation.NonNull RecyclerView.State state) {
+          outRect.bottom = bottomGap;
+        }
+      };
+      b.castRecycler.addItemDecoration(castItemDeco);
+    }
+    if (appAdapter != null) appAdapter.notifyDataSetChanged();
+  }
+
+  @Override
+  public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+    super.onConfigurationChanged(newConfig);
+    // CastActivity 未在 Manifest 配 configChanges，系统默认会走重建并自动加载 layout-land；此处兜底动态刷新网格
+    applyCastGridLayout();
   }
 
   private String subtitleOf(Device d) {
@@ -184,7 +270,6 @@ public class CastActivity extends Activity {
 
     b.castRecycler.setItemAnimator(null);
     appAdapter = new AppListAdapter();
-    b.castRecycler.setLayoutManager(new LinearLayoutManager(this));
     b.castRecycler.setAdapter(appAdapter);
   }
 
@@ -400,6 +485,17 @@ public class CastActivity extends Activity {
       String pkg = data.get(position);
       String name = resolveName(pkg);
       ItemCastAppBinding row = holder.row;
+      android.view.ViewGroup.LayoutParams rlp = row.getRoot().getLayoutParams();
+      if (rlp instanceof android.view.ViewGroup.MarginLayoutParams) {
+        android.view.ViewGroup.MarginLayoutParams mlp = (android.view.ViewGroup.MarginLayoutParams) rlp;
+        boolean multiCol = UiScreen.isLandscape(CastActivity.this) && castSpanCount > 1;
+        int sideMargin = UiTheme.dp(CastActivity.this, multiCol ? 4f : 16f);
+        mlp.leftMargin = sideMargin;
+        mlp.rightMargin = sideMargin;
+        mlp.topMargin = UiTheme.dp(CastActivity.this, 3f);
+        mlp.bottomMargin = UiTheme.dp(CastActivity.this, multiCol ? 3f : 3f);
+        row.getRoot().setLayoutParams(mlp);
+      }
       row.appName.setText(name);
       row.appPackage.setText(cachedResidentPkgs.contains(pkg)
         ? pkg + "  ·  " + getString(R.string.cast_resident_badge) : pkg);
@@ -683,6 +779,18 @@ public class CastActivity extends Activity {
     super.onSaveInstanceState(outState);
     if (pendingInstallLocalFile != null) {
       outState.putString("pending_install_local_file", pendingInstallLocalFile.getAbsolutePath());
+    }
+    if (appsLoaded && !allPackages.isEmpty()) {
+      outState.putStringArrayList("saved_all_pkgs", new java.util.ArrayList<>(allPackages));
+      java.util.ArrayList<String> labels = new java.util.ArrayList<>();
+      for (String p : allPackages) labels.add(nameOfPkg.get(p));
+      outState.putStringArrayList("saved_app_labels", labels);
+      outState.putInt("saved_selected_tab", selectedTab);
+      outState.putBoolean("saved_load_failed", loadFailed);
+      if (b != null && b.castRecycler.getLayoutManager() instanceof LinearLayoutManager) {
+        outState.putInt("saved_scroll_pos",
+          ((LinearLayoutManager) b.castRecycler.getLayoutManager()).findFirstVisibleItemPosition());
+      }
     }
   }
 

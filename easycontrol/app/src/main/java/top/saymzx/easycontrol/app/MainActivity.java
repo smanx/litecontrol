@@ -93,6 +93,7 @@ public class MainActivity extends Activity {
     binding.sortActionButton.setOnClickListener(v -> toggleSortMode());
 
     refreshAll();
+    applyResponsiveLayout();
 
     // 自启动设备（保留原功能）
     AppData.uiHandler.postDelayed(() -> {
@@ -171,12 +172,28 @@ public class MainActivity extends Activity {
     binding.activeSection.setVisibility(View.VISIBLE);
     binding.activeSectionTitle.setText(getString(R.string.ui_active_sessions, ids.size()));
 
-    MaxHeightScrollView scroll = new MaxHeightScrollView(this);
-    scroll.setMaxHeightPx(UiTheme.dp(this, 190f));
+    boolean land = top.saymzx.easycontrol.app.ui.UiScreen.isLandscape(this);
     LinearLayout list = new LinearLayout(this);
-    list.setOrientation(LinearLayout.VERTICAL);
-    scroll.addView(list, new android.widget.ScrollView.LayoutParams(
-      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    list.setOrientation(land ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+    android.view.View outerContainer;
+    if (land) {
+      // 横屏：会话卡片横向一排可左右滑动，只占一行高度，不再纵向挤压下方设备列表
+      android.widget.HorizontalScrollView hsv = new android.widget.HorizontalScrollView(this);
+      hsv.setHorizontalScrollBarEnabled(false);
+      hsv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+      hsv.addView(list, new android.widget.FrameLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+      outerContainer = hsv;
+    } else {
+      MaxHeightScrollView scroll = new MaxHeightScrollView(this);
+      scroll.setMaxHeightPx(UiTheme.dp(this, 190f));
+      scroll.addView(list, new android.widget.ScrollView.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+      outerContainer = scroll;
+    }
+
+    int cardWidthPx = Math.min(UiTheme.dp(this, 285f),
+      (int) (getResources().getDisplayMetrics().widthPixels * (land ? 0.56f : 1f)));
 
     for (int i = 0; i < ids.size(); i++) {
       final String instanceUuid = ids.get(i);
@@ -208,13 +225,31 @@ public class MainActivity extends Activity {
         Client.sendAction(instanceUuid, "close", null, 0);
         AppData.uiHandler.postDelayed(this::refreshAll, 600);
       });
-      LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-      if (i < ids.size() - 1) lp.bottomMargin = UiTheme.dp(this, 8f);
+      LinearLayout.LayoutParams lp = land
+        ? new LinearLayout.LayoutParams(cardWidthPx, ViewGroup.LayoutParams.WRAP_CONTENT)
+        : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+      if (i < ids.size() - 1) {
+        if (land) lp.rightMargin = UiTheme.dp(this, 8f);
+        else lp.bottomMargin = UiTheme.dp(this, 8f);
+      }
       sb.getRoot().setLayoutParams(lp);
       list.addView(sb.getRoot());
     }
-    binding.activeSessionsContainer.addView(scroll);
+    binding.activeSessionsContainer.addView(outerContainer);
+  }
+
+  private void applyResponsiveLayout() {
+    if (binding == null) return;
+    boolean land = top.saymzx.easycontrol.app.ui.UiScreen.isLandscape(this);
+    if (topBar != null) topBar.setCompact(land);
+    if (deviceListAdapter != null) deviceListAdapter.applyGridLayout(binding.devicesList);
+    refreshActiveSessions();
+  }
+
+  @Override
+  public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+    super.onConfigurationChanged(newConfig);
+    applyResponsiveLayout();
   }
 
   // 把单应用包名解析为主控本机可读的应用名（带缓存），让「正在投屏」列表一眼区分多个单应用会话
@@ -242,8 +277,9 @@ public class MainActivity extends Activity {
     LinearLayout root = new LinearLayout(this);
     root.setOrientation(LinearLayout.VERTICAL);
 
+    // 顺序：0=无线调试（原生 TLS 配对码随机端口） 1=端口直连（传统 TCP 5555） 2=本机 USB
     UiSegmentedControl segments = new UiSegmentedControl(this)
-      .setSegments(new String[]{getString(R.string.ui_add_tab_wifi), getString(R.string.ui_add_tab_usb)});
+      .setSegments(new String[]{getString(R.string.ui_add_tab_pair), getString(R.string.ui_add_tab_wifi), getString(R.string.ui_add_tab_usb)});
     LinearLayout.LayoutParams segLp = new LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
     segLp.bottomMargin = UiTheme.dp(this, 12f);
@@ -253,6 +289,7 @@ public class MainActivity extends Activity {
     // ===== 无线容器 =====
     LinearLayout wifiBox = new LinearLayout(this);
     wifiBox.setOrientation(LinearLayout.VERTICAL);
+    wifiBox.setVisibility(View.GONE);
     SettingInputRow nameInput = new SettingInputRow(this).setTitle(getString(R.string.ui_name_optional));
     nameInput.setHint(getString(R.string.ui_name_default_hint));
     SettingInputRow addressInput = new SettingInputRow(this).setTitle(getString(R.string.ui_address_required))
@@ -260,6 +297,17 @@ public class MainActivity extends Activity {
     addressInput.inputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
     SettingInputRow portInput = new SettingInputRow(this).setTitle(getString(R.string.ui_port_label))
       .setText("5555").numeric(false);
+
+    TextView tip = new TextView(this);
+    tip.setText(R.string.ui_quick_add_tip);
+    tip.setTextSize(12f);
+    tip.setTextColor(UiTheme.textSecondary(this));
+    tip.setLineSpacing(2f, 1f);
+    LinearLayout.LayoutParams tipLp = new LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    tipLp.bottomMargin = UiTheme.dp(this, 8f);
+    tip.setLayoutParams(tipLp);
+    wifiBox.addView(tip);
 
     wifiBox.addView(nameInput);
     wifiBox.addView(addressInput);
@@ -298,16 +346,148 @@ public class MainActivity extends Activity {
     scanResults.setOrientation(LinearLayout.VERTICAL);
     wifiBox.addView(scanResults);
 
-    TextView tip = new TextView(this);
-    tip.setText(R.string.ui_quick_add_tip);
-    tip.setTextSize(12f);
-    tip.setTextColor(UiTheme.textSecondary(this));
-    tip.setLineSpacing(2f, 1f);
-    LinearLayout.LayoutParams tipLp = new LinearLayout.LayoutParams(
+    // ===== 配对码容器（Android 11+ 原生无线调试随机 TLS 端口） =====
+    final boolean pairSupported = top.saymzx.easycontrol.app.adb.AdbWirelessPair.isSystemSupported();
+    LinearLayout pairBox = new LinearLayout(this);
+    pairBox.setOrientation(LinearLayout.VERTICAL);
+    pairBox.setVisibility(View.VISIBLE);
+
+    // 支持时展示的表单容器；不支持时整体隐藏，避免用户填完后才被告知不支持
+    LinearLayout pairFormBox = new LinearLayout(this);
+    pairFormBox.setOrientation(LinearLayout.VERTICAL);
+    pairFormBox.setVisibility(pairSupported ? View.VISIBLE : View.GONE);
+
+    TextView pairTip = new TextView(this);
+    pairTip.setText(R.string.ui_pair_tip);
+    pairTip.setTextSize(12f);
+    pairTip.setTextColor(UiTheme.textSecondary(this));
+    pairTip.setLineSpacing(2f, 1f);
+    LinearLayout.LayoutParams pairTipLp = new LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-    tipLp.topMargin = UiTheme.dp(this, 8f);
-    tip.setLayoutParams(tipLp);
-    wifiBox.addView(tip);
+    pairTipLp.bottomMargin = UiTheme.dp(this, 8f);
+    pairTip.setLayoutParams(pairTipLp);
+    pairFormBox.addView(pairTip);
+
+    SettingInputRow pairNameInput = new SettingInputRow(this).setTitle(getString(R.string.ui_name_optional))
+      .setHint(getString(R.string.ui_name_default_hint));
+    SettingInputRow pairTargetInput = new SettingInputRow(this).setTitle(getString(R.string.ui_pair_target_title))
+      .setHint(getString(R.string.ui_pair_target_hint));
+    pairTargetInput.inputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+    SettingInputRow pairCodeInput = new SettingInputRow(this).setTitle(getString(R.string.ui_pair_code_title))
+      .setHint(getString(R.string.ui_pair_code_hint)).numeric(false);
+    // 连接端口默认由后台自动发现，普通用户无需填写；收进默认收起的高级选项中用于极端网络兜底
+    SettingInputRow pairConnPortInput = new SettingInputRow(this).setTitle(getString(R.string.ui_pair_conn_port_title))
+      .setHint(getString(R.string.ui_pair_manual_port_hint)).numeric(false);
+    pairConnPortInput.setVisibility(View.GONE);
+
+    // 折叠栏：浅灰圆角整行可点 + 右侧箭头（收起朝右，展开朝下旋转）
+    LinearLayout manualToggleBar = new LinearLayout(this);
+    manualToggleBar.setOrientation(LinearLayout.HORIZONTAL);
+    manualToggleBar.setGravity(Gravity.CENTER_VERTICAL);
+    int barPadH = UiTheme.dp(this, 12f);
+    int barPadV = UiTheme.dp(this, 11f);
+    manualToggleBar.setPadding(barPadH, barPadV, barPadH, barPadV);
+    manualToggleBar.setBackground(UiTheme.ripple(UiTheme.surfaceSubtle(this), UiTheme.dp(this, 10f),
+      UiTheme.color(this, R.color.ui_ripple_neutral)));
+    LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    barLp.topMargin = UiTheme.dp(this, 4f);
+    barLp.bottomMargin = UiTheme.dp(this, 6f);
+    manualToggleBar.setLayoutParams(barLp);
+
+    TextView manualLabel = new TextView(this);
+    manualLabel.setText(R.string.ui_pair_manual_port_toggle);
+    manualLabel.setTextSize(13f);
+    manualLabel.setTextColor(UiTheme.text(this));
+    manualLabel.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+    manualToggleBar.addView(manualLabel);
+
+    android.widget.ImageView manualArrow = new android.widget.ImageView(this);
+    manualArrow.setImageResource(R.drawable.ui_ic_chevron_right);
+    manualArrow.setColorFilter(UiTheme.textSecondary(this));
+    LinearLayout.LayoutParams arrowLp = new LinearLayout.LayoutParams(
+      UiTheme.dp(this, 18f), UiTheme.dp(this, 18f));
+    manualArrow.setLayoutParams(arrowLp);
+    manualToggleBar.addView(manualArrow);
+
+    manualToggleBar.setOnClickListener(v -> {
+      boolean show = pairConnPortInput.getVisibility() != View.VISIBLE;
+      pairConnPortInput.setVisibility(show ? View.VISIBLE : View.GONE);
+      manualArrow.animate().rotation(show ? 90f : 0f).setDuration(150).start();
+      if (!show) pairConnPortInput.setText("");
+      else {
+        // 展开后内容变高，自动把新出现的输入框滚入可视区域，避免藏在底部按钮上方视野外
+        pairConnPortInput.postDelayed(() -> {
+          android.view.ViewParent parent = pairBox.getParent();
+          while (parent != null && !(parent instanceof android.widget.ScrollView)) parent = parent.getParent();
+          if (parent instanceof android.widget.ScrollView) {
+            android.widget.ScrollView sv = (android.widget.ScrollView) parent;
+            android.graphics.Rect rect = new android.graphics.Rect();
+            pairConnPortInput.getDrawingRect(rect);
+            rect.bottom += UiTheme.dp(this, 52f);
+            sv.requestChildRectangleOnScreen(pairConnPortInput, rect, false);
+          }
+        }, 180);
+      }
+    });
+    pairFormBox.addView(pairNameInput);
+    pairFormBox.addView(pairTargetInput);
+    pairFormBox.addView(pairCodeInput);
+    pairFormBox.addView(manualToggleBar);
+    pairFormBox.addView(pairConnPortInput);
+
+    LinearLayout pairStatusBar = new LinearLayout(this);
+    pairStatusBar.setOrientation(LinearLayout.HORIZONTAL);
+    pairStatusBar.setGravity(Gravity.CENTER_VERTICAL);
+    LinearLayout.LayoutParams pairStatusLp = new LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    pairStatusLp.topMargin = UiTheme.dp(this, 8f);
+    pairStatusBar.setLayoutParams(pairStatusLp);
+    ProgressBar pairProgress = new ProgressBar(this);
+    LinearLayout.LayoutParams pairProgLp = new LinearLayout.LayoutParams(
+      UiTheme.dp(this, 22f), UiTheme.dp(this, 22f));
+    pairProgLp.setMarginEnd(UiTheme.dp(this, 10f));
+    pairProgress.setLayoutParams(pairProgLp);
+    pairProgress.setIndeterminate(true);
+    pairProgress.setVisibility(View.GONE);
+    pairStatusBar.addView(pairProgress);
+    TextView pairStatus = new TextView(this);
+    pairStatus.setTextSize(12f);
+    pairStatus.setTextColor(UiTheme.textSecondary(this));
+    pairStatus.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+    pairStatusBar.addView(pairStatus);
+    pairFormBox.addView(pairStatusBar);
+    pairBox.addView(pairFormBox);
+
+    // 不支持配对码时的提示卡片：说明原因并引导使用端口直连或 USB 连接
+    LinearLayout pairUnsupportedBox = new LinearLayout(this);
+    pairUnsupportedBox.setOrientation(LinearLayout.VERTICAL);
+    int uPad = UiTheme.dp(this, 16f);
+    pairUnsupportedBox.setPadding(uPad, uPad, uPad, uPad);
+    pairUnsupportedBox.setBackground(UiTheme.roundStroke(UiTheme.surfaceSubtle(this), UiTheme.dp(this, 12f),
+      UiTheme.divider(this), UiTheme.strokePx(this, 0.5f)));
+    pairUnsupportedBox.setVisibility(pairSupported ? View.GONE : View.VISIBLE);
+
+    TextView unTitle = new TextView(this);
+    unTitle.setText(R.string.ui_pair_unsupported_title);
+    unTitle.setTextSize(16f);
+    unTitle.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+    unTitle.setTextColor(UiTheme.text(this));
+    pairUnsupportedBox.addView(unTitle);
+
+    TextView unMsg = new TextView(this);
+    unMsg.setText(R.string.ui_pair_unsupported_msg);
+    unMsg.setTextSize(13f);
+    unMsg.setTextColor(UiTheme.textSecondary(this));
+    unMsg.setLineSpacing(3f, 1.1f);
+    LinearLayout.LayoutParams unMsgLp = new LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    unMsgLp.topMargin = UiTheme.dp(this, 10f);
+    unMsg.setLayoutParams(unMsgLp);
+    pairUnsupportedBox.addView(unMsg);
+    pairBox.addView(pairUnsupportedBox);
+
+    final top.saymzx.easycontrol.app.adb.AdbMdns[] mdnsRef = new top.saymzx.easycontrol.app.adb.AdbMdns[1];
 
     // ===== USB 容器 =====
     LinearLayout usbBox = new LinearLayout(this);
@@ -365,12 +545,21 @@ public class MainActivity extends Activity {
     };
 
     root.addView(wifiBox);
+    root.addView(pairBox);
     root.addView(usbBox);
-    sheet.setScrollContent(root, 380f);
+    sheet.setScrollContent(root, 455f);
 
-    // 固定底部按钮：无线页显示两个添加按钮，USB 页显示关闭按钮，键盘弹出时也保持可见
-    TextView btnDone = sheet.addButtonView(getString(R.string.ui_add_and_done), UiBottomSheetDialog.BUTTON_PRIMARY,
+    // 固定底部按钮：端口直连页显示两个添加按钮，无线调试页显示配对并添加，USB 页显示关闭按钮，键盘弹出时也保持可见
+    TextView btnDone = sheet.addButtonView(getString(R.string.ui_pair_and_add), UiBottomSheetDialog.BUTTON_PRIMARY,
       dialog -> {
+        if (segments.getSelectedIndex() == 0) {
+          if (!pairSupported) {
+            segments.select(1, true); // 引导一键切到端口直连，不关闭弹窗
+            return false;
+          }
+          startPairAndAdd(sheet, pairNameInput, pairTargetInput, pairCodeInput, pairConnPortInput, pairProgress, pairStatus);
+          return false; // 后台完成后由回调关闭
+        }
         Device d = buildValidatedNetworkDevice(nameInput, addressInput, portInput);
         if (d == null) return false;
         saveNewDevice(d);
@@ -391,14 +580,22 @@ public class MainActivity extends Activity {
     btnCloseUsb.setVisibility(View.GONE);
 
     segments.setOnSelectedListener(index -> {
-      boolean isWifi = index == 0;
+      boolean isPair = index == 0;
+      boolean isWifi = index == 1;
+      pairBox.setVisibility(isPair ? View.VISIBLE : View.GONE);
       wifiBox.setVisibility(isWifi ? View.VISIBLE : View.GONE);
-      usbBox.setVisibility(isWifi ? View.GONE : View.VISIBLE);
-      btnDone.setVisibility(isWifi ? View.VISIBLE : View.GONE);
+      usbBox.setVisibility(index == 2 ? View.VISIBLE : View.GONE);
+      btnDone.setVisibility(isPair || isWifi ? View.VISIBLE : View.GONE);
+      btnDone.setText(isPair ? (pairSupported ? R.string.ui_pair_and_add : R.string.ui_pair_switch_direct) : R.string.ui_add_and_done);
       btnSaveConfig.setVisibility(isWifi ? View.VISIBLE : View.GONE);
-      btnCloseUsb.setVisibility(isWifi ? View.GONE : View.VISIBLE);
-      if (!isWifi) refreshUsbList.run();
+      btnCloseUsb.setVisibility(index == 2 ? View.VISIBLE : View.GONE);
+      if (index == 2) refreshUsbList.run();
+      if (!isPair && mdnsRef[0] != null) mdnsRef[0].stop();
+      if (!isPair) mdnsRef[0] = null;
     });
+
+    // 默认打开「无线调试」；若主控低于 Android 10 不支持配对码、或外部带预填地址/自动扫描，则默认落到「端口直连」
+    segments.select(!pairSupported || autoStartScan || (prefillAddress != null && !prefillAddress.isEmpty()) ? 1 : 0, true);
 
     // 扫描逻辑：点击按钮或外部入口自动触发
     scanBtn.setOnClickListener(v -> runLanScan(scanResults, progress, scanStatus, addressInput, sheet));
@@ -468,6 +665,216 @@ public class MainActivity extends Activity {
     d.address = raw;
     d.adbPort = port;
     return d;
+  }
+
+  private volatile boolean pairInProgress = false;
+
+  private void startPairAndAdd(UiBottomSheetDialog sheet, SettingInputRow pairNameInput, SettingInputRow pairTargetInput,
+                               SettingInputRow pairCodeInput,
+                               SettingInputRow pairConnPortInput, ProgressBar pairProgress, TextView pairStatus) {
+    if (pairInProgress) return;
+    if (!top.saymzx.easycontrol.app.adb.AdbWirelessPair.isSystemSupported()) {
+      Toast.makeText(this, R.string.ui_pairing_unsupported, Toast.LENGTH_LONG).show();
+      return;
+    }
+    String targetRaw = pairTargetInput.getText().trim();
+    String host = null;
+    int pairPort = -1;
+    // 支持 "IP:端口" 或 "IP 端口"
+    String[] parts = targetRaw.contains(":") ? targetRaw.split(":", 2) : targetRaw.split("\\s+", 2);
+    if (parts.length == 2) {
+      host = parts[0].trim();
+      try { pairPort = Integer.parseInt(parts[1].trim()); } catch (Exception ignored) {}
+    }
+    if (host == null || host.isEmpty() || pairPort < 1 || pairPort > 65535) {
+      pairTargetInput.setError(getString(R.string.ui_err_pair_target));
+      return;
+    }
+    pairTargetInput.setError(null);
+
+    String code = pairCodeInput.getText().trim();
+    if (!code.matches("\\d{4,8}")) {
+      pairCodeInput.setError(getString(R.string.ui_err_pair_code));
+      return;
+    }
+    pairCodeInput.setError(null);
+
+    // 连接端口选填：留空时配对后由后台自动搜索并实测认领；仅在手动展开高级选项填写时优先使用
+    int manualPort = -1;
+    String manualPortStr = pairConnPortInput.getText().trim();
+    if (!manualPortStr.isEmpty()) {
+      try { manualPort = Integer.parseInt(manualPortStr); } catch (Exception e) { manualPort = -1; }
+      if (manualPort < 1 || manualPort > 65535) {
+        pairConnPortInput.setError(getString(R.string.ui_port_error));
+        return;
+      }
+    }
+    pairConnPortInput.setError(null);
+
+    pairInProgress = true;
+    pairProgress.setVisibility(View.VISIBLE);
+    pairStatus.setTextColor(UiTheme.textSecondary(this));
+    pairStatus.setText(R.string.ui_pairing_running);
+    final String fHost = host;
+    final String fCustomName = pairNameInput.getText().trim();
+    final int fPairPort = pairPort;
+    final int fManualPort = manualPort;
+
+    new Thread(() -> {
+      String err = null;
+      try {
+        top.saymzx.easycontrol.app.adb.AdbWirelessPair.pair(fHost, fPairPort, code, AppData.keyPair, 12000);
+      } catch (Exception e) {
+        err = e.getMessage() != null ? e.getMessage() : e.toString();
+      }
+      if (err == null) {
+        AppData.uiHandler.post(() -> pairStatus.setText(R.string.ui_pair_status_find_port));
+        // 持续收集局域网 mDNS 广播的无线调试连接端口；优先收集与配对 IP 一致的服务
+        final java.util.Set<Integer> priorityPorts = java.util.Collections.synchronizedSet(new java.util.LinkedHashSet<>());
+        final java.util.Set<Integer> otherPorts = java.util.Collections.synchronizedSet(new java.util.LinkedHashSet<>());
+        if (fManualPort > 0) priorityPorts.add(fManualPort);
+
+        top.saymzx.easycontrol.app.adb.AdbMdns mdns = new top.saymzx.easycontrol.app.adb.AdbMdns(
+          AppData.applicationContext, 28000, new top.saymzx.easycontrol.app.adb.AdbMdns.Callback() {
+          @Override public void onFound(String connectIp, Integer connectPort, String pairIp, Integer pairPort) {
+            if (connectPort == null || connectPort == fPairPort) return; // 排除配对端口
+            if (connectPort.equals(fManualPort)) return;
+            if (fHost.equals(connectIp)) priorityPorts.add(connectPort);
+            else otherPorts.add(connectPort);
+          }
+          @Override public void onDone(boolean foundAny) {}
+        });
+        try {
+          mdns.start();
+          int verifiedPort = -1;
+          long deadline = System.currentTimeMillis() + 25000L;
+          java.util.Set<Integer> triedPorts = new java.util.HashSet<>();
+          java.util.concurrent.ExecutorService scanPool = java.util.concurrent.Executors.newFixedThreadPool(128, r -> {
+            Thread t = new Thread(r, "AdbTlsPortProbe");
+            t.setDaemon(true);
+            return t;
+          });
+          int scanCursor = 32768; // Android adbd 随机端口取自内核临时端口区间 32768~60999
+          try {
+            while (System.currentTimeMillis() < deadline && verifiedPort < 0) {
+              ArrayList<Integer> toTry = new ArrayList<>();
+              synchronized (priorityPorts) {
+                for (Integer p : priorityPorts) if (!triedPorts.contains(p) || p == fManualPort) toTry.add(p);
+              }
+              synchronized (otherPorts) {
+                for (Integer p : otherPorts) if (!triedPorts.contains(p)) toTry.add(p);
+              }
+              // 双保险兜底：mDNS 暂未给出可试端口时，对该 IP 并发探测 TCP 开放端口（局域网未开放端口毫秒级 RST 返回）
+              if (toTry.isEmpty()) {
+                ArrayList<Integer> openPorts = tcpProbeOpenPorts(scanPool, fHost, scanCursor, 300);
+                scanCursor += 300;
+                if (scanCursor > 60999) scanCursor = 32768;
+                for (Integer op : openPorts) if (!triedPorts.contains(op)) toTry.add(op);
+              }
+              for (int p : toTry) {
+                triedPorts.add(p);
+                Device probeDev = new Device("probe-" + UUID.randomUUID(), Device.TYPE_NETWORK);
+                probeDev.address = fHost; // 始终向配对成功的目标 IP 实测，杜绝连到局域网其它设备
+                probeDev.adbPort = p;
+                probeDev.adbTls = true;
+                top.saymzx.easycontrol.app.adb.Adb adb = null;
+                try {
+                  adb = AdbTools.newAdb(probeDev, 0, 2 * 1024 * 1024, 2500);
+                  adb.runAdbCmd("echo ok");
+                  verifiedPort = p;
+                } catch (Exception ignored) {
+                } finally {
+                  if (adb != null) try { adb.close(); } catch (Exception ignored) {}
+                }
+                if (verifiedPort > 0) break;
+              }
+              if (verifiedPort < 0) {
+                try { Thread.sleep(300); } catch (InterruptedException ignored) {}
+                if (fManualPort > 0) triedPorts.remove(fManualPort); // 手填端口持续重试
+              }
+            }
+          } finally {
+            scanPool.shutdownNow();
+          }
+
+          if (verifiedPort <= 0) {
+            if (fManualPort > 0) {
+              err = getString(R.string.ui_pairing_failed, "手动指定的端口无法建立 TLS 连接，请确认是无线调试主页面的端口");
+            } else {
+              err = getString(R.string.ui_pair_err_find_port);
+            }
+          } else {
+            Device saved = null;
+            for (Device d : AppData.dbHelper.getAll()) {
+              if (d.isNetworkDevice() && d.adbTls && fHost.equals(d.address)) { saved = d; break; }
+            }
+            if (saved == null) {
+              saved = new Device(UUID.randomUUID().toString(), Device.TYPE_NETWORK);
+              saved.name = fCustomName.isEmpty() ? fHost : fCustomName;
+              saved.address = fHost;
+              saved.adbPort = verifiedPort;
+              saved.adbTls = true;
+              AppData.dbHelper.insert(saved);
+            } else {
+              if (!fCustomName.isEmpty()) saved.name = fCustomName;
+              saved.adbPort = verifiedPort;
+              AppData.dbHelper.update(saved);
+            }
+          }
+        } finally {
+          mdns.stop();
+        }
+      }
+      final String fErr = err;
+      AppData.uiHandler.post(() -> {
+        pairInProgress = false;
+        if (fErr == null) {
+          sendBroadcast(new Intent(MyBroadcastReceiver.ACTION_UPDATE_DEVICE_LIST));
+          if (deviceListAdapter != null) deviceListAdapter.update();
+          Toast.makeText(MainActivity.this, R.string.ui_device_added, Toast.LENGTH_SHORT).show();
+          sheet.dismiss();
+        } else {
+          pairProgress.setVisibility(View.GONE);
+          pairStatus.setTextColor(UiTheme.error(this));
+          pairStatus.setText(getString(R.string.ui_pairing_failed, fErr));
+        }
+      });
+    }, "AdbPairWorker").start();
+  }
+
+  // 并发探测 host 从 startPort 起 count 个端口里处于 TCP LISTEN 状态的开放端口（仅做 connect 握手即关闭，不读不写数据）
+  private static ArrayList<Integer> tcpProbeOpenPorts(java.util.concurrent.ExecutorService pool, String host, int startPort, int count) {
+    ArrayList<Integer> open = new ArrayList<>();
+    java.util.concurrent.ExecutorCompletionService<Integer> ecs = new java.util.concurrent.ExecutorCompletionService<>(pool);
+    int submitted = 0;
+    for (int i = 0; i < count; i++) {
+      int port = startPort + i;
+      if (port > 65535) break;
+      ecs.submit(() -> {
+        java.net.Socket s = new java.net.Socket();
+        try {
+          s.connect(new java.net.InetSocketAddress(host, port), 180);
+          return port;
+        } catch (Exception e) {
+          return -1;
+        } finally {
+          try { s.close(); } catch (Exception ignored) {}
+        }
+      });
+      submitted++;
+    }
+    long waitDeadline = System.currentTimeMillis() + 600;
+    for (int i = 0; i < submitted; i++) {
+      long remain = waitDeadline - System.currentTimeMillis();
+      if (remain <= 0) break;
+      try {
+        java.util.concurrent.Future<Integer> f = ecs.poll(remain, java.util.concurrent.TimeUnit.MILLISECONDS);
+        if (f == null) break;
+        Integer r = f.get();
+        if (r != null && r > 0) open.add(r);
+      } catch (Exception ignored) {}
+    }
+    return open;
   }
 
   private void saveNewDevice(Device d) {

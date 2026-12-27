@@ -49,6 +49,7 @@ public final class UiSections {
     }
 
     public void setTitle(CharSequence title) { b.headerTitle.setText(title); }
+    public CharSequence getTitleText() { return b.headerTitle.getText(); }
     public void setIcon(int iconRes) {
       b.headerIcon.setVisibility(VISIBLE);
       b.headerIcon.setImageResource(iconRes);

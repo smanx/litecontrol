@@ -13,6 +13,8 @@ public class Device {
   // 自定义虚拟屏 PPI（density），0=使用被控端默认
   public int ppi = 0;
   public int adbPort = 5555;
+  // true 表示通过 Android 11+ 原生「无线调试」随机 TLS 端口连接（ADB over TLS，配对码授权）；false 为传统 5555 明文 TCP
+  public boolean adbTls = false;
   public int serverPort = 25166;
   public boolean listenClip=true;
   public boolean isAudio = false;
@@ -138,6 +140,7 @@ public class Device {
     newDevice.startApp = startApp;
     newDevice.ppi = ppi;
     newDevice.adbPort = adbPort;
+    newDevice.adbTls = adbTls;
     newDevice.serverPort = serverPort;
     newDevice.listenClip = listenClip;
     newDevice.isAudio = isAudio;

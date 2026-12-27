@@ -26,6 +26,8 @@ public class AdbKeyPair {
     this.publicKeyBytes = publicKeyBytes;
   }
 
+  public PrivateKey getPrivateKey() { return privateKey; }
+
   public byte[] signPayload(ByteBuffer payload) throws Exception {
     if (payload == null) return new byte[]{0};
     Cipher cipher = Cipher.getInstance("RSA/ECB/NoPadding");

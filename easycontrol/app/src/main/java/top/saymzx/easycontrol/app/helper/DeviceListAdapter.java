@@ -14,6 +14,7 @@ import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -159,21 +160,22 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
     return AdbTools.devicesList.size();
   }
 
+  private RecyclerView attachedRecyclerView;
+  private RecyclerView.ItemDecoration currentItemDecoration;
+  private int currentSpanCount = -1;
+
   public void attachToRecyclerView(RecyclerView recyclerView) {
-    recyclerView.setLayoutManager(new LinearLayoutManager(activity));
-    final int gap = UiTheme.dp(activity, 10f);
-    recyclerView.addItemDecoration(new RecyclerView.ItemDecoration() {
-      @Override
-      public void getItemOffsets(@NonNull Rect outRect, @NonNull View view, @NonNull RecyclerView parent, @NonNull RecyclerView.State state) {
-        int pos = parent.getChildAdapterPosition(view);
-        outRect.bottom = (pos < 0 || pos == state.getItemCount() - 1) ? 0 : gap;
-      }
-    });
+    attachedRecyclerView = recyclerView;
+    applyGridLayout(recyclerView);
 
     itemTouchHelper = new ItemTouchHelper(new ItemTouchHelper.Callback() {
       @Override
       public int getMovementFlags(@NonNull RecyclerView recyclerView, @NonNull RecyclerView.ViewHolder viewHolder) {
-        return sortMode ? makeMovementFlags(ItemTouchHelper.UP | ItemTouchHelper.DOWN, 0) : 0;
+        if (!sortMode) return 0;
+        int dirs = (currentSpanCount > 1)
+          ? (ItemTouchHelper.UP | ItemTouchHelper.DOWN | ItemTouchHelper.LEFT | ItemTouchHelper.RIGHT)
+          : (ItemTouchHelper.UP | ItemTouchHelper.DOWN);
+        return makeMovementFlags(dirs, 0);
       }
 
       @Override
@@ -210,6 +212,50 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
       }
     });
     itemTouchHelper.attachToRecyclerView(recyclerView);
+  }
+
+  /** 按可用宽度自适应网格列数（竖屏手机 1 列、手机横屏约 2 列、大宽屏最多 3~4 列），并安全替换旧 ItemDecoration。 */
+  public void applyGridLayout(RecyclerView recyclerView) {
+    if (recyclerView == null) return;
+    attachedRecyclerView = recyclerView;
+    computeAndApply(recyclerView);
+    // onConfigurationChanged 触发瞬间 View 宽度可能还是旋转前的旧值，下一帧再按真实宽度校准一次
+    recyclerView.post(() -> computeAndApply(recyclerView));
+  }
+
+  private void computeAndApply(RecyclerView rv) {
+    android.util.DisplayMetrics dm = activity.getResources().getDisplayMetrics();
+    int availPx = rv.getWidth() - rv.getPaddingLeft() - rv.getPaddingRight();
+    // 若 View 宽度明显小于当前窗口配置宽度（旋转回调尚未 layout），优先用 configuration 宽度换算像素
+    int cfgWidthPx = (int) (activity.getResources().getConfiguration().screenWidthDp * dm.density);
+    if (availPx <= 0 || cfgWidthPx - availPx > dm.density * 40) {
+      availPx = cfgWidthPx - UiTheme.dp(activity, 32f);
+    }
+    int cardMinPx = UiTheme.dp(activity, 330f);
+    int spanCount = Math.max(1, Math.min(4, availPx / Math.max(1, cardMinPx)));
+
+    androidx.recyclerview.widget.RecyclerView.LayoutManager lm = rv.getLayoutManager();
+    if (!(lm instanceof androidx.recyclerview.widget.GridLayoutManager) || currentSpanCount != spanCount) {
+      rv.setLayoutManager(new androidx.recyclerview.widget.GridLayoutManager(activity, spanCount));
+      currentSpanCount = spanCount;
+      if (currentItemDecoration != null) rv.removeItemDecoration(currentItemDecoration);
+      final int gapPx = UiTheme.dp(activity, 10f);
+      currentItemDecoration = new RecyclerView.ItemDecoration() {
+        @Override
+        public void getItemOffsets(@NonNull Rect outRect, @NonNull View view, @NonNull RecyclerView parent, @NonNull RecyclerView.State state) {
+          int pos = parent.getChildAdapterPosition(view);
+          if (pos < 0) return;
+          outRect.bottom = gapPx;
+          if (spanCount > 1) {
+            GridLayoutManager.LayoutParams glp = (GridLayoutManager.LayoutParams) view.getLayoutParams();
+            int spanIndex = glp.getSpanIndex();
+            outRect.left = (spanIndex * gapPx) / spanCount;
+            outRect.right = gapPx - ((spanIndex + 1) * gapPx) / spanCount;
+          }
+        }
+      };
+      rv.addItemDecoration(currentItemDecoration);
+    }
   }
 
   // ===== 直投启动（复用 CastActivity 克隆临时实例逻辑） =====

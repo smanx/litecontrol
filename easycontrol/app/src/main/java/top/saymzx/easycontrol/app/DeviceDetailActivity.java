@@ -60,6 +60,11 @@ public class DeviceDetailActivity extends Activity {
 
   private final List<View> pages = new ArrayList<>();
   private UiSegmentedControl segmentControl;
+  private UiTopBar topBar;
+  private android.view.View detailSaveBar;
+  private LinearLayout detailRail;
+  private final List<TextView> detailRailTabs = new ArrayList<>();
+  private LinearLayout detailBodyRow;
   private int currentTab = 0;
 
   private SettingInputRow nameInput, addressInput, portInput;
@@ -98,6 +103,182 @@ public class DeviceDetailActivity extends Activity {
     UiButtons.applyStyle(b.saveButton, UiButtons.PRIMARY);
     b.saveButton.setTextSize(15f);
     b.saveButton.setOnClickListener(v -> saveConfig());
+    applyResponsiveLayout();
+  }
+
+  // 横屏：左侧纵向分类导航（Tab 竖排 + 左下角固定保存按钮），右侧配置内容区占满全部剩余高度；
+  // 竖屏恢复原来的顶部横向分段 Tab + 底部通栏保存按钮；全程保留 EditText 实例不丢未保存输入
+  private void applyResponsiveLayout() {
+    if (b == null) return;
+    LinearLayout root = (LinearLayout) b.getRoot();
+    if (detailSaveBar == null && b.saveButton.getParent() instanceof android.view.View) {
+      detailSaveBar = (android.view.View) b.saveButton.getParent();
+    }
+    boolean land = top.saymzx.easycontrol.app.ui.UiScreen.isLandscape(this);
+    if (topBar != null) topBar.setCompact(land);
+    int hPad = UiTheme.dp(this, 12f);
+
+    if (land) {
+      detach(b.segmentContainer);
+      detach(b.pagesContainer);
+      detach(detailSaveBar);
+
+      if (detailBodyRow == null) {
+        detailBodyRow = new LinearLayout(this);
+        detailBodyRow.setOrientation(LinearLayout.HORIZONTAL);
+      } else {
+        detailBodyRow.removeAllViews();
+      }
+      if (detailRail == null) {
+        detailRail = new LinearLayout(this);
+        detailRail.setOrientation(LinearLayout.VERTICAL);
+      } else {
+        detailRail.removeAllViews();
+      }
+      detailRail.setBackground(UiTheme.round(UiTheme.surfaceSubtle(this), UiTheme.dp(this, 14f)));
+      detailRail.setPadding(UiTheme.dp(this, 8f), UiTheme.dp(this, 10f),
+        UiTheme.dp(this, 8f), UiTheme.dp(this, 10f));
+      detailRailTabs.clear();
+      String[] labels = {
+        getString(R.string.ui_tab_basic), getString(R.string.ui_tab_media), getString(R.string.ui_tab_power)
+      };
+      for (int i = 0; i < labels.length; i++) {
+        final int idx = i;
+        TextView tv = new TextView(this);
+        tv.setText(labels[i]);
+        tv.setTextSize(14f);
+        tv.setGravity(Gravity.CENTER_VERTICAL);
+        tv.setPadding(UiTheme.dp(this, 12f), 0, UiTheme.dp(this, 8f), 0);
+        tv.setSingleLine(true);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+          ViewGroup.LayoutParams.MATCH_PARENT, UiTheme.dp(this, 44f));
+        lp.bottomMargin = UiTheme.dp(this, 4f);
+        tv.setLayoutParams(lp);
+        tv.setOnClickListener(v -> {
+          selectTab(idx);
+          refreshDetailRailSelection();
+        });
+        detailRailTabs.add(tv);
+        detailRail.addView(tv);
+      }
+      // 弹簧把保存按钮推到左栏底部
+      View spacer = new View(this);
+      detailRail.addView(spacer, new LinearLayout.LayoutParams(1, 0, 1f));
+      if (b.saveButton.getParent() instanceof ViewGroup) {
+        ((ViewGroup) b.saveButton.getParent()).removeView(b.saveButton);
+      }
+      LinearLayout.LayoutParams saveLp = new LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, UiTheme.dp(this, 44f));
+      saveLp.topMargin = UiTheme.dp(this, 8f);
+      detailRail.addView(b.saveButton, saveLp);
+
+      LinearLayout.LayoutParams railLp = new LinearLayout.LayoutParams(
+        UiTheme.dp(this, 182f), ViewGroup.LayoutParams.MATCH_PARENT);
+      railLp.setMarginStart(UiTheme.dp(this, 10f));
+      railLp.rightMargin = UiTheme.dp(this, 6f);
+      railLp.topMargin = UiTheme.dp(this, 4f);
+      railLp.bottomMargin = UiTheme.dp(this, 10f);
+      if (detailRail.getParent() instanceof ViewGroup) {
+        ((ViewGroup) detailRail.getParent()).removeView(detailRail);
+      }
+      detailBodyRow.addView(detailRail, railLp);
+      detailBodyRow.addView(b.pagesContainer, new LinearLayout.LayoutParams(
+        0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+      b.pagesContainer.setPadding(0, 0, UiTheme.dp(this, 10f), 0);
+
+      // 重排根容器：顶栏 + 横向主体行（横向分段条隐藏不占位）
+      root.removeAllViews();
+      root.addView(b.topBarContainer, new LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+      root.addView(detailBodyRow, new LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+      for (View p : pages) {
+        if (p instanceof ScrollView && ((ScrollView) p).getChildCount() > 0) {
+          android.view.View child = ((ScrollView) p).getChildAt(0);
+          if (child instanceof LinearLayout) {
+            top.saymzx.easycontrol.app.ui.UiScreen.applyScrollChildWidth((ScrollView) p, (LinearLayout) child,
+              ViewGroup.LayoutParams.MATCH_PARENT);
+            child.setPadding(hPad, UiTheme.dp(this, 4f), hPad, UiTheme.dp(this, 16f));
+          }
+          top.saymzx.easycontrol.app.ui.UiScreen.applyInputRowsOrientation((ViewGroup) p, true);
+        }
+      }
+      selectTab(currentTab);
+      refreshDetailRailSelection();
+    } else {
+      // 恢复竖屏原结构：顶栏 + 横向分段 Tab + 内容区(weight=1) + 底部保存栏
+      if (detailRail != null) {
+        if (b.saveButton.getParent() instanceof ViewGroup) {
+          ((ViewGroup) b.saveButton.getParent()).removeView(b.saveButton);
+        }
+        detailRail.removeAllViews();
+      }
+      detach(b.pagesContainer);
+      detach(detailBodyRow);
+      detach(b.segmentContainer);
+      detach(detailSaveBar);
+      if (detailSaveBar != null) {
+        detach(b.saveButton);
+        android.widget.FrameLayout saveBarFrame = (android.widget.FrameLayout) detailSaveBar;
+        android.widget.FrameLayout.LayoutParams slp = new android.widget.FrameLayout.LayoutParams(
+          ViewGroup.LayoutParams.MATCH_PARENT, UiTheme.dp(this, 46f));
+        saveBarFrame.addView(b.saveButton, slp);
+      }
+
+      root.removeAllViews();
+      root.addView(b.topBarContainer, new LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+      b.segmentContainer.setVisibility(View.VISIBLE);
+      root.addView(b.segmentContainer, new LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+      b.pagesContainer.setPadding(0, 0, 0, 0);
+      root.addView(b.pagesContainer, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+      if (detailSaveBar != null) {
+        root.addView(detailSaveBar, new LinearLayout.LayoutParams(
+          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+      }
+      for (View p : pages) {
+        if (p instanceof ScrollView && ((ScrollView) p).getChildCount() > 0) {
+          android.view.View child = ((ScrollView) p).getChildAt(0);
+          if (child instanceof LinearLayout) {
+            top.saymzx.easycontrol.app.ui.UiScreen.applyScrollChildWidth((ScrollView) p, (LinearLayout) child,
+              ViewGroup.LayoutParams.MATCH_PARENT);
+            child.setPadding(UiTheme.dp(this, 16f), UiTheme.dp(this, 6f), UiTheme.dp(this, 16f), UiTheme.dp(this, 24f));
+          }
+          top.saymzx.easycontrol.app.ui.UiScreen.applyInputRowsOrientation((ViewGroup) p, false);
+        }
+      }
+      selectTab(currentTab);
+    }
+  }
+
+  private void refreshDetailRailSelection() {
+    for (int i = 0; i < detailRailTabs.size(); i++) {
+      TextView tv = detailRailTabs.get(i);
+      boolean sel = i == currentTab;
+      if (sel) {
+        tv.setBackground(UiTheme.round(UiTheme.surface(this), UiTheme.dp(this, 10f)));
+        tv.setTextColor(UiTheme.primary(this));
+        tv.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+      } else {
+        tv.setBackground(UiTheme.rippleBorderless(UiTheme.color(this, R.color.ui_ripple_neutral)));
+        tv.setTextColor(UiTheme.textSecondary(this));
+        tv.setTypeface(android.graphics.Typeface.DEFAULT);
+      }
+    }
+  }
+
+  private static void detach(android.view.View v) {
+    if (v != null && v.getParent() instanceof ViewGroup) {
+      ((ViewGroup) v.getParent()).removeView(v);
+    }
+  }
+
+  @Override
+  public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+    super.onConfigurationChanged(newConfig);
+    applyResponsiveLayout();
   }
 
   @Override
@@ -119,7 +300,7 @@ public class DeviceDetailActivity extends Activity {
   }
 
   private void drawTopBarAndTabs() {
-    UiTopBar topBar = new UiTopBar(this);
+    topBar = new UiTopBar(this);
     topBar.setBackVisible(true);
     topBar.setOnBackClickListener(v -> finish());
     if (isAppMode()) {
@@ -202,6 +383,8 @@ public class DeviceDetailActivity extends Activity {
           .setHint("5555")
           .setText(String.valueOf(device.adbPort));
         identity.addRow(portInput);
+        addSwitch(identity, R.string.device_adb_tls, R.string.device_adb_tls_detail,
+          device.adbTls, v -> device.adbTls = v);
       } else {
         addNote(identity, getString(R.string.ui_cfg_usb_link_hint));
       }

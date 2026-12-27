@@ -30,7 +30,7 @@ import top.saymzx.easycontrol.app.ui.UiTheme;
  * - panelView 自身不设 elevation，保证 windowMode 下不被绕过父容器裁剪。
  */
 public class PerfHud {
-  private static final int COLOR_CARD_BG = 0xE81B1E26;      // ~91% 深石板色（避免底图文字透出干扰标签）
+  private static final int COLOR_CARD_BG = 0xB81B1E26;      // ~72% 深石板色（更通透不挡画面，同时保证白字可读）
   private static final int COLOR_CARD_STROKE = 0x26FFFFFF;  // 细亮描边
   private static final int COLOR_LABEL = 0xFFA6B3C4;        // 浅灰蓝标签
   private static final int COLOR_VALUE = 0xFFF8FAFC;        // 近白数值
@@ -51,6 +51,7 @@ public class PerfHud {
   private int maskX = 0, maskY = 0;
   private boolean lastEnabled;
   private boolean lastVertical;
+  private boolean lastShowTitle;
   private int offsetXV, offsetYV, offsetXH, offsetYH;
   private int offsetX, offsetY;
   private int contentWidth = 0;
@@ -109,6 +110,7 @@ public class PerfHud {
     offsetYH = AppData.setting.getPerfHudHorizontalY();
     lastEnabled = AppData.setting.getPerfHudEnabled();
     lastVertical = AppData.setting.getPerfHudVertical();
+    lastShowTitle = AppData.setting.getPerfHudShowTitle();
     loadOffset();
     applyStyle();
     setDragListener();
@@ -153,7 +155,8 @@ public class PerfHud {
       panelView.setBackground(UiTheme.roundStroke(COLOR_CARD_BG, dp(14f), COLOR_CARD_STROKE, UiTheme.strokePx(context, 1f)));
       panelView.setGravity(Gravity.START | Gravity.TOP);
       panelView.setPadding(dp(12f), dp(9f), dp(12f), dp(10f));
-      headerView.setVisibility(View.VISIBLE);
+      // 「显示标题」关闭时连顶部 PERF 小标识这一行也一并隐藏（不占空间）
+      headerView.setVisibility(lastShowTitle ? View.VISIBLE : View.GONE);
       LinearLayout.LayoutParams hLp = (LinearLayout.LayoutParams) headerView.getLayoutParams();
       hLp.bottomMargin = dp(5f);
       headerView.setLayoutParams(hLp);
@@ -399,6 +402,12 @@ public class PerfHud {
     if (vertical != lastVertical) {
       lastVertical = vertical;
       loadOffset();
+      applyStyle();
+      if (attached) relayout();
+    }
+    boolean showTitle = AppData.setting.getPerfHudShowTitle();
+    if (showTitle != lastShowTitle) {
+      lastShowTitle = showTitle;
       applyStyle();
       if (attached) relayout();
     }
