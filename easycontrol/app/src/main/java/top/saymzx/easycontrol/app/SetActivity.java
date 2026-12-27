@@ -1,16 +1,20 @@
 package top.saymzx.easycontrol.app;
 
 import android.app.Activity;
-import android.app.AlertDialog;
-import android.app.Dialog;
 import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
-import android.widget.Toast;
-import android.widget.ArrayAdapter;
-import android.widget.EditText;
-import android.text.TextWatcher;
 import android.text.Editable;
+import android.text.TextWatcher;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
 
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -19,99 +23,193 @@ import java.util.Date;
 import java.util.Locale;
 
 import top.saymzx.easycontrol.app.databinding.ActivitySetBinding;
-import top.saymzx.easycontrol.app.databinding.DialogCacheManagerBinding;
-import top.saymzx.easycontrol.app.databinding.ItemCacheApkBinding;
-import top.saymzx.easycontrol.app.databinding.ItemSettingRowBinding;
-import android.widget.Switch;
-import android.widget.Spinner;
-import android.widget.ImageView;
-import android.view.View;
 import top.saymzx.easycontrol.app.entity.AppData;
-import top.saymzx.easycontrol.app.entity.MyInterface;
-import top.saymzx.easycontrol.app.helper.MyBroadcastReceiver;
-import top.saymzx.easycontrol.app.helper.PublicTools;
-import top.saymzx.easycontrol.app.helper.ViewTools;
 import top.saymzx.easycontrol.app.helper.CacheManager;
 import top.saymzx.easycontrol.app.helper.LocalApkInstaller;
+import top.saymzx.easycontrol.app.helper.MyBroadcastReceiver;
 import top.saymzx.easycontrol.app.helper.PerfHudItems;
+import top.saymzx.easycontrol.app.helper.PublicTools;
+import top.saymzx.easycontrol.app.helper.ViewTools;
+import top.saymzx.easycontrol.app.ui.ChoicePicker;
+import top.saymzx.easycontrol.app.ui.MaxHeightScrollView;
+import top.saymzx.easycontrol.app.ui.SettingChoiceRow;
+import top.saymzx.easycontrol.app.ui.SettingInputRow;
+import top.saymzx.easycontrol.app.ui.SettingSwitchRow;
+import top.saymzx.easycontrol.app.ui.UiBottomSheetDialog;
+import top.saymzx.easycontrol.app.ui.UiButtons;
+import top.saymzx.easycontrol.app.ui.UiCardGroup;
+import top.saymzx.easycontrol.app.ui.UiMenuRows;
+import top.saymzx.easycontrol.app.ui.UiProgressDialog;
+import top.saymzx.easycontrol.app.ui.UiSections;
+import top.saymzx.easycontrol.app.ui.UiTheme;
+import top.saymzx.easycontrol.app.ui.UiTopBar;
 
 public class SetActivity extends Activity {
   private static final int REQUEST_IMPORT_FILE = 1;
   private static final int REQUEST_EXPORT_FILE = 2;
-  private ActivitySetBinding activitySetBinding;
-  // 待导出的 JSON（用户选好保存位置后写入）
+
+  private ActivitySetBinding b;
   private String pendingExportJson = null;
-  // 缓存列表弹窗
-  private AlertDialog cacheDialog = null;
-  private DialogCacheManagerBinding cacheBinding = null;
-  // 从缓存列表发起的本机安装：安装成功才删除该 APK，取消/失败保留
+  private UiBottomSheetDialog cacheSheet = null;
   private java.io.File pendingInstallLocalFile = null;
+
+  private SettingSwitchRow hudMasterRow;
+  private SettingSwitchRow hudShowTitleRow;
+  private SettingChoiceRow hudStyleRow;
+  private SettingChoiceRow hudItemsRow;
 
   @Override
   public void onCreate(Bundle savedInstanceState) {
     super.onCreate(savedInstanceState);
-    ViewTools.setStatusAndNavBar(this);
     ViewTools.setLocale(this);
-    activitySetBinding = ActivitySetBinding.inflate(this.getLayoutInflater());
-    setContentView(activitySetBinding.getRoot());
+    UiTheme.applyActivityBars(this);
+    b = ActivitySetBinding.inflate(getLayoutInflater());
+    setContentView(b.getRoot());
     if (savedInstanceState != null) {
       String pendingPath = savedInstanceState.getString("pending_install_local_file");
       if (pendingPath != null) pendingInstallLocalFile = new java.io.File(pendingPath);
     }
-    // 设置页面
+
+    UiTopBar topBar = new UiTopBar(this);
+    topBar.setBackVisible(true);
+    topBar.setTitle(getString(R.string.set_title));
+    topBar.setOnBackClickListener(v -> finish());
+    b.topBarContainer.addView(topBar);
+
     drawUi();
-    setButtonListener();
   }
 
-  // 设置默认值
   private void drawUi() {
-    // 设备列表导入导出
-    addRow(activitySetBinding.setBackup, R.drawable.link,
-      R.color.color1, R.color.onColor1, getString(R.string.set_backup_title), null, null,
-      v -> showBackupMenu());
-    // 其他
-    addRow(activitySetBinding.setOther, R.drawable.wifi,
-      R.color.color5, R.color.onColor5, getString(R.string.set_other_ip), null, null,
-      v -> startActivity(new Intent(this, IpActivity.class)));
-    addRow(activitySetBinding.setOther, R.drawable.refresh,
-      R.color.color3, R.color.onColor3, getString(R.string.set_other_locale), null, null,
-      v -> {
-        AppData.setting.setLocale(AppData.setting.getLocale().equals("en") ? "zh" : "en");
-        Toast.makeText(this, getString(R.string.toast_change_locale), Toast.LENGTH_SHORT).show();
-        recreate(); // 立即重建当前界面应用新语言，无需重启 APP
+    LinearLayout container = b.settingsContainer;
+    container.removeAllViews();
+
+    // ===== 通用与备份 =====
+    UiCardGroup general = new UiCardGroup(this);
+    general.addRow(choiceRow(getString(R.string.set_backup_title), getString(R.string.ui_backup_row_sub), "", v -> showBackupSheet()));
+    general.addRow(choiceRow(getString(R.string.set_other_ip), null, "", v -> startActivity(new Intent(this, IpActivity.class))));
+
+    boolean isZh = !"en".equals(AppData.setting.getLocale());
+    SettingChoiceRow langRow = new SettingChoiceRow(this)
+      .setTitle(getString(R.string.set_other_locale))
+      .setValue(isZh ? getString(R.string.ui_language_value_zh) : getString(R.string.ui_language_value_en));
+    langRow.setOnClickListener(v -> ChoicePicker.show(this, false, getString(R.string.set_other_locale),
+      new String[]{getString(R.string.ui_language_zh), getString(R.string.ui_language_en)}, isZh ? 0 : 1,
+      index -> {
+        AppData.setting.setLocale(index == 0 ? "zh" : "en");
+        recreate();
+      }));
+    general.addRow(langRow);
+
+    general.addRow(choiceRow(getString(R.string.set_cache_title), getString(R.string.set_cache_detail), "", v -> showCacheDialog()));
+    UiSections.addSection(container, general, R.drawable.ui_ic_backup, getString(R.string.set_backup_title));
+
+    // ===== 性能信息 HUD =====
+    UiCardGroup hud = new UiCardGroup(this);
+    hudMasterRow = new SettingSwitchRow(this)
+      .setTitle(getString(R.string.set_perf_hud))
+      .setDetail(getString(R.string.set_perf_hud_detail))
+      .init(AppData.setting.getPerfHudEnabled(), val -> {
+        AppData.setting.setPerfHudEnabled(val);
+        updateHudRowsEnabled();
       });
-    // 检测并清理本机缓存（主要是“安装到本机”暂存的 APK）
-    addRow(activitySetBinding.setOther, R.drawable.ashbin,
-      R.color.color4, R.color.onColor4, getString(R.string.set_cache_title), getString(R.string.set_cache_detail), null,
-      v -> showCacheDialog());
-    // 性能信息 HUD
-    addSwitchRow(activitySetBinding.setHud, R.drawable.bars,
-      getString(R.string.set_perf_hud), getString(R.string.set_perf_hud_detail),
-      AppData.setting.getPerfHudEnabled(), val -> AppData.setting.setPerfHudEnabled(val));
-    addSwitchRow(activitySetBinding.setHud, R.drawable.bars,
-      getString(R.string.set_perf_hud_show_title), getString(R.string.set_perf_hud_show_title_detail),
-      AppData.setting.getPerfHudShowTitle(), val -> AppData.setting.setPerfHudShowTitle(val));
+    hud.addRow(hudMasterRow);
+
+    hudShowTitleRow = new SettingSwitchRow(this)
+      .setTitle(getString(R.string.set_perf_hud_show_title))
+      .setDetail(getString(R.string.set_perf_hud_show_title_detail))
+      .init(AppData.setting.getPerfHudShowTitle(), val -> AppData.setting.setPerfHudShowTitle(val));
+    hud.addRow(hudShowTitleRow);
+
     String[] hudStyles = {getString(R.string.set_perf_hud_vertical), getString(R.string.set_perf_hud_horizontal)};
-    ArrayAdapter<String> hudStyleAdapter = new ArrayAdapter<>(AppData.applicationContext, R.layout.item_spinner_item, hudStyles);
-    String hudStyleNow = AppData.setting.getPerfHudVertical() ? hudStyles[0] : hudStyles[1];
-    addSpinnerRow(activitySetBinding.setHud, R.drawable.bars,
-      getString(R.string.set_perf_hud_style), getString(R.string.set_perf_hud_style_detail),
-      hudStyleNow, hudStyleAdapter, str -> AppData.setting.setPerfHudVertical(hudStyles[0].equals(str)));
-    addRow(activitySetBinding.setHud, R.drawable.bars,
-      R.color.color7, R.color.onColor7, getString(R.string.set_perf_hud_items), null, null,
-      v -> showHudItemsDialog());
-    // 本机屏幕常亮：三种投屏视图各自配置
-    drawScreenOnSettings();
-    // 关于
-    addRow(activitySetBinding.setAbout, R.drawable.dir_floder,
-      R.color.color2, R.color.onColor2, getString(R.string.set_about_website), null, null,
-      v -> PublicTools.startUrl(this, "https://github.com/smanx/Easycontrol"));
-    addRow(activitySetBinding.setAbout, R.drawable.refresh,
-      R.color.color6, R.color.onColor6, getString(R.string.set_about_version) + BuildConfig.VERSION_NAME, null, null,
-      v -> checkForUpdate());
+    hudStyleRow = new SettingChoiceRow(this)
+      .setTitle(getString(R.string.set_perf_hud_style))
+      .setValue(AppData.setting.getPerfHudVertical() ? hudStyles[0] : hudStyles[1]);
+    hudStyleRow.setOnClickListener(v -> ChoicePicker.show(this, false, getString(R.string.set_perf_hud_style),
+      hudStyles, AppData.setting.getPerfHudVertical() ? 0 : 1,
+      index -> {
+        AppData.setting.setPerfHudVertical(index == 0);
+        hudStyleRow.setValue(index == 0 ? hudStyles[0] : hudStyles[1]);
+      }));
+    hud.addRow(hudStyleRow);
+
+    hudItemsRow = new SettingChoiceRow(this)
+      .setTitle(getString(R.string.set_perf_hud_items))
+      .setValue("");
+    hudItemsRow.setOnClickListener(v -> showHudItemsSheet());
+    hud.addRow(hudItemsRow);
+    updateHudRowsEnabled();
+
+    UiSections.addSection(container, hud, R.drawable.ui_ic_chart, getString(R.string.set_hud_title));
+
+    // ===== 本机屏幕常亮：三种模式各自一个卡片 =====
+    int[] modes = {0, 1, 2};
+    int[] titles = {R.string.set_screen_on_full, R.string.set_screen_on_small, R.string.set_screen_on_mini};
+    for (int i = 0; i < modes.length; i++) {
+      final int mode = modes[i];
+      UiCardGroup modeCard = new UiCardGroup(this);
+      final SettingSwitchRow[] holder = new SettingSwitchRow[1];
+      SettingSwitchRow swRow = new SettingSwitchRow(this)
+        .setTitle(getString(R.string.set_screen_on_keep))
+        .init(AppData.setting.getScreenOn(mode), val -> {
+          AppData.setting.setScreenOn(mode, val);
+        });
+      holder[0] = swRow;
+      modeCard.addRow(swRow);
+
+      SettingInputRow timeoutRow = new SettingInputRow(this)
+        .setTitle(getString(R.string.set_screen_on_timeout))
+        .setSuffix(getString(R.string.ui_timeout_seconds))
+        .setHelper(getString(R.string.set_screen_on_timeout_hint))
+        .numeric(false);
+      timeoutRow.setText(String.valueOf(AppData.setting.getScreenOnTimeout(mode)));
+      timeoutRow.setVisibility(AppData.setting.getScreenOn(mode) ? View.GONE : View.VISIBLE);
+      timeoutRow.addWatcher(new TextWatcher() {
+        public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+        public void afterTextChanged(Editable s) {}
+        public void onTextChanged(CharSequence s, int a, int bb, int c) {
+          String t = s.toString().trim();
+          try {
+            int v = Integer.parseInt(t);
+            if (v >= 10) {
+              timeoutRow.setError(null);
+              AppData.setting.setScreenOnTimeout(mode, v);
+            } else {
+              timeoutRow.setError(getString(R.string.ui_timeout_min_error));
+            }
+          } catch (Exception ignored) {
+            timeoutRow.setError(t.isEmpty() ? null : getString(R.string.ui_timeout_min_error));
+          }
+        }
+      });
+      swRow.setOnRowToggleListener(val -> {
+        AppData.setting.setScreenOn(mode, val);
+        timeoutRow.setVisibility(val ? View.GONE : View.VISIBLE);
+      });
+      modeCard.addRow(timeoutRow);
+      UiSections.addSection(container, modeCard, R.drawable.ui_ic_sun, getString(titles[i]));
+    }
+
+    // ===== 关于 =====
+    UiCardGroup about = new UiCardGroup(this);
+    about.addRow(choiceRow(getString(R.string.set_about_website), null, "", v ->
+      PublicTools.startUrl(this, "https://github.com/smanx/Easycontrol")));
+    about.addRow(choiceRow(getString(R.string.set_about_version) + BuildConfig.VERSION_NAME, null, "", v -> checkForUpdate()));
+    UiSections.addSection(container, about, R.drawable.ui_ic_info, getString(R.string.set_about_title));
   }
 
-  // 检查更新：后台请求 GitHub Releases Latest，发现新版本弹框让用户选择下载或取消
+  private SettingChoiceRow choiceRow(String title, String detail, String value, View.OnClickListener click) {
+    SettingChoiceRow row = new SettingChoiceRow(this).setTitle(title).setDetail(detail).setValue(value);
+    row.setOnClickListener(click);
+    return row;
+  }
+
+  private void updateHudRowsEnabled() {
+    boolean on = AppData.setting.getPerfHudEnabled();
+    if (hudShowTitleRow != null) { hudShowTitleRow.setRowEnabled(on); hudShowTitleRow.setEnabled(on); }
+    if (hudStyleRow != null) { hudStyleRow.setRowEnabled(on); hudStyleRow.setEnabled(on); }
+    if (hudItemsRow != null) { hudItemsRow.setRowEnabled(on); hudItemsRow.setEnabled(on); }
+  }
+
   private void checkForUpdate() {
     Toast.makeText(this, R.string.update_checking, Toast.LENGTH_SHORT).show();
     new Thread(() -> {
@@ -124,231 +222,188 @@ public class SetActivity extends Activity {
         conn.setReadTimeout(10000);
         conn.setRequestProperty("Accept", "application/vnd.github+json");
         conn.setRequestProperty("User-Agent", "Easycontrol");
-        int code = conn.getResponseCode();
-        if (code == 200) {
-          java.io.InputStream is = conn.getInputStream();
+        if (conn.getResponseCode() == 200) {
+          InputStream is = conn.getInputStream();
           java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
           byte[] buf = new byte[4096];
           int n;
           while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
           is.close();
           String json = new String(bos.toByteArray(), "UTF-8");
-          // 轻量解析 tag_name（无需 Gson）：找 "tag_name": "..." 的值
           int idx = json.indexOf("\"tag_name\"");
           if (idx >= 0) {
             int colon = json.indexOf(':', idx + "\"tag_name\"".length());
             if (colon >= 0) {
               int q1 = json.indexOf('"', colon + 1);
-              if (q1 >= 0) {
-                int q2 = json.indexOf('"', q1 + 1);
-                if (q2 > q1) latest = json.substring(q1 + 1, q2);
-              }
+              int q2 = q1 < 0 ? -1 : json.indexOf('"', q1 + 1);
+              if (q2 > q1) latest = json.substring(q1 + 1, q2);
             }
           }
         }
         conn.disconnect();
-      } catch (Exception ignored) {
-      }
+      } catch (Exception ignored) {}
       final String latestTag = latest;
       runOnUiThread(() -> {
-        if (latestTag == null) {
-          Toast.makeText(this, R.string.update_fail, Toast.LENGTH_SHORT).show();
-          return;
-        }
+        if (isFinishing() || isDestroyed()) return;
+        if (latestTag == null) { Toast.makeText(this, R.string.update_fail, Toast.LENGTH_SHORT).show(); return; }
         String newest = latestTag.startsWith("v") ? latestTag.substring(1) : latestTag;
-        String current = BuildConfig.VERSION_NAME;
-        if (newest.equals(current)) {
+        if (newest.equals(BuildConfig.VERSION_NAME)) {
           Toast.makeText(this, R.string.update_latest, Toast.LENGTH_SHORT).show();
           return;
         }
-        new AlertDialog.Builder(this)
-          .setTitle(R.string.update_found_title)
-          .setMessage(getString(R.string.update_found_message, current, newest))
-          .setPositiveButton(R.string.update_download, (d, w) ->
-            PublicTools.startUrl(this, "https://github.com/smanx/Easycontrol/releases/latest"))
-          .setNegativeButton(android.R.string.cancel, null)
-          .show();
+        UiBottomSheetDialog sheet = new UiBottomSheetDialog(this, false)
+          .setTitle(getString(R.string.update_found_title))
+          .setSubtitle(getString(R.string.update_found_message, BuildConfig.VERSION_NAME, newest));
+        sheet.addButton(getString(android.R.string.cancel), UiBottomSheetDialog.BUTTON_SECONDARY, (Runnable) null);
+        sheet.addButton(getString(R.string.update_download), UiBottomSheetDialog.BUTTON_PRIMARY,
+          (Runnable) () -> PublicTools.startUrl(this, "https://github.com/smanx/Easycontrol/releases/latest"));
+        sheet.show();
       });
     }, "check-update").start();
   }
 
-  // 本机屏幕常亮：三种模式各自一个"保持常亮"开关 + 超时输入行
-  private void drawScreenOnSettings() {
-    int[] modes = {0, 1, 2};
-    int[] titles = {R.string.set_screen_on_full, R.string.set_screen_on_small, R.string.set_screen_on_mini};
-    int[] icons = {R.drawable.expand, R.drawable.window_restore, R.drawable.o};
-    int[] bgs = {R.color.color1, R.color.color5, R.color.color7};
-    int[] ons = {R.color.onColor1, R.color.onColor5, R.color.onColor7};
-    for (int i = 0; i < modes.length; i++) {
-      final int mode = modes[i];
-      Switch sw = new Switch(this);
-      sw.setChecked(AppData.setting.getScreenOn(mode));
-      sw.setThumbTintList(android.content.res.ColorStateList.valueOf(getResources().getColor(R.color.button)));
-      sw.setTrackTintList(android.content.res.ColorStateList.valueOf(getResources().getColor(R.color.button)));
-      addRow(activitySetBinding.setScreenOn, icons[i], bgs[i], ons[i],
-        getString(titles[i]), getString(R.string.set_screen_on_keep), sw, v -> sw.setChecked(!sw.isChecked()));
-
-      // 超时输入行（关闭常亮时才有意义）
-      EditText et = new EditText(this);
-      et.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-      et.setText(String.valueOf(AppData.setting.getScreenOnTimeout(mode)));
-      et.setTextColor(getResources().getColor(R.color.onCardBackground));
-      et.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14);
-      et.setSingleLine(true);
-      int pad = PublicTools.dp2px(6f);
-      et.setPadding(pad, pad, pad, pad);
-      et.setLayoutParams(new android.view.ViewGroup.LayoutParams(PublicTools.dp2px(90f),
-        android.view.ViewGroup.LayoutParams.WRAP_CONTENT));
-      et.addTextChangedListener(new TextWatcher() {
-        public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
-        public void afterTextChanged(Editable s) {}
-        public void onTextChanged(CharSequence s, int a, int b, int c) {
-          try {
-            int v = Integer.parseInt(s.toString());
-            if (v >= 10) AppData.setting.setScreenOnTimeout(mode, v);
-          } catch (Exception ignored) {
-          }
-        }
-      });
-      View timeoutRow = addRow(activitySetBinding.setScreenOn, icons[i], bgs[i], ons[i],
-        getString(R.string.set_screen_on_timeout), getString(R.string.set_screen_on_timeout_hint), et, v -> et.requestFocus());
-      // 互斥：开启"保持常亮"时隐藏超时行，关闭时显示
-      timeoutRow.setVisibility(AppData.setting.getScreenOn(mode) ? View.GONE : View.VISIBLE);
-      sw.setOnCheckedChangeListener((b, v) -> {
-        AppData.setting.setScreenOn(mode, v);
-        timeoutRow.setVisibility(v ? View.GONE : View.VISIBLE);
-      });
-    }
-  }
-
-  // 通用设置行：左侧图标 + 标题/说明 + 右侧控件；点击整行触发
-  private View addRow(android.view.ViewGroup parent, int iconRes, int bgColor, int onColor,
-                      String title, String detail, View control, View.OnClickListener click) {
-    ItemSettingRowBinding row = ItemSettingRowBinding.inflate(getLayoutInflater());
-    row.rowIcon.setImageResource(iconRes);
-    row.rowIconBg.setBackgroundTintList(android.content.res.ColorStateList.valueOf(getResources().getColor(bgColor)));
-    row.rowIcon.setImageTintList(android.content.res.ColorStateList.valueOf(getResources().getColor(onColor)));
-    row.rowTitle.setText(title);
-    if (detail == null || detail.isEmpty()) row.rowDetail.setVisibility(View.GONE);
-    else { row.rowDetail.setText(detail); row.rowDetail.setVisibility(View.VISIBLE); }
-    if (control != null) {
-      if (control.getParent() != null) ((android.view.ViewGroup) control.getParent()).removeView(control);
-      row.rowControl.addView(control);
-    } else {
-      ImageView arrow = new ImageView(this);
-      arrow.setImageResource(R.drawable.chevron_right);
-      arrow.setImageTintList(android.content.res.ColorStateList.valueOf(getResources().getColor(R.color.onCardBackgroundSecond)));
-      int size = PublicTools.dp2px(18f);
-      arrow.setLayoutParams(new android.view.ViewGroup.LayoutParams(size, size));
-      row.rowControl.addView(arrow);
-    }
-    row.rowRoot.setOnClickListener(click);
-    android.view.View rowRoot = row.getRoot();
-    if (rowRoot.getParent() != null) ((android.view.ViewGroup) rowRoot.getParent()).removeView(rowRoot);
-    parent.addView(rowRoot);
-    return row.getRoot();
-  }
-
-  private View addSwitchRow(android.view.ViewGroup parent, int iconRes, String title, String detail,
-                            boolean checked, MyInterface.MyFunctionBoolean listener) {
-    Switch sw = new Switch(this);
-    sw.setChecked(checked);
-    sw.setThumbTintList(android.content.res.ColorStateList.valueOf(getResources().getColor(R.color.button)));
-    sw.setTrackTintList(android.content.res.ColorStateList.valueOf(getResources().getColor(R.color.button)));
-    sw.setOnCheckedChangeListener((b, v) -> listener.run(v));
-    // 开关自己消费点击，避免整行点击冲突
-    View row = addRow(parent, iconRes, R.color.color5, R.color.onColor5, title, detail, sw, v -> sw.setChecked(!sw.isChecked()));
-    return row;
-  }
-
-  private View addSpinnerRow(android.view.ViewGroup parent, int iconRes, String title, String detail,
-                             String current, ArrayAdapter<String> adapter, MyInterface.MyFunctionString listener) {
-    Spinner sp = new Spinner(this);
-    sp.setAdapter(adapter);
-    sp.setSelection(adapter.getPosition(current));
-    sp.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
-      public void onItemSelected(android.widget.AdapterView<?> p, View v, int pos, long id) {
-        listener.run(sp.getSelectedItem().toString());
-      }
-      public void onNothingSelected(android.widget.AdapterView<?> p) {}
-    });
-    return addRow(parent, iconRes, R.color.color7, R.color.onColor7, title, detail, sp, v -> sp.performClick());
-  }
-
-  // HUD 显示信息项多选弹窗
-  private void showHudItemsDialog() {
+  // HUD 显示信息项多选底部抽屉（底部按钮固定在外）
+  private void showHudItemsSheet() {
     boolean[] checked = PerfHudItems.checked(AppData.setting.getPerfHudItems());
-    CharSequence[] labels = new CharSequence[PerfHudItems.LABELS.length];
-    for (int i = 0; i < labels.length; i++) labels[i] = getString(PerfHudItems.LABELS[i]);
-    new AlertDialog.Builder(this)
-      .setTitle(R.string.set_perf_hud_items)
-      .setMultiChoiceItems(labels, checked, (dialog, which, isChecked) -> checked[which] = isChecked)
-      .setPositiveButton(android.R.string.ok, (dialog, which) -> AppData.setting.setPerfHudItems(PerfHudItems.toCsv(checked)))
-      .setNegativeButton(android.R.string.cancel, null)
-      .show();
+    UiBottomSheetDialog sheet = new UiBottomSheetDialog(this, false)
+      .setTitle(getString(R.string.set_perf_hud_items));
+    MaxHeightScrollView scroll = new MaxHeightScrollView(this);
+    scroll.setMaxHeightPx(UiTheme.dp(this, 380f));
+    UiCardGroup card = new UiCardGroup(this);
+    scroll.addView(card, new android.widget.ScrollView.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+    for (int i = 0; i < PerfHudItems.LABELS.length; i++) {
+      final int index = i;
+      SettingSwitchRow row = new SettingSwitchRow(this)
+        .setTitle(getString(PerfHudItems.LABELS[i]))
+        .init(checked[i], val -> checked[index] = val);
+      card.addRow(row);
+    }
+    sheet.setContentView(scroll);
+    sheet.addButton(getString(R.string.ui_done), UiBottomSheetDialog.BUTTON_PRIMARY,
+      (Runnable) () -> AppData.setting.setPerfHudItems(PerfHudItems.toCsv(checked)));
+    sheet.show();
   }
 
-  // 分析本机缓存大小与来源，并支持一键清除
+  // ===== 缓存管理底部抽屉 =====
+
   private void showCacheDialog() {
-    final Dialog loading = ViewTools.createLoading(this).second;
-    loading.show();
+    final UiProgressDialog loading = new UiProgressDialog(this, getString(R.string.loading_text));
+    loading.setIndeterminate(getString(R.string.loading_text)).show();
     new Thread(() -> {
-      final CacheManager.CacheStats stats = CacheManager.scan(this.getApplicationContext());
+      final CacheManager.CacheStats stats = CacheManager.scan(getApplicationContext());
       runOnUiThread(() -> {
-        loading.cancel();
+        loading.dismiss();
         if (isFinishing() || isDestroyed()) return;
-        showCacheResultDialog(stats);
+        openCacheSheet(stats);
       });
     }, "cache-scan").start();
   }
 
-  private void showCacheResultDialog(CacheManager.CacheStats stats) {
-    cacheBinding = DialogCacheManagerBinding.inflate(getLayoutInflater());
-    renderCacheDialog(stats);
-    cacheDialog = new AlertDialog.Builder(this)
-      .setTitle(R.string.cache_dialog_title)
-      .setView(cacheBinding.getRoot())
-      .setPositiveButton(R.string.cache_dialog_clear, (d, w) -> clearCache())
-      .setNegativeButton(android.R.string.cancel, null)
-      .setOnDismissListener(d -> {
-        cacheDialog = null;
-        cacheBinding = null;
-      })
-      .create();
-    cacheDialog.show();
+  private void openCacheSheet(CacheManager.CacheStats stats) {
+    cacheSheet = new UiBottomSheetDialog(this, false).setTitle(getString(R.string.cache_dialog_title));
+    renderCacheContent(stats);
+    cacheSheet.setOnDismissListener(d -> cacheSheet = null);
+    cacheSheet.addButton(getString(R.string.ui_clear_cache), UiBottomSheetDialog.BUTTON_PRIMARY,
+      (Runnable) this::clearCache);
+    cacheSheet.show();
   }
 
-  // 渲染缓存弹窗：APK 暂存列表支持单条安装/删除，其他缓存显示汇总
-  private void renderCacheDialog(CacheManager.CacheStats stats) {
-    if (cacheBinding == null) return;
-    cacheBinding.cacheTotal.setText(getString(R.string.cache_total,
-      CacheManager.formatSize(stats.totalBytes())));
-    cacheBinding.cacheApkHeader.setText(getString(R.string.cache_apk_section,
+  private void renderCacheContent(CacheManager.CacheStats stats) {
+    if (cacheSheet == null) return;
+    MaxHeightScrollView scroll = new MaxHeightScrollView(this);
+    scroll.setMaxHeightPx(UiTheme.dp(this, 420f));
+    LinearLayout content = new LinearLayout(this);
+    content.setOrientation(LinearLayout.VERTICAL);
+    scroll.addView(content, new android.widget.ScrollView.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+    TextView total = new TextView(this);
+    total.setText(getString(R.string.cache_total, CacheManager.formatSize(stats.totalBytes())));
+    total.setTextColor(UiTheme.text(this));
+    total.setTextSize(15f);
+    total.setTypeface(Typeface.DEFAULT_BOLD);
+    total.setPadding(0, UiTheme.dp(this, 4f), 0, UiTheme.dp(this, 10f));
+    content.addView(total);
+
+    TextView apkHeader = new TextView(this);
+    apkHeader.setText(getString(R.string.cache_apk_section,
       CacheManager.formatSize(stats.exportedApkBytes), stats.exportedApkCount));
-    cacheBinding.cacheApkList.removeAllViews();
+    apkHeader.setTextColor(UiTheme.textSecondary(this));
+    apkHeader.setTextSize(13f);
+    content.addView(apkHeader);
+
     if (stats.exportedApkFiles.isEmpty()) {
-      cacheBinding.cacheApkEmpty.setVisibility(View.VISIBLE);
+      TextView empty = new TextView(this);
+      empty.setText(R.string.cache_apk_empty);
+      empty.setTextColor(UiTheme.textSecondary(this));
+      empty.setTextSize(13f);
+      empty.setPadding(0, UiTheme.dp(this, 10f), 0, UiTheme.dp(this, 10f));
+      content.addView(empty);
     } else {
-      cacheBinding.cacheApkEmpty.setVisibility(View.GONE);
-      for (java.io.File file : stats.exportedApkFiles) {
-        ItemCacheApkBinding row = ItemCacheApkBinding.inflate(getLayoutInflater(),
-          cacheBinding.cacheApkList, false);
-        row.apkName.setText(resolveApkLabel(file));
-        row.apkDetail.setText(file.getName() + " · " + CacheManager.formatSize(CacheManager.sizeOf(file)));
-        row.getRoot().setOnClickListener(v -> installCachedApk(file));
-        row.buttonInstall.setOnClickListener(v -> installCachedApk(file));
-        row.buttonDelete.setOnClickListener(v -> deleteCachedApk(file));
-        cacheBinding.cacheApkList.addView(row.getRoot());
-      }
+      for (java.io.File file : stats.exportedApkFiles) content.addView(buildCacheApkRow(file));
     }
-    cacheBinding.cacheOther.setText(
-      getString(R.string.cache_internal_item, CacheManager.formatSize(stats.internalCacheBytes)) + "\n"
-        + getString(R.string.cache_external_item, CacheManager.formatSize(stats.externalCacheBytes)) + "\n"
-        + getString(R.string.cache_transfer_item));
-    cacheBinding.cacheHint.setText(R.string.cache_hint);
+
+    TextView other = new TextView(this);
+    other.setText(getString(R.string.cache_internal_item, CacheManager.formatSize(stats.internalCacheBytes)) + "\n"
+      + getString(R.string.cache_external_item, CacheManager.formatSize(stats.externalCacheBytes)) + "\n"
+      + getString(R.string.cache_transfer_item));
+    other.setTextColor(UiTheme.textSecondary(this));
+    other.setTextSize(13f);
+    other.setLineSpacing(3f, 1f);
+    other.setPadding(0, UiTheme.dp(this, 14f), 0, 0);
+    content.addView(other);
+
+    TextView hint = new TextView(this);
+    hint.setText(R.string.cache_hint);
+    hint.setTextColor(UiTheme.textSecondary(this));
+    hint.setTextSize(12f);
+    hint.setLineSpacing(2f, 1f);
+    hint.setPadding(0, UiTheme.dp(this, 8f), 0, 0);
+    content.addView(hint);
+
+    cacheSheet.setContentView(scroll);
   }
 
-  // 缓存 APK 显示应用名（文件名格式：包名.apk），失败时退回包名
+  private View buildCacheApkRow(java.io.File file) {
+    LinearLayout row = new LinearLayout(this);
+    row.setOrientation(LinearLayout.HORIZONTAL);
+    row.setGravity(Gravity.CENTER_VERTICAL);
+    row.setPadding(0, UiTheme.dp(this, 8f), 0, UiTheme.dp(this, 8f));
+
+    LinearLayout texts = new LinearLayout(this);
+    texts.setOrientation(LinearLayout.VERTICAL);
+    TextView name = new TextView(this);
+    name.setText(resolveApkLabel(file));
+    name.setTextColor(UiTheme.text(this));
+    name.setTextSize(14f);
+    name.setSingleLine(true);
+    TextView detail = new TextView(this);
+    detail.setText(file.getName() + " · " + CacheManager.formatSize(CacheManager.sizeOf(file)));
+    detail.setTextColor(UiTheme.textSecondary(this));
+    detail.setTextSize(11f);
+    detail.setSingleLine(true);
+    texts.addView(name);
+    texts.addView(detail);
+    row.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+    TextView installBtn = UiButtons.create(this, getString(R.string.cache_apk_install), UiButtons.SOFT,
+      v -> installCachedApk(file));
+    LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.WRAP_CONTENT, UiTheme.dp(this, 32f));
+    ilp.setMarginStart(UiTheme.dp(this, 6f));
+    row.addView(installBtn, ilp);
+
+    TextView delBtn = UiButtons.create(this, getString(R.string.cache_apk_delete), UiButtons.DANGER,
+      v -> deleteCachedApk(file));
+    LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.WRAP_CONTENT, UiTheme.dp(this, 32f));
+    dlp.setMarginStart(UiTheme.dp(this, 6f));
+    row.addView(delBtn, dlp);
+    return row;
+  }
+
   private String resolveApkLabel(java.io.File file) {
     String name = file.getName();
     String pkg = name.endsWith(".apk") ? name.substring(0, name.length() - 4) : name;
@@ -356,12 +411,10 @@ public class SetActivity extends Activity {
       android.content.pm.ApplicationInfo info = getPackageManager().getApplicationInfo(pkg, 0);
       CharSequence label = getPackageManager().getApplicationLabel(info);
       if (label != null && label.length() > 0) return label.toString();
-    } catch (Exception ignored) {
-    }
+    } catch (Exception ignored) {}
     return pkg;
   }
 
-  // 从缓存列表重新发起本机安装
   private void installCachedApk(java.io.File file) {
     if (file == null || !file.exists()) {
       Toast.makeText(this, R.string.cache_apk_install_missing, Toast.LENGTH_SHORT).show();
@@ -377,7 +430,6 @@ public class SetActivity extends Activity {
     }
   }
 
-  // 单独删除一个缓存 APK
   private void deleteCachedApk(java.io.File file) {
     if (file == null) return;
     final String fileName = file.getName();
@@ -392,21 +444,20 @@ public class SetActivity extends Activity {
     }, "cache-delete").start();
   }
 
-  // 重新扫描并刷新当前缓存列表弹窗
   private void refreshCacheDialog() {
-    if (cacheDialog == null || !cacheDialog.isShowing()) return;
+    if (cacheSheet == null || !cacheSheet.isShowing()) return;
     new Thread(() -> {
-      final CacheManager.CacheStats stats = CacheManager.scan(this.getApplicationContext());
+      final CacheManager.CacheStats stats = CacheManager.scan(getApplicationContext());
       runOnUiThread(() -> {
         if (isFinishing() || isDestroyed()) return;
-        if (cacheDialog != null && cacheDialog.isShowing()) renderCacheDialog(stats);
+        if (cacheSheet != null && cacheSheet.isShowing()) renderCacheContent(stats);
       });
     }, "cache-refresh").start();
   }
 
   private void clearCache() {
     new Thread(() -> {
-      final long cleared = CacheManager.clear(this.getApplicationContext());
+      final long cleared = CacheManager.clear(getApplicationContext());
       runOnUiThread(() -> {
         if (isFinishing() || isDestroyed()) return;
         if (cleared > 0) {
@@ -415,6 +466,7 @@ public class SetActivity extends Activity {
         } else {
           Toast.makeText(this, R.string.cache_clear_nothing, Toast.LENGTH_SHORT).show();
         }
+        refreshCacheDialog();
       });
     }, "cache-clear").start();
   }
@@ -427,18 +479,26 @@ public class SetActivity extends Activity {
     }
   }
 
-  // 设置按钮监听
-  private void setButtonListener() {
-    activitySetBinding.backButton.setOnClickListener(v -> finish());
+  // ===== 备份与恢复 =====
+
+  private void showBackupSheet() {
+    UiBottomSheetDialog sheet = new UiBottomSheetDialog(this, false).setTitle(getString(R.string.set_backup_title));
+    LinearLayout rows = new LinearLayout(this);
+    rows.setOrientation(LinearLayout.VERTICAL);
+    UiMenuRows.addAction(rows, R.drawable.ui_ic_download, false, getString(R.string.set_backup_export_file), null,
+      false, true, () -> { sheet.dismiss(); exportToFile(); });
+    UiMenuRows.addAction(rows, R.drawable.ui_ic_backup, false, getString(R.string.set_backup_import_file), null,
+      false, true, () -> { sheet.dismiss(); importFromFile(); });
+    UiMenuRows.addAction(rows, R.drawable.ui_ic_clone, false, getString(R.string.set_backup_export_clipboard), null,
+      false, false, () -> { sheet.dismiss(); exportToClipboard(); });
+    UiMenuRows.addAction(rows, R.drawable.ui_ic_clone, false, getString(R.string.set_backup_import_clipboard), null,
+      false, false, () -> { sheet.dismiss(); importFromClipboard(); });
+    sheet.setContentView(rows);
+    sheet.show();
   }
 
-  // ===== 导出：生成 JSON（后台）=====
   private String buildExportJson() {
-    try {
-      return AppData.dbHelper.exportDevicesJson();
-    } catch (Exception e) {
-      return null;
-    }
+    try { return AppData.dbHelper.exportDevicesJson(); } catch (Exception e) { return null; }
   }
 
   private String fileName() {
@@ -446,7 +506,6 @@ public class SetActivity extends Activity {
     return "easycontrol_devices_" + ts + ".json";
   }
 
-  // 导出到文件：先生成 JSON，再让用户选择保存目录和文件名（ACTION_CREATE_DOCUMENT），选定后写入
   private void exportToFile() {
     new Thread(() -> {
       final String json = buildExportJson();
@@ -460,9 +519,8 @@ public class SetActivity extends Activity {
         intent.setType("application/json");
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.putExtra(Intent.EXTRA_TITLE, fileName());
-        try {
-          startActivityForResult(intent, REQUEST_EXPORT_FILE);
-        } catch (Exception e) {
+        try { startActivityForResult(intent, REQUEST_EXPORT_FILE); }
+        catch (Exception e) {
           pendingExportJson = null;
           Toast.makeText(this, R.string.backup_export_fail, Toast.LENGTH_SHORT).show();
         }
@@ -470,19 +528,15 @@ public class SetActivity extends Activity {
     }, "backup-export").start();
   }
 
-  // 把 JSON 写入用户选定的 URI
   private boolean writeToUri(Uri uri, String json) {
     try (OutputStream os = getContentResolver().openOutputStream(uri)) {
       if (os == null) return false;
       os.write(json.getBytes("UTF-8"));
       os.flush();
       return true;
-    } catch (Exception e) {
-      return false;
-    }
+    } catch (Exception e) { return false; }
   }
 
-  // 复制到剪贴板
   private void exportToClipboard() {
     new Thread(() -> {
       final String json = buildExportJson();
@@ -497,18 +551,13 @@ public class SetActivity extends Activity {
     }, "backup-clip-out").start();
   }
 
-  // 从文件导入
   private void importFromFile() {
     Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
     intent.setType("*/*");
     intent.addCategory(Intent.CATEGORY_OPENABLE);
-    try {
-      startActivityForResult(intent, REQUEST_IMPORT_FILE);
-    } catch (Exception ignored) {
-    }
+    try { startActivityForResult(intent, REQUEST_IMPORT_FILE); } catch (Exception ignored) {}
   }
 
-  // 从剪贴板导入
   private void importFromClipboard() {
     android.content.ClipData clip = AppData.clipBoard.getPrimaryClip();
     if (clip == null || clip.getItemCount() == 0) {
@@ -523,33 +572,30 @@ public class SetActivity extends Activity {
     askImportMode(text.toString());
   }
 
-  // 弹框选覆盖/合并
   private void askImportMode(final String json) {
-    new AlertDialog.Builder(this)
-      .setTitle(R.string.backup_import_title)
-      .setMessage(R.string.backup_import_message)
-      .setCancelable(true)
-      .setPositiveButton(R.string.backup_overwrite, (d, w) -> doImport(json, true))
-      .setNegativeButton(R.string.backup_merge, (d, w) -> doImport(json, false))
-      .setNeutralButton(android.R.string.cancel, null)
-      .show();
+    UiBottomSheetDialog sheet = new UiBottomSheetDialog(this, false)
+      .setTitle(getString(R.string.backup_import_title))
+      .setSubtitle(getString(R.string.backup_import_message));
+    LinearLayout rows = new LinearLayout(this);
+    rows.setOrientation(LinearLayout.VERTICAL);
+    UiMenuRows.addAction(rows, R.drawable.ui_ic_backup, false, getString(R.string.backup_merge),
+      getString(R.string.ui_merge_detail), false, false, () -> { sheet.dismiss(); doImport(json, false); });
+    UiMenuRows.addAction(rows, R.drawable.ui_ic_delete, false, getString(R.string.backup_overwrite),
+      getString(R.string.ui_overwrite_detail), true, false, () -> { sheet.dismiss(); doImport(json, true); });
+    sheet.setContentView(rows);
+    sheet.show();
   }
 
-  // 执行导入（后台）
   private void doImport(final String json, final boolean overwrite) {
     new Thread(() -> {
       int count;
-      try {
-        count = AppData.dbHelper.importDevicesJson(json, overwrite);
-      } catch (Exception e) {
-        count = -1;
-      }
+      try { count = AppData.dbHelper.importDevicesJson(json, overwrite); }
+      catch (Exception e) { count = -1; }
       final int result = count;
       runOnUiThread(() -> {
         if (result < 0) Toast.makeText(this, R.string.backup_import_fail, Toast.LENGTH_LONG).show();
         else {
           Toast.makeText(this, getString(R.string.backup_import_success, result), Toast.LENGTH_SHORT).show();
-          // 通知 MainActivity 刷新设备列表
           sendBroadcast(new Intent(MyBroadcastReceiver.ACTION_UPDATE_DEVICE_LIST));
         }
       });
@@ -559,7 +605,6 @@ public class SetActivity extends Activity {
   @Override
   protected void onActivityResult(int requestCode, int resultCode, Intent data) {
     super.onActivityResult(requestCode, resultCode, data);
-    // 缓存列表 / 安装到本机：只有明确安装成功才删除暂存 APK，取消/失败/未回调一律保留
     if (requestCode == LocalApkInstaller.REQUEST_INSTALL_LOCAL) {
       java.io.File file = pendingInstallLocalFile;
       pendingInstallLocalFile = null;
@@ -583,9 +628,7 @@ public class SetActivity extends Activity {
             ok ? R.string.backup_export_success_file : R.string.backup_export_fail,
             Toast.LENGTH_LONG).show());
         }, "backup-file-out").start();
-      } else {
-        pendingExportJson = null;
-      }
+      } else pendingExportJson = null;
       return;
     }
     if (requestCode == REQUEST_IMPORT_FILE && resultCode == RESULT_OK && data != null && data.getData() != null) {
@@ -600,8 +643,7 @@ public class SetActivity extends Activity {
             while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
             json = new String(bos.toByteArray(), "UTF-8");
           }
-        } catch (Exception ignored) {
-        }
+        } catch (Exception ignored) {}
         final String result = json;
         runOnUiThread(() -> {
           if (result == null || result.trim().isEmpty())
@@ -610,27 +652,5 @@ public class SetActivity extends Activity {
         });
       }, "backup-file-in").start();
     }
-  }
-
-  // 点击"设备列表"卡片：弹框列出四种导入导出操作
-  private void showBackupMenu() {
-    final String[] items = {
-      getString(R.string.set_backup_export_file),
-      getString(R.string.set_backup_import_file),
-      getString(R.string.set_backup_export_clipboard),
-      getString(R.string.set_backup_import_clipboard)
-    };
-    new AlertDialog.Builder(this)
-      .setTitle(R.string.set_backup_title)
-      .setItems(items, (d, which) -> {
-        switch (which) {
-          case 0: exportToFile(); break;
-          case 1: importFromFile(); break;
-          case 2: exportToClipboard(); break;
-          case 3: importFromClipboard(); break;
-        }
-      })
-      .setNegativeButton(android.R.string.cancel, null)
-      .show();
   }
 }

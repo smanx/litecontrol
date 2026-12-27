@@ -10,6 +10,7 @@
   android:paddingBottom="12dp">
 
   <TextView
+    android:id="@+id/qs_title"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:gravity="center"
@@ -24,8 +25,8 @@
     android:layout_height="wrap_content"
     android:layout_marginTop="10dp"
     android:background="@drawable/cast_search_bg"
-    android:drawableStart="@drawable/cast_search_icon"
-    android:drawableTint="@color/onCardBackgroundSecond"
+    android:drawableStart="@drawable/ui_ic_search"
+    android:drawableTint="@color/ui_text_secondary"
     android:drawablePadding="8dp"
     android:focusableInTouchMode="true"
     android:hint="@string/device_search_app_hint"
@@ -34,8 +35,8 @@
     android:paddingEnd="10dp"
     android:paddingBottom="8dp"
     android:singleLine="true"
-    android:textColor="@color/onCardBackground"
-    android:textColorHint="@color/onCardBackgroundSecond"
+    android:textColor="@color/ui_text"
+    android:textColorHint="@color/ui_text_secondary"
     android:textSize="@dimen/smallSmallFont" />
 
   <ScrollView

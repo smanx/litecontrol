@@ -1,0 +1,175 @@
+package top.saymzx.easycontrol.app.ui;
+
+import android.app.Dialog;
+import android.content.Context;
+import android.os.Build;
+import android.view.Gravity;
+import android.view.LayoutInflater;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import top.saymzx.easycontrol.app.R;
+import top.saymzx.easycontrol.app.databinding.UiBottomSheetBinding;
+
+/**
+ * 自研底部抽屉：顶部圆角、拖动小条、固定标题、内容区（限高滚动或固定高度列表）与底部按钮。
+ * 按钮支持返回 false 阻止关闭（如表单校验失败）。
+ */
+public class UiBottomSheetDialog {
+  public static final int BUTTON_SECONDARY = 0;
+  public static final int BUTTON_PRIMARY = 1;
+  public static final int BUTTON_DANGER = 2;
+
+  public interface ButtonHandler {
+    /** 返回 true 表示关闭抽屉，false 表示保持打开。 */
+    boolean onClick(UiBottomSheetDialog dialog);
+  }
+
+  private final Context context;
+  private final UiBottomSheetBinding b;
+  private final Dialog dialog;
+  private final boolean overlayWindow;
+
+  public UiBottomSheetDialog(Context context, boolean overlayWindow) {
+    this.context = context;
+    this.overlayWindow = overlayWindow;
+    b = UiBottomSheetBinding.inflate(LayoutInflater.from(context));
+    dialog = new Dialog(context);
+    dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+    dialog.setContentView(b.getRoot());
+    dialog.setCancelable(true);
+    dialog.setCanceledOnTouchOutside(true);
+    b.closeButton.setBackground(UiTheme.rippleBorderless(UiTheme.color(context, R.color.ui_ripple_neutral)));
+    b.closeButton.setColorFilter(UiTheme.textSecondary(context));
+    b.closeButton.setOnClickListener(v -> dismiss());
+  }
+
+  public UiBottomSheetDialog setTitle(CharSequence title) { b.title.setText(title); return this; }
+
+  public UiBottomSheetDialog setSubtitle(CharSequence subtitle) {
+    if (subtitle == null || subtitle.length() == 0) b.subtitle.setVisibility(View.GONE);
+    else { b.subtitle.setText(subtitle); b.subtitle.setVisibility(View.VISIBLE); }
+    return this;
+  }
+
+  public UiBottomSheetDialog setCloseVisible(boolean visible) {
+    b.closeButton.setVisibility(visible ? View.VISIBLE : View.GONE);
+    return this;
+  }
+
+  /** 设置内容视图（适合固定高度 RecyclerView 或自行包好限高 ScrollView 的视图）。 */
+  public UiBottomSheetDialog setContentView(View view) {
+    b.contentContainer.removeAllViews();
+    if (view.getParent() instanceof ViewGroup) ((ViewGroup) view.getParent()).removeView(view);
+    b.contentContainer.addView(view, new FrameLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    return this;
+  }
+
+  /** 把普通线性内容包进限高滚动容器，超过最大高度后内部滚动。 */
+  public UiBottomSheetDialog setScrollContent(View content, float maxHeightDp) {
+    MaxHeightScrollView scroll = new MaxHeightScrollView(context);
+    scroll.setMaxHeightPx(UiTheme.dp(context, maxHeightDp));
+    scroll.setFillViewport(false);
+    scroll.setVerticalScrollBarEnabled(true);
+    scroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+    scroll.addView(content, new android.widget.ScrollView.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    return setContentView(scroll);
+  }
+
+  public TextView addButtonView(String text, int style, ButtonHandler handler) {
+    TextView btn = new TextView(context);
+    btn.setText(text);
+    btn.setTextSize(15f);
+    btn.setGravity(Gravity.CENTER);
+    btn.setSingleLine(true);
+    btn.setMinWidth(UiTheme.dp(context, 96f));
+    btn.setMinHeight(UiTheme.dp(context, 46f));
+    btn.setPadding(UiTheme.dp(context, 16f), 0, UiTheme.dp(context, 16f), 0);
+    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+      0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+    lp.setMargins(UiTheme.dp(context, 4f), 0, UiTheme.dp(context, 4f), 0);
+    btn.setLayoutParams(lp);
+    if (style == BUTTON_PRIMARY) {
+      btn.setBackground(UiTheme.ripple(UiTheme.primary(context), UiTheme.dp(context, 12f),
+        UiTheme.color(context, R.color.ui_primary_pressed)));
+      btn.setTextColor(UiTheme.color(context, R.color.ui_on_primary));
+    } else if (style == BUTTON_DANGER) {
+      btn.setBackground(UiTheme.ripple(0x16E5484D, UiTheme.dp(context, 12f), 0x22E5484D));
+      btn.setTextColor(UiTheme.error(context));
+    } else {
+      btn.setBackground(UiTheme.ripple(UiTheme.surfaceSubtle(context), UiTheme.dp(context, 12f),
+        UiTheme.color(context, R.color.ui_ripple_neutral)));
+      btn.setTextColor(UiTheme.text(context));
+    }
+    btn.setOnClickListener(v -> {
+      boolean close = handler == null || handler.onClick(this);
+      if (close) dismiss();
+    });
+    b.bottomButtons.setVisibility(View.VISIBLE);
+    b.bottomButtons.addView(btn);
+    return btn;
+  }
+
+  public UiBottomSheetDialog addButton(String text, int style, ButtonHandler handler) {
+    addButtonView(text, style, handler);
+    return this;
+  }
+
+  public TextView addButtonView(String text, int style, Runnable action) {
+    return addButtonView(text, style, dialog -> { if (action != null) action.run(); return true; });
+  }
+
+  public UiBottomSheetDialog addButton(String text, int style, Runnable action) {
+    return addButton(text, style, dialog -> { if (action != null) action.run(); return true; });
+  }
+
+  public void show() {
+    Window window = dialog.getWindow();
+    if (window != null) {
+      window.setBackgroundDrawableResource(android.R.color.transparent);
+      window.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+      window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+      window.setDimAmount(0.32f);
+      window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN);
+      if (overlayWindow) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+          window.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);
+        else window.setType(WindowManager.LayoutParams.TYPE_PHONE);
+      }
+    }
+    dialog.show();
+    applyWindowSize();
+  }
+
+  private void applyWindowSize() {
+    Window window = dialog.getWindow();
+    if (window == null) return;
+    android.util.DisplayMetrics dm = context.getResources().getDisplayMetrics();
+    int width;
+    if (dm.widthPixels > dm.heightPixels) width = Math.min((int) (dm.widthPixels * 0.62f), UiTheme.dp(context, 560f));
+    else width = Math.min((int) (dm.widthPixels * 0.94f), UiTheme.dp(context, 560f));
+    window.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
+  }
+
+  public void dismiss() {
+    try { dialog.dismiss(); } catch (Exception ignored) {}
+  }
+
+  public boolean isShowing() { return dialog.isShowing(); }
+
+  public Dialog rawDialog() { return dialog; }
+
+  public void setOnDismissListener(Dialog.OnDismissListener listener) {
+    dialog.setOnDismissListener(listener);
+  }
+}

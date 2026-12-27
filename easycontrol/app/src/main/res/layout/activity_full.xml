@@ -10,9 +10,11 @@
     android:id="@+id/edit_text"
     android:layout_width="10dp"
     android:layout_height="10dp"
+    android:focusable="true"
     android:inputType="textVisiblePassword" />
 
   <LinearLayout
+    android:id="@+id/body_layout"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical">
@@ -29,84 +31,100 @@
       android:id="@+id/nav_bar"
       android:layout_width="match_parent"
       android:layout_height="40dp"
-      android:layout_gravity="bottom"
-      android:background="@color/background"
+      android:background="@color/ui_surface"
+      android:elevation="4dp"
       android:gravity="center"
-      android:orientation="horizontal"
-      android:paddingStart="60dp"
-      android:paddingEnd="20dp">
+      android:orientation="horizontal">
 
       <ImageView
-        android:background="@drawable/button_click"
         android:id="@+id/button_switch"
         android:layout_width="0dp"
         android:layout_height="match_parent"
         android:layout_weight="2"
+        android:background="?android:attr/selectableItemBackground"
+        android:contentDescription="@string/ui_panel_recents"
         android:focusable="false"
-        android:padding="4dp"
-        android:src="@drawable/square"
-        android:tint="@color/onBackground" />
+        android:padding="9dp"
+        android:src="@drawable/ui_ic_recents"
+        android:tint="@color/ui_text" />
 
       <ImageView
-        android:background="@drawable/button_click"
         android:id="@+id/button_home"
         android:layout_width="0dp"
         android:layout_height="match_parent"
         android:layout_weight="2"
+        android:background="?android:attr/selectableItemBackground"
+        android:contentDescription="@string/ui_panel_home"
         android:focusable="false"
-        android:padding="4dp"
-        android:src="@drawable/o"
-        android:tint="@color/onBackground" />
+        android:padding="9dp"
+        android:src="@drawable/ui_ic_home"
+        android:tint="@color/ui_text" />
 
       <ImageView
-        android:background="@drawable/button_click"
         android:id="@+id/button_back"
         android:layout_width="0dp"
         android:layout_height="match_parent"
         android:layout_weight="2"
+        android:background="?android:attr/selectableItemBackground"
+        android:contentDescription="@string/ui_panel_back"
         android:focusable="false"
-        android:padding="4dp"
-        android:src="@drawable/caret_left"
-        android:tint="@color/onBackground" />
+        android:padding="9dp"
+        android:src="@drawable/ui_ic_back"
+        android:tint="@color/ui_text" />
 
       <ImageView
-        android:background="@drawable/button_click"
         android:id="@+id/button_auto_rotate"
         android:layout_width="0dp"
         android:layout_height="match_parent"
         android:layout_weight="1"
+        android:background="?android:attr/selectableItemBackground"
+        android:contentDescription="@string/ui_panel_auto_rotate"
         android:focusable="false"
-        android:padding="4dp"
+        android:padding="10dp"
         android:src="@drawable/un_auto"
-        android:tint="@color/onCardBackground" />
+        android:tint="@color/ui_text_secondary" />
 
+      <ImageView
+        android:id="@+id/button_more_fixed"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:background="?android:attr/selectableItemBackground"
+        android:contentDescription="@string/ui_panel_open_menu"
+        android:focusable="false"
+        android:padding="10dp"
+        android:src="@drawable/ui_ic_more"
+        android:tint="@color/ui_primary"
+        android:visibility="gone" />
     </LinearLayout>
   </LinearLayout>
 
-  <!-- 全屏悬浮控制按钮：半透明圆底、可拖动；单击展开控制条（原三点按钮长按事件） -->
+  <!-- 全屏悬浮控制按钮：蓝色圆底白图标、可拖动；单击展开分组悬浮卡片；3秒闲置淡化 -->
   <ImageView
-    android:background="@drawable/floating_more_bg"
     android:id="@+id/button_more"
     android:layout_width="44dp"
     android:layout_height="44dp"
     android:layout_gravity="top|start"
     android:layout_marginStart="8dp"
     android:layout_marginTop="8dp"
+    android:background="@drawable/ui_fab_circle_bg"
+    android:contentDescription="@string/ui_panel_open_menu"
+    android:elevation="18dp"
     android:focusable="false"
-    android:padding="10dp"
-    android:src="@drawable/bars"
-    android:tint="@color/onBlackBacnground"
+    android:padding="11dp"
+    android:src="@drawable/ui_ic_more"
+    android:tint="@color/ui_on_primary"
     tools:ignore="ContentDescription" />
 
-  <!-- 悬浮按钮靠近屏幕边缘时缩成的贴边小按钮：点击展开悬浮按钮并打开控制条 -->
+  <!-- 贴边小按钮：16×44 窄条（左右竖、上下横），内含 3 个连续小点，3秒闲置半透明 -->
   <FrameLayout
     android:id="@+id/button_more_edge"
     android:layout_width="16dp"
     android:layout_height="44dp"
     android:layout_gravity="top|start"
-    android:background="@drawable/background_cron"
-    android:backgroundTint="@color/button"
-    android:elevation="6dp"
+    android:background="@drawable/ui_edge_pill_bg"
+    android:contentDescription="@string/ui_panel_open_menu"
+    android:elevation="18dp"
     android:visibility="gone">
 
     <ImageView
@@ -115,24 +133,10 @@
       android:layout_height="13dp"
       android:layout_gravity="center"
       android:src="@drawable/floating_more_edge_dots"
-      android:tint="@color/onButton" />
+      android:tint="@color/ui_on_primary" />
   </FrameLayout>
 
-  <!-- 导航条显示时用的固定三点按钮（展开控制条入口）；隐藏导航条后由悬浮按钮接管 -->
-  <ImageView
-    android:background="@drawable/button_click"
-    android:id="@+id/button_more_fixed"
-    android:layout_width="60dp"
-    android:layout_height="40dp"
-    android:layout_gravity="bottom|start"
-    android:focusable="false"
-    android:padding="2dp"
-    android:paddingStart="20dp"
-    android:src="@drawable/more"
-    android:tint="@color/onCardBackground"
-    android:visibility="gone"
-    tools:ignore="ContentDescription" />
-
+  <!-- 分组悬浮控制卡片容器：关闭时必须保持 GONE，不影响帧延迟 -->
   <LinearLayout
     android:id="@+id/bar_view"
     android:layout_width="wrap_content"
@@ -140,163 +144,7 @@
     android:layout_gravity="top|start"
     android:layout_marginStart="8dp"
     android:layout_marginTop="8dp"
-    android:background="@drawable/background_cron_menu"
-    android:elevation="6dp"
+    android:elevation="16dp"
     android:orientation="vertical"
-    android:padding="8dp"
-    android:visibility="gone">
-
-    <LinearLayout
-      android:layout_width="160dp"
-      android:layout_height="40dp"
-      android:orientation="horizontal">
-
-      <ImageView
-        android:background="@drawable/button_click"
-        android:id="@+id/button_app"
-        android:layout_width="0dp"
-        android:layout_height="match_parent"
-        android:layout_weight="1"
-        android:focusable="false"
-        android:padding="4dp"
-        android:src="@drawable/share"
-        android:tint="@color/onCardBackground" />
-
-      <ImageView
-        android:background="@drawable/button_click"
-        android:id="@+id/button_mini"
-        android:layout_width="0dp"
-        android:layout_height="match_parent"
-        android:layout_weight="1"
-        android:focusable="false"
-        android:padding="4dp"
-        android:src="@drawable/minus"
-        android:tint="@color/onCardBackground" />
-
-      <ImageView
-        android:background="@drawable/button_click"
-        android:id="@+id/button_small"
-        android:layout_width="0dp"
-        android:layout_height="match_parent"
-        android:layout_weight="1"
-        android:focusable="false"
-        android:padding="4dp"
-        android:src="@drawable/window_restore"
-        android:tint="@color/onCardBackground" />
-
-      <ImageView
-        android:background="@drawable/button_click"
-        android:id="@+id/button_close"
-        android:layout_width="0dp"
-        android:layout_height="match_parent"
-        android:layout_weight="1"
-        android:focusable="false"
-        android:padding="4dp"
-        android:src="@drawable/x"
-        android:tint="@color/alert" />
-    </LinearLayout>
-
-    <LinearLayout
-      android:layout_width="160dp"
-      android:layout_height="40dp"
-      android:orientation="horizontal">
-
-      <ImageView
-        android:background="@drawable/button_click"
-        android:id="@+id/button_rotate"
-        android:layout_width="0dp"
-        android:layout_height="match_parent"
-        android:layout_weight="1"
-        android:focusable="false"
-        android:padding="4dp"
-        android:src="@drawable/horizontal_rotate"
-        android:tint="@color/onCardBackground" />
-
-      <ImageView
-        android:background="@drawable/button_click"
-        android:id="@+id/button_nav_bar"
-        android:layout_width="0dp"
-        android:layout_height="match_parent"
-        android:layout_weight="1"
-        android:focusable="false"
-        android:padding="4dp"
-        android:src="@drawable/not_equal"
-        android:tint="@color/onCardBackground" />
-
-      <ImageView
-        android:background="@drawable/button_click"
-        android:id="@+id/button_power"
-        android:layout_width="0dp"
-        android:layout_height="match_parent"
-        android:layout_weight="1"
-        android:focusable="false"
-        android:padding="4dp"
-        android:src="@drawable/power"
-        android:tint="@color/onCardBackground" />
-
-      <ImageView
-        android:background="@drawable/button_click"
-        android:id="@+id/button_light"
-        android:layout_width="0dp"
-        android:layout_height="match_parent"
-        android:layout_weight="1"
-        android:focusable="false"
-        android:padding="4dp"
-        android:src="@drawable/lightbulb_off"
-        android:tint="@color/onCardBackground" />
-    </LinearLayout>
-
-    <!-- 第三行：返回 / 主页 / 最近任务 / 快速切换应用（单应用与空扩展屏显示最后一格） -->
-    <LinearLayout
-      android:layout_width="160dp"
-      android:layout_height="40dp"
-      android:orientation="horizontal">
-
-      <ImageView
-        android:background="@drawable/button_click"
-        android:id="@+id/button_menu_back"
-        android:layout_width="0dp"
-        android:layout_height="match_parent"
-        android:layout_weight="1"
-        android:focusable="false"
-        android:padding="4dp"
-        android:src="@drawable/caret_left"
-        android:tint="@color/onCardBackground" />
-
-      <ImageView
-        android:background="@drawable/button_click"
-        android:id="@+id/button_menu_home"
-        android:layout_width="0dp"
-        android:layout_height="match_parent"
-        android:layout_weight="1"
-        android:focusable="false"
-        android:padding="4dp"
-        android:src="@drawable/o"
-        android:tint="@color/onCardBackground" />
-
-      <ImageView
-        android:background="@drawable/button_click"
-        android:id="@+id/button_menu_switch"
-        android:layout_width="0dp"
-        android:layout_height="match_parent"
-        android:layout_weight="1"
-        android:focusable="false"
-        android:padding="4dp"
-        android:src="@drawable/square"
-        android:tint="@color/onCardBackground" />
-
-      <ImageView
-        android:background="@drawable/button_click"
-        android:id="@+id/button_menu_app"
-        android:layout_width="0dp"
-        android:layout_height="match_parent"
-        android:layout_weight="1"
-        android:focusable="false"
-        android:padding="4dp"
-        android:src="@drawable/ic_android"
-        android:tint="@color/onCardBackground"
-        android:visibility="gone" />
-    </LinearLayout>
-
-  </LinearLayout>
+    android:visibility="gone" />
 </FrameLayout>

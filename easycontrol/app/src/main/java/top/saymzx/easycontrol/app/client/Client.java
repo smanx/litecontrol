@@ -1,8 +1,5 @@
 package top.saymzx.easycontrol.app.client;
 
-import android.app.Dialog;
-import android.util.Pair;
-
 import java.nio.ByteBuffer;
 import java.util.Objects;
 
@@ -11,12 +8,11 @@ import top.saymzx.easycontrol.app.client.tools.AdbTools;
 import top.saymzx.easycontrol.app.client.tools.ClientController;
 import top.saymzx.easycontrol.app.client.tools.ClientPlayer;
 import top.saymzx.easycontrol.app.client.tools.ClientStream;
-import top.saymzx.easycontrol.app.databinding.ItemLoadingBinding;
 import top.saymzx.easycontrol.app.entity.AppData;
 import top.saymzx.easycontrol.app.entity.Device;
 import top.saymzx.easycontrol.app.entity.MyInterface;
 import top.saymzx.easycontrol.app.helper.PublicTools;
-import top.saymzx.easycontrol.app.helper.ViewTools;
+import top.saymzx.easycontrol.app.ui.UiProgressDialog;
 
 public class Client {
   // 多实例下 UI 线程（列表标识 isCasting/onBind）与后台线程（连接回调/close）会并发访问，
@@ -56,7 +52,7 @@ public class Client {
 
   // 带外部 loading 的构造：预检阶段已显示 loading，连接阶段复用同一个，避免闪断
   public Client(Device device, Integer maxSizeOverride, MyInterface.MyFunctionBoolean callback, android.app.Activity loadingHost,
-                Pair<ItemLoadingBinding, Dialog> reusedLoading) {
+                UiProgressDialog reusedLoading) {
     this.connectCallback = callback;
     doConnect(device, maxSizeOverride, loadingHost, reusedLoading);
   }
@@ -67,13 +63,12 @@ public class Client {
   }
 
   private void doConnect(Device device, Integer maxSizeOverride, android.app.Activity loadingHost,
-                         Pair<ItemLoadingBinding, Dialog> reusedLoading) {
+                         UiProgressDialog reusedLoading) {
     // 允许同一设备多个实例：不再按 uuid 阻断
     this.device = device;
-    // loading 依附发起投屏的界面，确保可见；未指定时用 mainActivity（自启动等入口）
     android.app.Activity host = loadingHost != null ? loadingHost : AppData.mainActivity;
-    Pair<ItemLoadingBinding, Dialog> loading = reusedLoading != null ? reusedLoading : ViewTools.createLoading(host);
-    if (!loading.second.isShowing()) loading.second.show();
+    UiProgressDialog loading = reusedLoading != null ? reusedLoading : createConnectLoading(host, device);
+    if (loading != null && !loading.isShowing()) loading.show();
     // 连接
     clientStream = new ClientStream(device, bool -> {
       if (bool) {
@@ -120,7 +115,7 @@ public class Client {
         }
         if (connectCallback != null) connectCallback.run(false);
       }
-      if (loading.second.isShowing()) loading.second.cancel();
+      if (loading != null) loading.dismiss();
     }, maxSizeOverride);
   }
 
@@ -188,11 +183,11 @@ public class Client {
       && device.customResolutionWidth > 0 && device.customResolutionHeight > 0;
     // 点击投屏瞬间就显示 loading（预检需要读取被控端分辨率）
     final android.app.Activity dialogHost = host != null ? host : AppData.mainActivity;
-    final Pair<ItemLoadingBinding, Dialog>[] earlyLoading = new Pair[]{null};
+    final UiProgressDialog[] earlyLoading = new UiProgressDialog[]{null};
     AppData.uiHandler.post(() -> {
       try {
-        earlyLoading[0] = ViewTools.createLoading(dialogHost);
-        earlyLoading[0].second.show();
+        earlyLoading[0] = createConnectLoading(dialogHost, device);
+        if (earlyLoading[0] != null) earlyLoading[0].show();
       } catch (Exception ignored) {
       }
     });
@@ -257,6 +252,17 @@ public class Client {
     }, "easycontrol-precheck").start();
   }
 
+  // 统一使用新版 UiProgressDialog 连接加载框；后台自启动或宿主 Activity 不可见时不弹窗直接连接
+  private static UiProgressDialog createConnectLoading(android.app.Activity host, Device device) {
+    if (host == null || host.isFinishing() || host.isDestroyed()) return null;
+    try {
+      return new UiProgressDialog(host, host.getString(R.string.ui_connect_loading_title))
+        .setIndeterminate(host.getString(R.string.ui_connect_loading_msg, device.name));
+    } catch (Exception e) {
+      return null;
+    }
+  }
+
   // 按长边上限等比缩小分辨率，并向下对齐到偶数（编码器要求宽高为偶数）
   private static int[] scaleResolution(int width, int height, int maxLong) {
     int longSide = Math.max(width, height);
@@ -302,6 +308,11 @@ public class Client {
   // 设备是否正在投屏（列表标识用）：按设备身份判断，多实例任一活跃即算投屏中
   public static boolean isCasting(String uuid) {
     return findByOriginUuid(uuid) != null;
+  }
+
+  // 返回当前活跃投屏实例 uuid 列表快照，供首页“正在投屏”会话卡片使用
+  public static java.util.List<String> getActiveInstanceUuids() {
+    return new java.util.ArrayList<>(allClient.keySet());
   }
 
   // 当前连接实际生效的配置快照（首次投屏时的配置；无缝切换不更新，符合“上一个应用配置”语义）

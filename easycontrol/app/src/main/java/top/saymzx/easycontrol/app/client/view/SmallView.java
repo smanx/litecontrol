@@ -1,6 +1,7 @@
 package top.saymzx.easycontrol.app.client.view;
 
 import android.annotation.SuppressLint;
+import android.content.Context;
 import android.graphics.Outline;
 import android.graphics.PixelFormat;
 import android.os.Build;
@@ -15,14 +16,15 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.view.WindowManager;
+import android.widget.FrameLayout;
 import android.widget.Toast;
 
+import top.saymzx.easycontrol.app.R;
 import java.nio.ByteBuffer;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import top.saymzx.easycontrol.app.R;
 import top.saymzx.easycontrol.app.client.Client;
 import top.saymzx.easycontrol.app.client.tools.ClientController;
 import top.saymzx.easycontrol.app.client.tools.ControlPacket;
@@ -31,6 +33,7 @@ import top.saymzx.easycontrol.app.entity.AppData;
 import top.saymzx.easycontrol.app.entity.Device;
 import top.saymzx.easycontrol.app.helper.PublicTools;
 import top.saymzx.easycontrol.app.helper.ViewTools;
+import top.saymzx.easycontrol.app.ui.UiTheme;
 
 public class SmallView extends ViewOutlineProvider {
   private final Device device;
@@ -38,6 +41,8 @@ public class SmallView extends ViewOutlineProvider {
   private boolean isShow = false;
   private boolean light = true;
   private PerfHud perfHud;
+  private CastControlPanel controlPanel;
+  private Context menuContext;
   // 四角拖动缩放中：期间禁用 checkSizeAndSite 的自动位置钳制，
   // 否则每 2 秒的自动修正会在拖动中途把窗口跳走，松手后又跳回，表现为拖动过程错乱。
   private volatile boolean isResizing = false;
@@ -112,6 +117,9 @@ public class SmallView extends ViewOutlineProvider {
     clientController = Client.getClientController(uuid);
     if (device == null || clientController == null) return;
     smallViewParams.gravity = Gravity.START | Gravity.TOP;
+    menuContext = AppData.mainActivity != null ? AppData.mainActivity : AppData.applicationContext;
+    smallView.barView.setVisibility(View.GONE);
+    buildControlPanel();
     // 导航条状态由 ClientController 统一持有，继承当前运行时状态而非连接配置
     setNavBarHide(clientController.isNavBarShown());
     // 设置监听控制
@@ -123,6 +131,13 @@ public class SmallView extends ViewOutlineProvider {
     // 设置圆角
     smallView.body.setOutlineProvider(this);
     smallView.body.setClipToOutline(true);
+    smallView.body.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> alignBarToBody());
+    smallView.getRoot().getViewTreeObserver().addOnGlobalLayoutListener(this::alignBarToBody);
+    // 点击小窗画面时若控制面板展开则收起（返回 false 不消费画面触摸）
+    smallView.textureViewLayout.setOnTouchListener((v, e) -> {
+      if (e.getActionMasked() == MotionEvent.ACTION_DOWN) hideMenu();
+      return false;
+    });
   }
 
   public void show() {
@@ -137,10 +152,14 @@ public class SmallView extends ViewOutlineProvider {
       smallView.buttonHome.setVisibility(View.GONE);
       smallView.buttonSwitch.setVisibility(View.GONE);
       smallView.textureViewLayout.setPadding(0, PublicTools.dp2px(25f), 0, 0);
+    } else {
+      smallView.buttonHome.setVisibility(View.VISIBLE);
+      smallView.buttonSwitch.setVisibility(View.VISIBLE);
+      smallView.textureViewLayout.setPadding(0, 0, 0, 0);
     }
-    // "切换应用到单应用投屏"按钮仅镜像投屏显示；单应用/空扩展屏统一走菜单末尾的快速切换应用
-    smallView.buttonApp.setVisibility(
-      device.castMode == top.saymzx.easycontrol.app.entity.CastMode.MIRROR ? View.VISIBLE : View.GONE);
+    smallView.barView.setVisibility(View.GONE);
+    isShow = true;
+    smallView.getRoot().post(this::alignBarToBody);
     // 自定义分辨率(2:1)；自定义分辨率/PPI 只对扩展屏/单应用生效，镜像投屏忽略该配置
     boolean customResolutionApplies = device.castMode != top.saymzx.easycontrol.app.entity.CastMode.MIRROR
       && device.customResolutionOnConnect;
@@ -155,7 +174,6 @@ public class SmallView extends ViewOutlineProvider {
     perfHud.attach(smallView.getRoot(), true, smallView.body);
     clientController.registerPerfHud(perfHud);
     ViewTools.viewAnim(smallView.getRoot(), true, 0, PublicTools.dp2px(40f), null);
-    isShow = true;
     // 本机屏幕常亮策略（悬浮小窗模式）
     top.saymzx.easycontrol.app.helper.ScreenOnManager.start(
       top.saymzx.easycontrol.app.helper.ScreenOnManager.MODE_SMALL);
@@ -253,59 +271,86 @@ public class SmallView extends ViewOutlineProvider {
     });
   }
 
-  // 设置按钮监听
+  private void buildControlPanel() {
+    controlPanel = new CastControlPanel(menuContext, device, false, new CastControlPanel.Listener() {
+      @Override public void onToApp() {
+        clientController.handleAction("changeToApp", null, 0);
+        hideMenu();
+      }
+
+      @Override public void onMini() {
+        hideMenu();
+        clientController.handleAction("changeToMini", null, 0);
+      }
+
+      @Override public void onWindowSwitch() {
+        hideMenu();
+        clientController.handleAction("changeToFull", null, 0);
+      }
+
+      @Override public void onCloseCast() {
+        hideMenu();
+        Client.sendAction(device.uuid, "close", null, 0);
+      }
+
+      @Override public void onRotate() {
+        clientController.handleAction("buttonRotate", null, 0);
+        hideMenu();
+      }
+
+      @Override public void onToggleNavBar() {
+        setNavBarHide(smallView.navBar.getVisibility() == View.GONE);
+        hideMenu();
+      }
+
+      @Override public void onPower() {
+        clientController.handleAction("buttonPower", null, 0);
+        hideMenu();
+      }
+
+      @Override public void onToggleLight() {
+        light = !light;
+        controlPanel.setLightState(light, menuContext);
+        clientController.handleAction(light ? "buttonLight" : "buttonLightOff", null, 0);
+        hideMenu();
+      }
+
+      @Override public void onNavBack() {
+        clientController.handleAction("buttonBack", null, 0);
+        hideMenu();
+      }
+
+      @Override public void onNavHome() {
+        clientController.handleAction("buttonHome", null, 0);
+        hideMenu();
+      }
+
+      @Override public void onNavRecents() {
+        clientController.handleAction("buttonSwitch", null, 0);
+        hideMenu();
+      }
+
+      @Override public void onQuickSwitchApp() {
+        hideMenu();
+        showSwitchAppDialog();
+      }
+
+      @Override public void onClosePanel() {
+        hideMenu();
+      }
+    });
+    controlPanel.setLightState(light, menuContext);
+    smallView.barView.removeAllViews();
+    smallView.barView.addView(controlPanel.getRootView());
+  }
+
+  // 小窗底部导航键监听（菜单动作统一由 CastControlPanel 处理）
   private void setButtonListener() {
     smallView.buttonBack.setOnClickListener(v -> clientController.handleAction("buttonBack", null, 0));
     smallView.buttonHome.setOnClickListener(v -> clientController.handleAction("buttonHome", null, 0));
     smallView.buttonSwitch.setOnClickListener(v -> clientController.handleAction("buttonSwitch", null, 0));
-    smallView.buttonApp.setOnClickListener(v -> {
-      clientController.handleAction("changeToApp", null, 0);
-      changeBarView();
-    });
-    smallView.buttonMini.setOnClickListener(v -> clientController.handleAction("changeToMini", null, 0));
-    smallView.buttonFull.setOnClickListener(v -> clientController.handleAction("changeToFull", null, 0));
-    smallView.buttonClose.setOnClickListener(v -> Client.sendAction(device.uuid, "close", null, 0));
-    smallView.buttonRotate.setOnClickListener(v -> {
-      clientController.handleAction("buttonRotate", null, 0);
-      changeBarView();
-    });
-    smallView.buttonNavBar.setOnClickListener(v -> {
-      setNavBarHide(smallView.navBar.getVisibility() == View.GONE);
-      changeBarView();
-    });
-    smallView.buttonPower.setOnClickListener(v -> {
-      clientController.handleAction("buttonPower", null, 0);
-      changeBarView();
-    });
-    smallView.buttonLight.setOnClickListener(v -> {
-      light = !light;
-      smallView.buttonLight.setImageResource(light ? R.drawable.lightbulb_off : R.drawable.lightbulb);
-      clientController.handleAction(light ? "buttonLight" : "buttonLightOff", null, 0);
-      changeBarView();
-    });
-    // 第三行：返回 / 主页 / 最近任务 / 快速切换应用
-    smallView.buttonMenuBack.setOnClickListener(v -> {
-      clientController.handleAction("buttonBack", null, 0);
-      changeBarView();
-    });
-    smallView.buttonMenuHome.setOnClickListener(v -> {
-      clientController.handleAction("buttonHome", null, 0);
-      changeBarView();
-    });
-    smallView.buttonMenuSwitch.setOnClickListener(v -> {
-      clientController.handleAction("buttonSwitch", null, 0);
-      changeBarView();
-    });
-    smallView.buttonMenuApp.setOnClickListener(v -> {
-      showSwitchAppDialog();
-      changeBarView();
-    });
-    // 快速切换应用入口：单应用与空扩展屏统一显示在菜单末尾，镜像投屏不显示
-    smallView.buttonMenuApp.setVisibility(
-      device.castMode != top.saymzx.easycontrol.app.entity.CastMode.MIRROR ? View.VISIBLE : View.GONE);
   }
 
-  // 快速切换应用：与设备投屏页 APP 列表同一套展示逻辑（收藏 / 最近运行 / 所有应用 + 关键词筛选）
   private void showSwitchAppDialog() {
     QuickSwitchAppDialog.show(AppData.mainActivity, device, true, (pkg, name) -> {
       Client.switchApp(device.uuid, pkg); // 切换当前实例，用实例 uuid
@@ -313,19 +358,108 @@ public class SmallView extends ViewOutlineProvider {
     });
   }
 
-  // 导航栏隐藏
+  // 导航栏隐藏/显示
   private void setNavBarHide(boolean isShow) {
     clientController.setNavBarShown(isShow);
     smallView.navBar.setVisibility(isShow ? View.VISIBLE : View.GONE);
-    smallView.buttonNavBar.setImageResource(isShow ? R.drawable.not_equal : R.drawable.equals);
+    if (controlPanel != null) controlPanel.setNavBarState(isShow, menuContext);
   }
 
+  // 控制面板开关：展开时立即 VISIBLE，收起时立即 GONE（不驻留透明动画层，不影响帧延迟）
   private void changeBarView() {
     boolean toShowView = smallView.barView.getVisibility() == View.GONE;
-    ViewTools.viewAnim(smallView.barView, toShowView, 0, PublicTools.dp2px(-40f), (isStart -> {
-      if (isStart && toShowView) smallView.barView.setVisibility(View.VISIBLE);
-      else if (!isStart && !toShowView) smallView.barView.setVisibility(View.GONE);
-    }));
+    smallView.barView.animate().cancel();
+    smallView.barView.setAlpha(1f);
+    smallView.barView.setTranslationY(0f);
+    smallView.barView.setVisibility(toShowView ? View.VISIBLE : View.GONE);
+    alignBarToBody();
+    if (toShowView) smallView.barView.post(this::alignBarToBody);
+  }
+
+  public void hideMenu() {
+    smallView.barView.animate().cancel();
+    smallView.barView.setAlpha(1f);
+    smallView.barView.setVisibility(View.GONE);
+  }
+
+  public boolean isMenuShowing() {
+    return smallView.barView.getVisibility() == View.VISIBLE;
+  }
+
+  // 拖拽条与分组菜单对齐：画面 body 屏幕坐标不变；菜单严格限制在物理屏幕内且不超出根窗口非负坐标（防裁剪）
+  private void alignBarToBody() {
+    if (smallView == null || smallView.getRoot() == null) return;
+    int bodyW = smallView.body.getWidth();
+    if (bodyW <= 0) return;
+
+    FrameLayout.LayoutParams barLp = (FrameLayout.LayoutParams) smallView.bar.getLayoutParams();
+    int bodyLeft = smallView.body.getLeft();
+    int bodyTop = smallView.body.getTop();
+    int newBarLeft = bodyLeft + Math.max(0, (bodyW - smallView.bar.getWidth()) / 2);
+    if (barLp.leftMargin != newBarLeft) {
+      barLp.leftMargin = newBarLeft;
+      smallView.bar.setLayoutParams(barLp);
+    }
+
+    View menu = smallView.barView;
+    if (menu.getVisibility() != View.VISIBLE) return;
+
+    int spec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
+    menu.measure(spec, spec);
+    int mw = menu.getMeasuredWidth();
+    int mh = menu.getMeasuredHeight();
+    if (mw <= 0 || mh <= 0) return;
+
+    int[] rootLoc = new int[2];
+    smallView.getRoot().getLocationOnScreen(rootLoc);
+    DisplayMetrics dm = PublicTools.getScreenSize();
+    int screenW = dm.widthPixels, screenH = dm.heightPixels;
+    int gap = PublicTools.dp2px(8f);
+    int minMargin = UiTheme.dp(AppData.applicationContext, 4f);
+
+    // 期望菜单位置（在物理屏幕内，底部或顶部超出时向上/下收回屏幕内）
+    int wantScreenLeft = rootLoc[0] + bodyLeft + bodyW / 2 - mw / 2;
+    wantScreenLeft = Math.max(gap, Math.min(wantScreenLeft, screenW - mw - gap));
+    int wantScreenTop = rootLoc[1] + bodyTop + PublicTools.dp2px(28f);
+    wantScreenTop = Math.max(statusBarHeight + gap, Math.min(wantScreenTop, screenH - mh - gap));
+
+    // 若期望位置超出根窗口左上边界（负边距会被父容器 clip 且触摸丢失），
+    // 根窗口原点左移/上移对应量，同时等值补偿 body 的 margin，使画面屏幕坐标完全不变。
+    int curRootX = smallViewParams.x;
+    if (wantScreenLeft < curRootX + minMargin) {
+      int newRootX = Math.max(0, wantScreenLeft - minMargin);
+      if (newRootX < curRootX) {
+        int shiftX = curRootX - newRootX;
+        smallViewParams.x = newRootX;
+        AppData.windowManager.updateViewLayout(smallView.getRoot(), smallViewParams);
+        FrameLayout.LayoutParams bodyLp = (FrameLayout.LayoutParams) smallView.body.getLayoutParams();
+        bodyLp.leftMargin += shiftX;
+        smallView.body.setLayoutParams(bodyLp);
+        rootLoc[0] = newRootX;
+      }
+    }
+    int curRootY = smallViewParams.y;
+    if (wantScreenTop < curRootY + minMargin) {
+      int newRootY = Math.max(0, wantScreenTop - minMargin);
+      if (newRootY < curRootY) {
+        int shiftY = curRootY - newRootY;
+        smallViewParams.y = newRootY;
+        AppData.windowManager.updateViewLayout(smallView.getRoot(), smallViewParams);
+        FrameLayout.LayoutParams bodyLp = (FrameLayout.LayoutParams) smallView.body.getLayoutParams();
+        bodyLp.topMargin += shiftY;
+        smallView.body.setLayoutParams(bodyLp);
+        rootLoc[1] = newRootY;
+      }
+    }
+
+    FrameLayout.LayoutParams menuLp = (FrameLayout.LayoutParams) menu.getLayoutParams();
+    int targetLeft = Math.max(minMargin, wantScreenLeft - rootLoc[0]);
+    int targetTop = Math.max(minMargin, wantScreenTop - rootLoc[1]);
+    if (menuLp.leftMargin != targetLeft || menuLp.topMargin != targetTop) {
+      menuLp.leftMargin = targetLeft;
+      menuLp.topMargin = targetTop;
+      menu.setLayoutParams(menuLp);
+    }
   }
 
   // 设置四角拖动缩放监听

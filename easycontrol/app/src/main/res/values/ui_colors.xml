@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- 轻控新版 UI 设计系统 Token -->
+  <color name="ui_primary">#2563EB</color>
+  <color name="ui_primary_dark">#1D4ED8</color>
+  <color name="ui_primary_soft">#EAF1FE</color>
+  <color name="ui_primary_pressed">#3D2563EB</color>
+  <color name="ui_bg">#F5F6F8</color>
+  <color name="ui_surface">#FFFFFF</color>
+  <color name="ui_surface_subtle">#F1F3F6</color>
+  <color name="ui_text">#181A20</color>
+  <color name="ui_text_secondary">#6B7280</color>
+  <color name="ui_divider">#E8EBF0</color>
+  <color name="ui_success">#16A34A</color>
+  <color name="ui_warning">#D97706</color>
+  <color name="ui_error">#E5484D</color>
+  <color name="ui_on_primary">#FFFFFF</color>
+  <color name="ui_ripple">#122563EB</color>
+  <color name="ui_ripple_neutral">#0F000000</color>
+  <color name="ui_switch_track_on">#8EB5FA</color>
+  <color name="ui_switch_track_off">#CFD5DF</color>
+  <color name="ui_sheet_drag">#D4D8E0</color>
+  <color name="ui_dark_panel">#E61F2229</color>
+</resources>

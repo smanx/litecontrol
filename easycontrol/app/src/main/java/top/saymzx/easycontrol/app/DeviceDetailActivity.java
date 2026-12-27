@@ -1,200 +1,490 @@
 package top.saymzx.easycontrol.app;
 
 import android.app.Activity;
-import android.app.Dialog;
 import android.content.ClipData;
 import android.content.ClipDescription;
 import android.content.Intent;
 import android.os.Bundle;
-import android.util.Pair;
-import android.view.LayoutInflater;
+import android.util.DisplayMetrics;
+import android.view.Gravity;
 import android.view.View;
-import android.widget.ArrayAdapter;
-import android.widget.EditText;
-import android.widget.ListView;
+import android.view.ViewGroup;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
-import android.text.TextWatcher;
-import android.text.Editable;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
-import java.util.Map;
+import java.util.List;
 import java.util.UUID;
 
 import top.saymzx.easycontrol.app.client.tools.AdbTools;
 import top.saymzx.easycontrol.app.databinding.ActivityDeviceDetailBinding;
-import top.saymzx.easycontrol.app.databinding.ItemAppListBinding;
-import top.saymzx.easycontrol.app.databinding.ItemLoadingBinding;
-import top.saymzx.easycontrol.app.databinding.ItemScanAddressListBinding;
-import top.saymzx.easycontrol.app.databinding.ItemTextBinding;
+import top.saymzx.easycontrol.app.databinding.UiActionRowBinding;
 import top.saymzx.easycontrol.app.entity.AppData;
 import top.saymzx.easycontrol.app.entity.Device;
-import top.saymzx.easycontrol.app.helper.MyBroadcastReceiver;
+import top.saymzx.easycontrol.app.entity.MyInterface;
 import top.saymzx.easycontrol.app.helper.AppStore;
+import top.saymzx.easycontrol.app.helper.MyBroadcastReceiver;
 import top.saymzx.easycontrol.app.helper.PublicTools;
 import top.saymzx.easycontrol.app.helper.ViewTools;
+import top.saymzx.easycontrol.app.ui.ChoicePicker;
+import top.saymzx.easycontrol.app.ui.LanScanner;
+import top.saymzx.easycontrol.app.ui.SettingChoiceRow;
+import top.saymzx.easycontrol.app.ui.SettingInputRow;
+import top.saymzx.easycontrol.app.ui.SettingSwitchRow;
+import top.saymzx.easycontrol.app.ui.UiBottomSheetDialog;
+import top.saymzx.easycontrol.app.ui.UiButtons;
+import top.saymzx.easycontrol.app.ui.UiCardGroup;
+import top.saymzx.easycontrol.app.ui.UiMenuRows;
+import top.saymzx.easycontrol.app.ui.UiProgressDialog;
+import top.saymzx.easycontrol.app.ui.UiSections;
+import top.saymzx.easycontrol.app.ui.UiSegmentedControl;
+import top.saymzx.easycontrol.app.ui.UiTheme;
+import top.saymzx.easycontrol.app.ui.UiTopBar;
 
+/**
+ * 设备参数配置 / APP 独立配置页（P2 重设计）：
+ * 分段 Tab（基础与行为 / 投屏与画质 / 电源操作）+ 白底圆角分组卡片 + 底部抽屉单选 + 固定底部保存按钮。
+ * 文本输入在点击保存时统一读取校验；开关与选择项实时写入内存 device，Tab 切换只改 visibility 不丢未保存输入。
+ */
 public class DeviceDetailActivity extends Activity {
-  private ActivityDeviceDetailBinding activityDeviceDetailBinding;
+  private ActivityDeviceDetailBinding b;
   private boolean isNew;
   private Device device;
   // APP 独立配置模式：非空表示为该包名的 APP 配置（复用本界面，保存写 AppStore）
   private String configPkg = null;
   private String configName = null;
 
+  private final List<View> pages = new ArrayList<>();
+  private UiSegmentedControl segmentControl;
+  private int currentTab = 0;
+
+  private SettingInputRow nameInput, addressInput, portInput;
+  private SettingInputRow widthInput, heightInput, ppiInput;
+  private SettingInputRow connectDelayInput, closeDelayInput;
+
   @Override
   protected void onCreate(Bundle savedInstanceState) {
     super.onCreate(savedInstanceState);
-    ViewTools.setStatusAndNavBar(this);
     ViewTools.setLocale(this);
-    activityDeviceDetailBinding = ActivityDeviceDetailBinding.inflate(this.getLayoutInflater());
-    setContentView(activityDeviceDetailBinding.getRoot());
-    // 获取Device
+    UiTheme.applyActivityBars(this);
+    b = ActivityDeviceDetailBinding.inflate(getLayoutInflater());
+    setContentView(b.getRoot());
+
     String uuid = getIntent().getStringExtra("uuid");
     isNew = uuid == null;
-    if (isNew) device = new Device(UUID.randomUUID().toString(), Device.TYPE_NETWORK);
-    else device = AppData.dbHelper.getByUUID(uuid);
+    if (isNew) {
+      device = new Device(UUID.randomUUID().toString(), Device.TYPE_NETWORK);
+    } else {
+      device = AppData.dbHelper.getByUUID(uuid);
+      if (device == null) { finish(); return; }
+    }
     configPkg = getIntent().getStringExtra("configPkg");
     configName = getIntent().getStringExtra("configName");
-    if (configPkg != null && !configPkg.isEmpty() && device != null) {
-      // APP 配置：有独立配置则覆盖字段，没有则用设备默认配置
+    if (configPkg != null && !configPkg.isEmpty()) {
       Device cfg = AppStore.getConfig(device.uuid, configPkg);
       if (cfg != null) applyConfig(device, cfg);
       device.startApp = configPkg;
+    } else {
+      configPkg = null;
     }
-    // 绘制UI
-    drawUI();
-    // 设置监听
-    setListener();
+
+    drawTopBarAndTabs();
+    drawPages();
+    b.saveButton.setText(configPkg != null ? R.string.cast_save_config : R.string.device_button);
+    UiButtons.applyStyle(b.saveButton, UiButtons.PRIMARY);
+    b.saveButton.setTextSize(15f);
+    b.saveButton.setOnClickListener(v -> saveConfig());
   }
 
-  // 绘制UI
-  private static final String[] maxFpsList = new String[]{"90", "60", "40", "30", "20", "10"};
-  private static final String[] maxVideoBitList = new String[]{"50", "40", "30", "24", "20", "16", "12", "10", "8", "6", "4", "2", "1"};
+  private boolean isAppMode() { return configPkg != null; }
 
-  private void drawUI() {
-    if (configPkg != null) {
-      // APP 配置模式：隐藏设备身份区，只保留折叠配置区
-      activityDeviceDetailBinding.deviceIdentity.setVisibility(android.view.View.GONE);
-      activityDeviceDetailBinding.uuid.setVisibility(android.view.View.GONE);
-      activityDeviceDetailBinding.ok.setText(R.string.cast_save_config);
+  private String cleanConfigName() {
+    String s = configName == null ? "" : configName;
+    int p = s.indexOf("  (");
+    if (p > 0) s = s.substring(0, p);
+    int q = s.indexOf("  [");
+    if (q > 0) s = s.substring(0, q);
+    s = s.trim();
+    return s.isEmpty() ? configPkg : s;
+  }
+
+  private void drawTopBarAndTabs() {
+    UiTopBar topBar = new UiTopBar(this);
+    topBar.setBackVisible(true);
+    topBar.setOnBackClickListener(v -> finish());
+    if (isAppMode()) {
+      topBar.setTitle(cleanConfigName());
+      topBar.setSubtitle(getString(R.string.ui_cfg_sub_app, configPkg));
+    } else {
+      topBar.setTitle(isNew ? getString(R.string.ui_cfg_title_new) : device.name);
+      topBar.setSubtitle(device.isNetworkDevice()
+        ? getString(R.string.ui_cfg_sub_device)
+        : getString(R.string.ui_cfg_usb_link_hint));
     }
-    // UUID
-    activityDeviceDetailBinding.uuid.setOnClickListener(v -> {
+    b.topBarContainer.addView(topBar);
+
+    segmentControl = new UiSegmentedControl(this);
+    segmentControl.setSegments(new String[]{
+      getString(R.string.ui_tab_basic),
+      getString(R.string.ui_tab_media),
+      getString(R.string.ui_tab_power)
+    });
+    segmentControl.setOnSelectedListener(this::selectTab);
+    b.segmentContainer.addView(segmentControl, new ViewGroup.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+  }
+
+  private LinearLayout newPage() {
+    ScrollView scroll = new ScrollView(this);
+    scroll.setFillViewport(false);
+    scroll.setClipToPadding(false);
+    LinearLayout content = new LinearLayout(this);
+    content.setOrientation(LinearLayout.VERTICAL);
+    int hPad = UiTheme.dp(this, 16f);
+    content.setPadding(hPad, UiTheme.dp(this, 6f), hPad, UiTheme.dp(this, 24f));
+    scroll.addView(content, new ScrollView.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    b.pagesContainer.addView(scroll, new ViewGroup.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    pages.add(scroll);
+    return content;
+  }
+
+  private void selectTab(int index) {
+    currentTab = index;
+    for (int i = 0; i < pages.size(); i++) {
+      pages.get(i).setVisibility(i == index ? View.VISIBLE : View.GONE);
+    }
+    segmentControl.setSelectedSilent(index);
+  }
+
+  private void drawPages() {
+    pages.clear();
+    b.pagesContainer.removeAllViews();
+    buildBasicTab(newPage());
+    buildMediaTab(newPage());
+    buildPowerTab(newPage());
+    selectTab(0);
+  }
+
+  // ===== Tab 0：基础与行为 =====
+  private void buildBasicTab(LinearLayout page) {
+    if (!isAppMode()) {
+      UiCardGroup identity = addSection(page, getString(R.string.ui_cfg_identity), R.drawable.ui_ic_settings);
+      nameInput = new SettingInputRow(this)
+        .setTitle(getString(R.string.device_name))
+        .setHint(getString(R.string.device_name_hint))
+        .setText(isNew && device.uuid.equals(device.name) ? "" : device.name);
+      if (isNew) nameInput.setHelper(getString(R.string.ui_name_default_hint));
+      identity.addRow(nameInput);
+
+      if (!device.isLinkDevice()) {
+        addressInput = new SettingInputRow(this)
+          .setTitle(getString(R.string.device_address))
+          .setHint(getString(R.string.device_address_hint))
+          .setText(device.address)
+          .setAction(getString(R.string.ui_cfg_scan_action), v -> scanAddress());
+        identity.addRow(addressInput);
+
+        portInput = new SettingInputRow(this)
+          .setTitle(getString(R.string.device_adb_port))
+          .numeric(false)
+          .setHint("5555")
+          .setText(String.valueOf(device.adbPort));
+        identity.addRow(portInput);
+      } else {
+        addNote(identity, getString(R.string.ui_cfg_usb_link_hint));
+      }
+
+      addUuidRow(identity);
+    }
+
+    UiCardGroup runtime = addSection(page, getString(R.string.ui_cfg_runtime_section), R.drawable.ui_ic_mirror);
+    addSwitch(runtime, R.string.device_show_nav_bar_on_connect, R.string.device_show_nav_bar_on_connect_detail,
+      device.showNavBarOnConnect, v -> device.showNavBarOnConnect = v);
+    addSwitch(runtime, R.string.device_change_to_full_on_connect, R.string.device_change_to_full_on_connect_detail,
+      device.changeToFullOnConnect, v -> device.changeToFullOnConnect = v);
+    addSwitch(runtime, R.string.device_keep_wake_on_running, R.string.device_keep_wake_on_running_detail,
+      device.keepWakeOnRunning, v -> device.keepWakeOnRunning = v);
+    addSwitch(runtime, R.string.device_listen_clip_on_running, R.string.device_listen_clip_on_running_detail,
+      device.listenClip, v -> device.listenClip = v);
+    addSwitch(runtime, R.string.device_small_to_mini_on_running, R.string.device_small_to_mini_on_running_detail,
+      device.smallToMiniOnRunning, v -> device.smallToMiniOnRunning = v);
+    addSwitch(runtime, R.string.device_full_to_mini_on_running, R.string.device_full_to_mini_on_running_detail,
+      device.fullToMiniOnRunning, v -> device.fullToMiniOnRunning = v);
+    addSwitch(runtime, R.string.device_mini_timeout_on_running, R.string.device_mini_timeout_on_running_detail,
+      device.miniTimeoutOnRunning, v -> device.miniTimeoutOnRunning = v);
+    if (!isAppMode()) {
+      addSwitch(runtime, R.string.device_connect_on_start, R.string.device_connect_on_start_detail,
+        device.connectOnStart, v -> device.connectOnStart = v);
+    }
+  }
+
+  // ===== Tab 1：投屏与画质 =====
+  private void buildMediaTab(LinearLayout page) {
+    UiCardGroup codec = addSection(page, getString(R.string.ui_cfg_video_codec), R.drawable.ui_ic_chart);
+
+    // 最大大小（含跟随分辨率，自动合并预检持久化的非列表值）
+    final List<Integer> sizeValues = new ArrayList<>();
+    sizeValues.add(0);
+    for (int v : new int[]{2560, 1920, 1600, 1280, 1024, 800}) sizeValues.add(v);
+    if (device.maxSize > 0 && !sizeValues.contains(device.maxSize)) {
+      sizeValues.add(device.maxSize);
+      Collections.sort(sizeValues, (a, c) -> a == 0 ? -1 : (c == 0 ? 1 : Integer.compare(c, a)));
+    }
+    final String followStr = getString(R.string.device_max_size_follow);
+    final String[] sizeLabels = new String[sizeValues.size()];
+    int sizeIdx = 0;
+    for (int i = 0; i < sizeValues.size(); i++) {
+      sizeLabels[i] = sizeValues.get(i) == 0 ? followStr : String.valueOf(sizeValues.get(i));
+      if (sizeValues.get(i).equals(device.maxSize)) sizeIdx = i;
+    }
+    final int[] finalSizeIdx = {sizeIdx};
+    SettingChoiceRow maxSizeRow = new SettingChoiceRow(this)
+      .setTitle(getString(R.string.device_max_size))
+      .setDetail(getString(R.string.device_max_size_detail))
+      .setValue(sizeLabels[sizeIdx]);
+    maxSizeRow.setOnClickListener(v -> ChoicePicker.show(this, false, getString(R.string.device_max_size),
+      sizeLabels, finalSizeIdx[0], index -> {
+        device.maxSize = sizeValues.get(index);
+        finalSizeIdx[0] = index;
+        maxSizeRow.setValue(sizeLabels[index]);
+      }));
+    codec.addRow(maxSizeRow);
+
+    // 最大帧率
+    final List<Integer> fpsValues = withCurrent(new int[]{90, 60, 40, 30, 20, 10}, device.maxFps, true);
+    final String[] fpsLabels = new String[fpsValues.size()];
+    for (int i = 0; i < fpsValues.size(); i++) fpsLabels[i] = fpsValues.get(i) + " " + getString(R.string.ui_fps_suffix);
+    final int[] fpsIdx = {Math.max(0, fpsValues.indexOf(device.maxFps))};
+    SettingChoiceRow maxFpsRow = new SettingChoiceRow(this)
+      .setTitle(getString(R.string.device_max_fps))
+      .setDetail(getString(R.string.device_max_fps_detail))
+      .setValue(fpsLabels[fpsIdx[0]]);
+    maxFpsRow.setOnClickListener(v -> ChoicePicker.show(this, false, getString(R.string.device_max_fps),
+      fpsLabels, fpsIdx[0], index -> {
+        device.maxFps = fpsValues.get(index);
+        fpsIdx[0] = index;
+        maxFpsRow.setValue(fpsLabels[index]);
+      }));
+    codec.addRow(maxFpsRow);
+
+    // 最大码率
+    final List<Integer> bitValues = withCurrent(new int[]{50, 40, 30, 24, 20, 16, 12, 10, 8, 6, 4, 2, 1}, device.maxVideoBit, true);
+    final String[] bitLabels = new String[bitValues.size()];
+    for (int i = 0; i < bitValues.size(); i++) bitLabels[i] = bitValues.get(i) + " " + getString(R.string.ui_bitrate_suffix);
+    final int[] bitIdx = {Math.max(0, bitValues.indexOf(device.maxVideoBit))};
+    SettingChoiceRow maxBitRow = new SettingChoiceRow(this)
+      .setTitle(getString(R.string.device_max_video_bit))
+      .setDetail(getString(R.string.device_max_video_bit_detail))
+      .setValue(bitLabels[bitIdx[0]]);
+    maxBitRow.setOnClickListener(v -> ChoicePicker.show(this, false, getString(R.string.device_max_video_bit),
+      bitLabels, bitIdx[0], index -> {
+        device.maxVideoBit = bitValues.get(index);
+        bitIdx[0] = index;
+        maxBitRow.setValue(bitLabels[index]);
+      }));
+    codec.addRow(maxBitRow);
+
+    addSwitch(codec, R.string.device_use_h265, R.string.device_use_h265_detail,
+      device.useH265, v -> device.useH265 = v);
+    addSwitch(codec, R.string.device_is_audio, R.string.device_is_audio_detail,
+      device.isAudio, v -> device.isAudio = v);
+
+    UiCardGroup boot = addSection(page, getString(R.string.ui_cfg_connect_boot), R.drawable.ui_ic_link);
+    addSwitch(boot, R.string.device_wake_on_connect, R.string.device_wake_on_connect_detail,
+      device.wakeOnConnect, v -> device.wakeOnConnect = v);
+    addSwitch(boot, R.string.device_light_off_on_connect, R.string.device_light_off_on_connect_detail,
+      device.lightOffOnConnect, v -> device.lightOffOnConnect = v);
+    addSwitch(boot, R.string.device_drag_resize, R.string.device_drag_resize_detail,
+      device.dragResize, v -> device.dragResize = v);
+
+    UiCardGroup customRes = addSection(page, getString(R.string.ui_cfg_custom_res), R.drawable.ui_ic_mirror);
+    addNote(customRes, getString(R.string.device_resolution_scope));
+    DisplayMetrics dm = PublicTools.getScreenSize();
+    widthInput = new SettingInputRow(this)
+      .setTitle(getString(R.string.ui_cfg_res_width))
+      .numeric(false)
+      .setHint("1920")
+      .setSuffix(getString(R.string.ui_cfg_px_unit))
+      .setText(device.customResolutionWidth > 0 ? String.valueOf(device.customResolutionWidth) : "");
+    customRes.addRow(widthInput);
+    heightInput = new SettingInputRow(this)
+      .setTitle(getString(R.string.ui_cfg_res_height))
+      .numeric(false)
+      .setHint("1080")
+      .setSuffix(getString(R.string.ui_cfg_px_unit))
+      .setText(device.customResolutionHeight > 0 ? String.valueOf(device.customResolutionHeight) : "");
+    customRes.addRow(heightInput);
+    ppiInput = new SettingInputRow(this)
+      .setTitle(getString(R.string.ui_cfg_ppi_label))
+      .numeric(false)
+      .setHint(String.valueOf(dm.densityDpi))
+      .setHelper(getString(R.string.device_ppi_hint, dm.densityDpi))
+      .setText(device.ppi > 0 ? String.valueOf(device.ppi) : "");
+    customRes.addRow(ppiInput);
+
+    LinearLayout btnRow = new LinearLayout(this);
+    btnRow.setOrientation(LinearLayout.HORIZONTAL);
+    btnRow.setGravity(Gravity.CENTER_VERTICAL);
+    btnRow.setPadding(UiTheme.dp(this, 16f), UiTheme.dp(this, 12f),
+      UiTheme.dp(this, 16f), UiTheme.dp(this, 12f));
+    TextView fillBtn = UiButtons.create(this, getString(R.string.ui_cfg_fill_local), UiButtons.SOFT, v -> {
+      widthInput.setText(String.valueOf(dm.widthPixels));
+      heightInput.setText(String.valueOf(dm.heightPixels));
+      ppiInput.setText(String.valueOf(dm.densityDpi));
+    });
+    LinearLayout.LayoutParams fLp = new LinearLayout.LayoutParams(0, UiTheme.dp(this, 38f), 3f);
+    fLp.setMarginEnd(UiTheme.dp(this, 10f));
+    fillBtn.setLayoutParams(fLp);
+    TextView clearBtn = UiButtons.create(this, getString(R.string.ui_cfg_clear), UiButtons.SECONDARY, v -> {
+      widthInput.setText("");
+      heightInput.setText("");
+      ppiInput.setText("");
+    });
+    clearBtn.setLayoutParams(new LinearLayout.LayoutParams(0, UiTheme.dp(this, 38f), 2f));
+    btnRow.addView(fillBtn);
+    btnRow.addView(clearBtn);
+    customRes.addRow(btnRow);
+  }
+
+  // ===== Tab 2：电源操作（ADB） =====
+  private void buildPowerTab(LinearLayout page) {
+    // 连接后操作
+    UiCardGroup conn = addSection(page, getString(R.string.ui_cfg_conn_adb), R.drawable.ui_ic_sun);
+    final SettingSwitchRow[] cWake = new SettingSwitchRow[1];
+    final SettingSwitchRow[] cSleep = new SettingSwitchRow[1];
+    final SettingSwitchRow[] cLock = new SettingSwitchRow[1];
+    final SettingSwitchRow[] cUnlock = new SettingSwitchRow[1];
+    cWake[0] = addSwitch(conn, R.string.device_adb_wake, R.string.device_adb_wake_detail, device.wakeOnConnectAdb, v -> {
+      device.wakeOnConnectAdb = v;
+      if (v) { device.sleepOnConnectAdb = false; if (cSleep[0] != null) cSleep[0].setCheckedSilent(false); }
+    });
+    cSleep[0] = addSwitch(conn, R.string.device_adb_sleep, R.string.device_adb_sleep_detail, device.sleepOnConnectAdb, v -> {
+      device.sleepOnConnectAdb = v;
+      if (v) { device.wakeOnConnectAdb = false; if (cWake[0] != null) cWake[0].setCheckedSilent(false); }
+    });
+    cLock[0] = addSwitch(conn, R.string.device_adb_lock, R.string.device_adb_lock_detail, device.lockOnConnectAdb, v -> {
+      device.lockOnConnectAdb = v;
+      if (v) { device.unlockOnConnectAdb = false; if (cUnlock[0] != null) cUnlock[0].setCheckedSilent(false); }
+    });
+    cUnlock[0] = addSwitch(conn, R.string.device_adb_unlock, R.string.device_adb_unlock_detail, device.unlockOnConnectAdb, v -> {
+      device.unlockOnConnectAdb = v;
+      if (v) { device.lockOnConnectAdb = false; if (cLock[0] != null) cLock[0].setCheckedSilent(false); }
+    });
+    connectDelayInput = new SettingInputRow(this)
+      .setTitle(getString(R.string.device_connect_op_delay))
+      .numeric(false)
+      .setHint("2")
+      .setSuffix(getString(R.string.ui_cfg_delay_sec))
+      .setHelper(getString(R.string.device_connect_op_delay_hint))
+      .setText(String.valueOf(device.connectOpDelay));
+    conn.addRow(connectDelayInput);
+
+    // 断开时操作
+    UiCardGroup close = addSection(page, getString(R.string.ui_cfg_close_adb), R.drawable.ui_ic_sun);
+    final SettingSwitchRow[] dWake = new SettingSwitchRow[1];
+    final SettingSwitchRow[] dSleep = new SettingSwitchRow[1];
+    final SettingSwitchRow[] dLock = new SettingSwitchRow[1];
+    final SettingSwitchRow[] dUnlock = new SettingSwitchRow[1];
+    dWake[0] = addSwitch(close, R.string.device_adb_wake, R.string.device_adb_wake_detail, device.wakeOnCloseAdb, v -> {
+      device.wakeOnCloseAdb = v;
+      if (v) { device.sleepOnCloseAdb = false; if (dSleep[0] != null) dSleep[0].setCheckedSilent(false); }
+    });
+    dSleep[0] = addSwitch(close, R.string.device_adb_sleep, R.string.device_adb_sleep_detail, device.sleepOnCloseAdb, v -> {
+      device.sleepOnCloseAdb = v;
+      if (v) { device.wakeOnCloseAdb = false; if (dWake[0] != null) dWake[0].setCheckedSilent(false); }
+    });
+    dLock[0] = addSwitch(close, R.string.device_adb_lock, R.string.device_adb_lock_detail, device.lockOnCloseAdb, v -> {
+      device.lockOnCloseAdb = v;
+      if (v) { device.unlockOnCloseAdb = false; if (dUnlock[0] != null) dUnlock[0].setCheckedSilent(false); }
+    });
+    dUnlock[0] = addSwitch(close, R.string.device_adb_unlock, R.string.device_adb_unlock_detail, device.unlockOnCloseAdb, v -> {
+      device.unlockOnCloseAdb = v;
+      if (v) { device.lockOnCloseAdb = false; if (dLock[0] != null) dLock[0].setCheckedSilent(false); }
+    });
+    closeDelayInput = new SettingInputRow(this)
+      .setTitle(getString(R.string.device_close_delay))
+      .numeric(false)
+      .setHint("2")
+      .setSuffix(getString(R.string.ui_cfg_delay_sec))
+      .setHelper(getString(R.string.device_close_delay_hint))
+      .setText(String.valueOf(device.closeDelay));
+    close.addRow(closeDelayInput);
+    addSwitch(close, R.string.device_reconnect_on_close, R.string.device_reconnect_on_close_detail,
+      device.reconnectOnClose, v -> device.reconnectOnClose = v);
+  }
+
+  // ===== 构建工具方法 =====
+  private UiCardGroup addSection(LinearLayout page, String title, int iconRes) {
+    UiCardGroup card = new UiCardGroup(this);
+    UiSections.addSection(page, card, iconRes, title);
+    return card;
+  }
+
+  private void addNote(LinearLayout parent, String text) {
+    TextView tv = new TextView(this);
+    tv.setText(text);
+    tv.setTextSize(12f);
+    tv.setLineSpacing(0f, 1.25f);
+    tv.setTextColor(UiTheme.textSecondary(this));
+    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    if (parent instanceof UiCardGroup) {
+      int h = UiTheme.dp(this, 16f);
+      tv.setPadding(h, UiTheme.dp(this, 12f), h, UiTheme.dp(this, 4f));
+      lp.topMargin = 0;
+    } else {
+      lp.setMargins(UiTheme.dp(this, 4f), UiTheme.dp(this, 6f), UiTheme.dp(this, 4f), 0);
+    }
+    tv.setLayoutParams(lp);
+    parent.addView(tv);
+  }
+
+  private SettingSwitchRow addSwitch(UiCardGroup card, int titleRes, int detailRes,
+                                     boolean initial, MyInterface.MyFunctionBoolean listener) {
+    SettingSwitchRow row = new SettingSwitchRow(this)
+      .setTitle(getString(titleRes))
+      .setDetail(detailRes != 0 ? getString(detailRes) : null)
+      .init(initial, listener);
+    card.addRow(row);
+    return row;
+  }
+
+  private void addUuidRow(UiCardGroup card) {
+    UiActionRowBinding bRow = UiActionRowBinding.inflate(getLayoutInflater(), card, false);
+    bRow.getRoot().setBackground(UiTheme.ripple(UiTheme.surface(this), UiTheme.dp(this, 12f),
+      UiTheme.color(this, R.color.ui_ripple_neutral)));
+    bRow.iconBox.setVisibility(View.GONE);
+    bRow.check.setVisibility(View.GONE);
+    bRow.trailingSwitch.setVisibility(View.GONE);
+    bRow.arrow.setVisibility(View.GONE);
+    bRow.title.setText(R.string.ui_cfg_uuid_label);
+    bRow.title.setTextColor(UiTheme.text(this));
+    bRow.detail.setVisibility(View.VISIBLE);
+    bRow.detail.setText(device.uuid);
+    bRow.detail.setTextColor(UiTheme.textSecondary(this));
+    bRow.getRoot().setOnClickListener(v -> {
       AppData.clipBoard.setPrimaryClip(ClipData.newPlainText(ClipDescription.MIMETYPE_TEXT_PLAIN, device.uuid));
-      Toast.makeText(this, getString(R.string.toast_copy), Toast.LENGTH_SHORT).show();
+      Toast.makeText(this, R.string.toast_copy, Toast.LENGTH_SHORT).show();
     });
-    // 预填写参数
-    activityDeviceDetailBinding.name.setText(device.name);
-    activityDeviceDetailBinding.address.setText(device.address);
-    activityDeviceDetailBinding.ppi.setText(device.ppi > 0 ? String.valueOf(device.ppi) : "");
-    // PPI 留空时默认用本机（控制端）PPI，提示语动态显示当前本机 PPI
-    activityDeviceDetailBinding.ppi.setHint(getString(R.string.device_ppi_hint, PublicTools.getScreenSize().densityDpi));
-    activityDeviceDetailBinding.connectOpDelay.setText(String.valueOf(device.connectOpDelay));
-    activityDeviceDetailBinding.closeDelay.setText(String.valueOf(device.closeDelay));
-    activityDeviceDetailBinding.adbPort.setText(String.valueOf(device.adbPort));
-    // 宽高都填写时自动生效，留空显示为空
-    activityDeviceDetailBinding.customResolutionWidth.setText(device.customResolutionWidth > 0 ? String.valueOf(device.customResolutionWidth) : "");
-    activityDeviceDetailBinding.customResolutionHeight.setText(device.customResolutionHeight > 0 ? String.valueOf(device.customResolutionHeight) : "");
-    // 连接后/断开后 ADB 电源操作互斥数组：亮屏↔熄屏、锁屏↔解锁，各区两组
-    final top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[] cWakeCard = new top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[1];
-    final top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[] cSleepCard = new top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[1];
-    final top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[] cLockCard = new top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[1];
-    final top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[] cUnlockCard = new top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[1];
-    final top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[] dWakeCard = new top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[1];
-    final top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[] dSleepCard = new top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[1];
-    final top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[] dLockCard = new top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[1];
-    final top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[] dUnlockCard = new top.saymzx.easycontrol.app.databinding.ItemSwitchBinding[1];
-    // ===== 连接时操作：只放 scrcpy 工具启动参数（连接发起那一刻下发给工具） =====
-    activityDeviceDetailBinding.layoutOnConnect.setOnClickListener(v -> activityDeviceDetailBinding.layoutOnConnectSub.setVisibility(activityDeviceDetailBinding.layoutOnConnectSub.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
-    activityDeviceDetailBinding.layoutOnConnectSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_wake_on_connect), getString(R.string.device_wake_on_connect_detail), device.wakeOnConnect, isChecked -> device.wakeOnConnect = isChecked).getRoot());
-    // 连接时关闭背光：scrcpy 原生 SET_DISPLAY_POWER(false)，连接就绪后下发给工具，属启动参数
-    activityDeviceDetailBinding.layoutOnConnectSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_light_off_on_connect), getString(R.string.device_light_off_on_connect_detail), device.lightOffOnConnect, isChecked -> device.lightOffOnConnect = isChecked).getRoot());
-    activityDeviceDetailBinding.layoutOnConnectSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_drag_resize), getString(R.string.device_drag_resize_detail), device.dragResize, isChecked -> device.dragResize = isChecked).getRoot());
-    String followResolutionText = getString(R.string.device_max_size_follow);
-    // 选项里补上预检持久化的任意最大边长（如本机解码上限），避免 spinner 无匹配项显示空白
-    ArrayList<String> maxSizeList = new ArrayList<>();
-    maxSizeList.add(followResolutionText);
-    Collections.addAll(maxSizeList, "2560", "1920", "1600", "1280", "1024", "800");
-    if (device.maxSize > 0 && !maxSizeList.contains(String.valueOf(device.maxSize))) {
-      maxSizeList.add(String.valueOf(device.maxSize));
-      Collections.sort(maxSizeList.subList(1, maxSizeList.size()), (a, b) -> Integer.compare(Integer.parseInt(b), Integer.parseInt(a)));
-    }
-    ArrayAdapter<String> maxSizeAdapter = new ArrayAdapter<>(AppData.applicationContext, R.layout.item_spinner_item, maxSizeList);
-    ArrayAdapter<String> maxFpsAdapter = new ArrayAdapter<>(AppData.applicationContext, R.layout.item_spinner_item, maxFpsList);
-    ArrayAdapter<String> maxVideoBitAdapter = new ArrayAdapter<>(AppData.applicationContext, R.layout.item_spinner_item, maxVideoBitList);
-    activityDeviceDetailBinding.layoutOnConnectSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_is_audio), getString(R.string.device_is_audio_detail), device.isAudio, isChecked -> device.isAudio = isChecked).getRoot());
-    String maxSizeConfig = device.maxSize == 0 ? followResolutionText : String.valueOf(device.maxSize);
-    activityDeviceDetailBinding.layoutOnConnectSub.addView(ViewTools.createSpinnerCard(this, getString(R.string.device_max_size), getString(R.string.device_max_size_detail), maxSizeConfig, maxSizeAdapter, str -> {
-      int val = followResolutionText.equals(str) ? 0 : Integer.parseInt(str);
-      device.maxSize = val;
-    }).getRoot());
-    activityDeviceDetailBinding.layoutOnConnectSub.addView(ViewTools.createSpinnerCard(this, getString(R.string.device_max_fps), getString(R.string.device_max_fps_detail), String.valueOf(device.maxFps), maxFpsAdapter, str -> device.maxFps = Integer.parseInt(str)).getRoot());
-    activityDeviceDetailBinding.layoutOnConnectSub.addView(ViewTools.createSpinnerCard(this, getString(R.string.device_max_video_bit), getString(R.string.device_max_video_bit_detail), String.valueOf(device.maxVideoBit), maxVideoBitAdapter, str -> device.maxVideoBit = Integer.parseInt(str)).getRoot());
-    activityDeviceDetailBinding.layoutOnConnectSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_use_h265), getString(R.string.device_use_h265_detail), device.useH265, isChecked -> device.useH265 = isChecked).getRoot());
-    // ===== 连接后操作（ADB）：连接成功后由项目用独立 ADB 连接执行的电源操作，非工具参数 =====
-    activityDeviceDetailBinding.layoutOnConnectAdb.setOnClickListener(v -> activityDeviceDetailBinding.layoutOnConnectAdbSub.setVisibility(activityDeviceDetailBinding.layoutOnConnectAdbSub.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
-    // 亮屏 / 熄屏 互斥
-    cWakeCard[0] = ViewTools.createSwitchCard(this, getString(R.string.device_adb_wake), getString(R.string.device_adb_wake_detail), device.wakeOnConnectAdb, isChecked -> {
-      device.wakeOnConnectAdb = isChecked;
-      if (isChecked) cSleepCard[0].itemSwitch.setChecked(false);
-    });
-    cSleepCard[0] = ViewTools.createSwitchCard(this, getString(R.string.device_adb_sleep), getString(R.string.device_adb_sleep_detail), device.sleepOnConnectAdb, isChecked -> {
-      device.sleepOnConnectAdb = isChecked;
-      if (isChecked) cWakeCard[0].itemSwitch.setChecked(false);
-    });
-    // 锁屏 / 解锁 互斥
-    cLockCard[0] = ViewTools.createSwitchCard(this, getString(R.string.device_adb_lock), getString(R.string.device_adb_lock_detail), device.lockOnConnectAdb, isChecked -> {
-      device.lockOnConnectAdb = isChecked;
-      if (isChecked) cUnlockCard[0].itemSwitch.setChecked(false);
-    });
-    cUnlockCard[0] = ViewTools.createSwitchCard(this, getString(R.string.device_adb_unlock), getString(R.string.device_adb_unlock_detail), device.unlockOnConnectAdb, isChecked -> {
-      device.unlockOnConnectAdb = isChecked;
-      if (isChecked) cLockCard[0].itemSwitch.setChecked(false);
-    });
-    activityDeviceDetailBinding.layoutOnConnectAdbSub.addView(cWakeCard[0].getRoot());
-    activityDeviceDetailBinding.layoutOnConnectAdbSub.addView(cSleepCard[0].getRoot());
-    activityDeviceDetailBinding.layoutOnConnectAdbSub.addView(cLockCard[0].getRoot());
-    activityDeviceDetailBinding.layoutOnConnectAdbSub.addView(cUnlockCard[0].getRoot());
-    // ===== 通用/运行时行为配置（非投屏工具参数）：不折叠，显示在最前面 =====
-    activityDeviceDetailBinding.layoutOnRunningSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_show_nav_bar_on_connect), getString(R.string.device_show_nav_bar_on_connect_detail), device.showNavBarOnConnect, isChecked -> device.showNavBarOnConnect = isChecked).getRoot());
-    activityDeviceDetailBinding.layoutOnRunningSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_change_to_full_on_connect), getString(R.string.device_change_to_full_on_connect_detail), device.changeToFullOnConnect, isChecked -> device.changeToFullOnConnect = isChecked).getRoot());
-    activityDeviceDetailBinding.layoutOnRunningSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_keep_wake_on_running), getString(R.string.device_keep_wake_on_running_detail), device.keepWakeOnRunning, isChecked -> device.keepWakeOnRunning = isChecked).getRoot());
-    activityDeviceDetailBinding.layoutOnRunningSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_connect_on_start), getString(R.string.device_connect_on_start_detail), device.connectOnStart, isChecked -> device.connectOnStart = isChecked).getRoot());
-    activityDeviceDetailBinding.layoutOnRunningSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_listen_clip_on_running), getString(R.string.device_listen_clip_on_running_detail), device.listenClip, isChecked -> device.listenClip = isChecked).getRoot());
-    activityDeviceDetailBinding.layoutOnRunningSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_small_to_mini_on_running), getString(R.string.device_small_to_mini_on_running_detail), device.smallToMiniOnRunning, isChecked -> device.smallToMiniOnRunning = isChecked).getRoot());
-    activityDeviceDetailBinding.layoutOnRunningSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_full_to_mini_on_running), getString(R.string.device_full_to_mini_on_running_detail), device.fullToMiniOnRunning, isChecked -> device.fullToMiniOnRunning = isChecked).getRoot());
-    activityDeviceDetailBinding.layoutOnRunningSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_mini_timeout_on_running), getString(R.string.device_mini_timeout_on_running_detail), device.miniTimeoutOnRunning, isChecked -> device.miniTimeoutOnRunning = isChecked).getRoot());
-    // ===== 断开后操作（ADB）：断开后由项目用独立 ADB 连接执行的电源操作，非工具参数 =====
-    activityDeviceDetailBinding.layoutOnClose.setOnClickListener(v -> activityDeviceDetailBinding.layoutOnCloseSub.setVisibility(activityDeviceDetailBinding.layoutOnCloseSub.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
-    // 亮屏 / 熄屏 互斥
-    dWakeCard[0] = ViewTools.createSwitchCard(this, getString(R.string.device_adb_wake), getString(R.string.device_adb_wake_detail), device.wakeOnCloseAdb, isChecked -> {
-      device.wakeOnCloseAdb = isChecked;
-      if (isChecked) dSleepCard[0].itemSwitch.setChecked(false);
-    });
-    dSleepCard[0] = ViewTools.createSwitchCard(this, getString(R.string.device_adb_sleep), getString(R.string.device_adb_sleep_detail), device.sleepOnCloseAdb, isChecked -> {
-      device.sleepOnCloseAdb = isChecked;
-      if (isChecked) dWakeCard[0].itemSwitch.setChecked(false);
-    });
-    // 锁屏 / 解锁 互斥
-    dLockCard[0] = ViewTools.createSwitchCard(this, getString(R.string.device_adb_lock), getString(R.string.device_adb_lock_detail), device.lockOnCloseAdb, isChecked -> {
-      device.lockOnCloseAdb = isChecked;
-      if (isChecked) dUnlockCard[0].itemSwitch.setChecked(false);
-    });
-    dUnlockCard[0] = ViewTools.createSwitchCard(this, getString(R.string.device_adb_unlock), getString(R.string.device_adb_unlock_detail), device.unlockOnCloseAdb, isChecked -> {
-      device.unlockOnCloseAdb = isChecked;
-      if (isChecked) dLockCard[0].itemSwitch.setChecked(false);
-    });
-    activityDeviceDetailBinding.layoutOnCloseSub.addView(dWakeCard[0].getRoot());
-    activityDeviceDetailBinding.layoutOnCloseSub.addView(dSleepCard[0].getRoot());
-    activityDeviceDetailBinding.layoutOnCloseSub.addView(dLockCard[0].getRoot());
-    activityDeviceDetailBinding.layoutOnCloseSub.addView(dUnlockCard[0].getRoot());
-    activityDeviceDetailBinding.layoutOnCloseSub.addView(ViewTools.createSwitchCard(this, getString(R.string.device_reconnect_on_close), getString(R.string.device_reconnect_on_close_detail), device.reconnectOnClose, isChecked -> device.reconnectOnClose = isChecked).getRoot());
+    card.addRow(bRow.getRoot());
   }
 
-  // 把 APP 独立配置的字段覆盖到设备对象
+  private List<Integer> withCurrent(int[] base, int current, boolean desc) {
+    List<Integer> list = new ArrayList<>();
+    for (int v : base) list.add(v);
+    if (!list.contains(current)) {
+      list.add(current);
+      if (desc) Collections.sort(list, (a, c) -> Integer.compare(c, a));
+    }
+    return list;
+  }
+
   private static void applyConfig(Device d, Device cfg) {
     d.maxFps = cfg.maxFps; d.maxVideoBit = cfg.maxVideoBit; d.maxSize = cfg.maxSize;
     d.useH265 = cfg.useH265; d.ppi = cfg.ppi;
@@ -216,216 +506,159 @@ public class DeviceDetailActivity extends Activity {
     d.closeDelay = cfg.closeDelay;
   }
 
-  // 设置监听
-  private void setListener() {
-    activityDeviceDetailBinding.backButton.setOnClickListener(v -> finish());
-    activityDeviceDetailBinding.buttonScan.setOnClickListener(v -> scanAddress());
-    // 一键填入当前本机（控制端）真实分辨率和 PPI（宽高都填写后自动生效）
-    activityDeviceDetailBinding.buttonUseLocalResolution.setOnClickListener(v -> {
-      android.util.DisplayMetrics dm = PublicTools.getScreenSize();
-      activityDeviceDetailBinding.customResolutionWidth.setText(String.valueOf(dm.widthPixels));
-      activityDeviceDetailBinding.customResolutionHeight.setText(String.valueOf(dm.heightPixels));
-      activityDeviceDetailBinding.ppi.setText(String.valueOf(dm.densityDpi));
+  // ===== 局域网扫描（使用线程安全的 LanScanner + 底部抽屉结果） =====
+  private void scanAddress() {
+    UiProgressDialog progress = new UiProgressDialog(this, getString(R.string.ui_scanning))
+      .setIndeterminate(getString(R.string.ui_scan_lan_hint));
+    progress.show();
+    LanScanner.scan(hosts -> {
+      progress.dismiss();
+      if (isFinishing() || isDestroyed()) return;
+      showScanResults(hosts);
     });
-    // 一键清空分辨率配置：清空宽高与 PPI，宽高为空即自动不生效
-    activityDeviceDetailBinding.buttonClearResolution.setOnClickListener(v -> {
-      activityDeviceDetailBinding.customResolutionWidth.setText("");
-      activityDeviceDetailBinding.customResolutionHeight.setText("");
-      activityDeviceDetailBinding.ppi.setText("");
-      device.customResolutionOnConnect = false;
-      device.customResolutionWidth = 0;
-      device.customResolutionHeight = 0;
-      device.ppi = 0;
-    });
-    // 设置确认按钮监听
-    activityDeviceDetailBinding.ok.setOnClickListener(v -> {
-      if (configPkg == null) {
-        // 普通设备配置：身份字段需校验
-        String name = String.valueOf(activityDeviceDetailBinding.name.getText());
-        String address = String.valueOf(activityDeviceDetailBinding.address.getText());
-        if (name.equals("----") || name.equals("") || address.equals("")) {
-          Toast.makeText(this, getString(R.string.toast_config), Toast.LENGTH_SHORT).show();
+  }
+
+  private void showScanResults(List<LanScanner.Host> hosts) {
+    UiBottomSheetDialog sheet = new UiBottomSheetDialog(this, false)
+      .setTitle(getString(R.string.device_scan_device_list))
+      .setSubtitle(getString(R.string.ui_scan_result_subtitle));
+    LinearLayout box = UiMenuRows.container(this);
+    if (hosts.isEmpty()) {
+      TextView empty = new TextView(this);
+      empty.setText(getString(R.string.ui_scan_empty));
+      empty.setTextColor(UiTheme.textSecondary(this));
+      empty.setTextSize(14f);
+      int p = UiTheme.dp(this, 20f);
+      empty.setPadding(p, UiTheme.dp(this, 24f), p, UiTheme.dp(this, 24f));
+      box.addView(empty);
+    } else {
+      for (LanScanner.Host h : hosts) {
+        UiMenuRows.addAction(box, R.drawable.ui_ic_wifi, true, h.ip,
+          h.self ? getString(R.string.ui_lan_device_local) : null, false, false, () -> {
+            if (addressInput != null) {
+              addressInput.setText(h.ip);
+              addressInput.setError(null);
+            }
+            sheet.dismiss();
+          });
+      }
+    }
+    sheet.setScrollContent(box, 400f);
+    sheet.addButton(getString(R.string.ui_scan_again), UiBottomSheetDialog.BUTTON_PRIMARY,
+      dialog -> { scanAddress(); return true; });
+    sheet.addButton(getString(R.string.ui_close), UiBottomSheetDialog.BUTTON_SECONDARY,
+      (UiBottomSheetDialog.ButtonHandler) null);
+    sheet.show();
+  }
+
+  // ===== 保存 =====
+  private void hideKeyboard() {
+    View focus = getCurrentFocus();
+    if (focus != null) {
+      InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+      if (imm != null) imm.hideSoftInputFromWindow(focus.getWindowToken(), 0);
+      focus.clearFocus();
+    }
+  }
+
+  private void failOn(int tab, SettingInputRow row, String errorMsg) {
+    row.setError(errorMsg);
+    selectTab(tab);
+    Toast.makeText(this, R.string.toast_config, Toast.LENGTH_SHORT).show();
+  }
+
+  private void saveConfig() {
+    hideKeyboard();
+    if (!isAppMode()) {
+      String name = nameInput.getText().trim();
+      if (name.isEmpty() && isNew && addressInput != null) name = addressInput.getText().trim();
+      if (name.isEmpty() || "----".equals(name)) {
+        failOn(0, nameInput, getString(R.string.ui_err_name_required));
+        return;
+      }
+      if (!device.isLinkDevice() && addressInput != null) {
+        String address = addressInput.getText().trim();
+        if (address.isEmpty()) {
+          failOn(0, addressInput, getString(R.string.ui_address_error));
           return;
         }
-        device.name = name;
-        device.address = device.isLinkDevice() ? device.uuid : address;
-        device.adbPort = Integer.parseInt(String.valueOf(activityDeviceDetailBinding.adbPort.getText()));
+        String portStr = portInput.getText().trim();
+        int port;
+        try { port = Integer.parseInt(portStr); } catch (Exception e) { port = -1; }
+        if (port < 1 || port > 65535) {
+          failOn(0, portInput, getString(R.string.ui_port_error));
+          return;
+        }
+        device.address = address;
+        device.adbPort = port;
+      } else {
+        device.address = device.uuid;
       }
-      // PPI：普通设备与 APP 独立配置都保存
-      String ppiStr = String.valueOf(activityDeviceDetailBinding.ppi.getText()).trim();
-      try { device.ppi = ppiStr.isEmpty() ? 0 : Integer.parseInt(ppiStr); } catch (NumberFormatException e) { device.ppi = 0; }
-      if (device.ppi < 0) device.ppi = 0;
-      // 自定义分辨率（两种模式都要）：宽高都填写且合法时自动生效；任一为空则不生效
-      String width = String.valueOf(activityDeviceDetailBinding.customResolutionWidth.getText()).trim();
-      String height = String.valueOf(activityDeviceDetailBinding.customResolutionHeight.getText()).trim();
-      int w = 0, h = 0;
-      try { if (!width.isEmpty()) w = Integer.parseInt(width); } catch (NumberFormatException ignored) {}
-      try { if (!height.isEmpty()) h = Integer.parseInt(height); } catch (NumberFormatException ignored) {}
-      device.customResolutionWidth = w;
-      device.customResolutionHeight = h;
-      device.customResolutionOnConnect = w > 0 && h > 0;
-      // 连接操作延迟：0-60 秒，非法或空回退默认 2 秒
-      String connDelayStr = String.valueOf(activityDeviceDetailBinding.connectOpDelay.getText()).trim();
-      try {
-        int d = connDelayStr.isEmpty() ? 2 : Integer.parseInt(connDelayStr);
-        device.connectOpDelay = (d >= 0 && d <= 60) ? d : 2;
-      } catch (NumberFormatException e) {
-        device.connectOpDelay = 2;
-      }
-      // 断开操作延迟：0-60 秒，非法或空回退默认 2 秒
-      String delayStr = String.valueOf(activityDeviceDetailBinding.closeDelay.getText()).trim();
-      try {
-        int d = delayStr.isEmpty() ? 2 : Integer.parseInt(delayStr);
-        device.closeDelay = (d >= 0 && d <= 60) ? d : 2;
-      } catch (NumberFormatException e) {
-        device.closeDelay = 2;
-      }
-      if (configPkg != null) {
-        // APP 独立配置：写 AppStore，不写设备数据库
-        AppStore.saveConfig(device.uuid, configPkg, device);
-        Toast.makeText(this, R.string.toast_success, Toast.LENGTH_SHORT).show();
-        finish();
+      device.name = name;
+    }
+
+    // PPI：空=0（跟随本机 PPI），非法或负数给行内错误提示
+    String ppiStr = ppiInput.getText().trim();
+    int ppi = 0;
+    if (!ppiStr.isEmpty()) {
+      try { ppi = Integer.parseInt(ppiStr); } catch (Exception e) { ppi = -1; }
+      if (ppi < 0) {
+        failOn(1, ppiInput, getString(R.string.toast_config));
         return;
       }
-      // 更新数据库
-      if (isNew) AppData.dbHelper.insert(device);
-      else AppData.dbHelper.update(device);
-      // 同步内存设备列表，确保修改的分辨率等配置立即生效
-      for (int i = 0; i < AdbTools.devicesList.size(); i++) {
-        if (AdbTools.devicesList.get(i).uuid.equals(device.uuid)) {
-          AdbTools.devicesList.set(i, device);
-          break;
-        }
-      }
-      Intent intent = new Intent();
-      intent.setAction(MyBroadcastReceiver.ACTION_UPDATE_DEVICE_LIST);
-      sendBroadcast(intent);
+    }
+
+    // 自定义分辨率：宽和高必须同时填写或同时留空
+    String wStr = widthInput.getText().trim();
+    String hStr = heightInput.getText().trim();
+    int w = parsePositive(wStr), h = parsePositive(hStr);
+    if (w < 0) { failOn(1, widthInput, getString(R.string.toast_config)); return; }
+    if (h < 0) { failOn(1, heightInput, getString(R.string.toast_config)); return; }
+    if ((w > 0 && h == 0) || (w == 0 && h > 0)) {
+      failOn(1, w == 0 ? widthInput : heightInput, getString(R.string.ui_cfg_res_both_error));
+      return;
+    }
+
+    device.ppi = ppi;
+    device.customResolutionWidth = w;
+    device.customResolutionHeight = h;
+    device.customResolutionOnConnect = w > 0 && h > 0;
+    device.connectOpDelay = parseDelay(connectDelayInput.getText().trim());
+    device.closeDelay = parseDelay(closeDelayInput.getText().trim());
+
+    if (isAppMode()) {
+      AppStore.saveConfig(device.uuid, configPkg, device);
+      Toast.makeText(this, R.string.toast_success, Toast.LENGTH_SHORT).show();
       finish();
-    });
-  }
+      return;
+    }
 
-  // 扫描局域网地址
-  private void scanAddress() {
-    Pair<ItemLoadingBinding, Dialog> loading = ViewTools.createLoading(this);
-    loading.second.show();
-    new Thread(() -> {
-      ArrayList<String> scannedAddresses = PublicTools.scanAddress();
-      loading.second.cancel();
-      AppData.uiHandler.post(() -> {
-        ItemScanAddressListBinding scanAddressListView = ItemScanAddressListBinding.inflate(LayoutInflater.from(this));
-        Dialog dialog = ViewTools.createDialog(this, true, scanAddressListView.getRoot());
-        for (String i : scannedAddresses) {
-          ItemTextBinding text = ViewTools.createTextCard(this, i, () -> {
-            activityDeviceDetailBinding.address.setText(i);
-            dialog.cancel();
-          });
-          scanAddressListView.list.addView(text.getRoot());
-        }
-        dialog.show();
-      });
-    }).start();
-  }
-
-  // 获取并筛选被控端应用（包名 + 名称），选中后填入单应用输入框
-  private void showAppPicker() {
-    // 先把当前输入框的地址/端口同步到 device，避免新建设备时 device.address 仍为空导致连接失败
-    String currentAddress = String.valueOf(activityDeviceDetailBinding.address.getText()).trim();
-    if (!currentAddress.isEmpty()) {
-      device.address = device.isLinkDevice() ? device.uuid : currentAddress;
-      try {
-        device.adbPort = Integer.parseInt(String.valueOf(activityDeviceDetailBinding.adbPort.getText()).trim());
-      } catch (NumberFormatException ignored) {
+    if (isNew) AppData.dbHelper.insert(device);
+    else AppData.dbHelper.update(device);
+    for (int i = 0; i < AdbTools.devicesList.size(); i++) {
+      if (AdbTools.devicesList.get(i).uuid.equals(device.uuid)) {
+        AdbTools.devicesList.set(i, device);
+        break;
       }
     }
-    Pair<ItemLoadingBinding, Dialog> loading = ViewTools.createLoading(this);
-    loading.second.show();
-    AdbTools.getAppList(device, output -> {
-      loading.second.cancel();
-      if (output == null) {
-        Toast.makeText(this, getString(R.string.toast_get_apps_fail), Toast.LENGTH_SHORT).show();
-        return;
-      }
-      // 解析 AppListHelper 输出：每行 "APP|包名|应用名称"
-      ArrayList<String> packages = new ArrayList<>();
-      HashMap<String, String> nameOfPkg = new HashMap<>();
-      String errLine = null;
-      for (String line : output.split("\\r?\\n")) {
-        String trimmed = line.trim();
-        if (trimmed.startsWith("ERR|")) { errLine = trimmed.substring(4); continue; }
-        if (!trimmed.startsWith("APP|")) continue;
-        String[] parts = trimmed.split("\\|", 3);
-        if (parts.length < 2) continue;
-        String pkg = parts[1].trim();
-        if (pkg.isEmpty()) continue;
-        String name = parts.length >= 3 ? parts[2].trim() : "";
-        if (!packages.contains(pkg)) packages.add(pkg);
-        nameOfPkg.put(pkg, name);
-      }
-      Collections.sort(packages);
-      if (packages.isEmpty()) {
-        if (errLine != null && !errLine.isEmpty())
-          Toast.makeText(this, "获取失败: " + errLine, Toast.LENGTH_LONG).show();
-        else
-          Toast.makeText(this, getString(R.string.toast_get_apps_empty), Toast.LENGTH_SHORT).show();
-        return;
-      }
-      showAppPickerDialog(packages, nameOfPkg);
-    });
+    sendBroadcast(new Intent(MyBroadcastReceiver.ACTION_UPDATE_DEVICE_LIST));
+    Toast.makeText(this, R.string.toast_success, Toast.LENGTH_SHORT).show();
+    finish();
   }
 
-  private void showAppPickerDialog(ArrayList<String> packages, Map<String, String> nameOfPkg) {
-    ItemAppListBinding view = ItemAppListBinding.inflate(LayoutInflater.from(this));
-    Dialog dialog = ViewTools.createDialog(this, true, view.getRoot());
+  /** 返回 >=0 数值（空串为 0），非数字返回 -1。 */
+  private int parsePositive(String s) {
+    if (s == null || s.trim().isEmpty()) return 0;
+    try {
+      int v = Integer.parseInt(s.trim());
+      return v >= 0 ? v : -1;
+    } catch (Exception e) { return -1; }
+  }
 
-    // 列表项显示文本 -> 包名，用于选中时回填
-    final Map<String, String> pkgOfLabel = new HashMap<>();
-    ArrayList<String> labels = new ArrayList<>();
-    for (String pkg : packages) {
-      String name = nameOfPkg.get(pkg);
-      String label = (name == null || name.isEmpty()) ? pkg : name + "  (" + pkg + ")";
-      pkgOfLabel.put(label, pkg);
-      labels.add(label);
-    }
-    ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, labels);
-    view.appList.setAdapter(adapter);
-
-    // 模糊匹配：名称或包名任一包含关键字即可
-    view.appSearch.addTextChangedListener(new TextWatcher() {
-      @Override
-      public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
-
-      @Override
-      public void onTextChanged(CharSequence s, int start, int before, int count) {
-        String keyword = s.toString().trim().toLowerCase();
-        pkgOfLabel.clear();
-        ArrayList<String> filtered = new ArrayList<>();
-        for (String pkg : packages) {
-          String name = nameOfPkg.get(pkg);
-          boolean match = keyword.isEmpty()
-            || pkg.toLowerCase().contains(keyword)
-            || (name != null && name.toLowerCase().contains(keyword));
-          if (match) {
-            String label = (name == null || name.isEmpty()) ? pkg : name + "  (" + pkg + ")";
-            pkgOfLabel.put(label, pkg);
-            filtered.add(label);
-          }
-        }
-        adapter.clear();
-        adapter.addAll(filtered);
-        adapter.notifyDataSetChanged();
-        view.appEmpty.setVisibility(filtered.isEmpty() ? View.VISIBLE : View.GONE);
-      }
-
-      @Override
-      public void afterTextChanged(Editable s) { }
-    });
-
-    // 选中应用：回填包名到单应用输入框并关闭
-    view.appList.setOnItemClickListener((parent, itemView, position, id) -> {
-      // 单应用投屏已移到投屏方式选择界面，这里仅关闭弹窗
-      dialog.cancel();
-    });
-
-    dialog.show();
+  private int parseDelay(String s) {
+    try {
+      int d = (s == null || s.isEmpty()) ? 2 : Integer.parseInt(s);
+      return (d >= 0 && d <= 60) ? d : 2;
+    } catch (Exception e) { return 2; }
   }
 }

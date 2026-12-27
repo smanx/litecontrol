@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-  xmlns:tools="http://schemas.android.com/tools"
   android:layout_width="wrap_content"
   android:layout_height="wrap_content">
 
@@ -9,20 +8,17 @@
     android:layout_width="wrap_content"
     android:layout_height="wrap_content"
     android:layout_margin="8dp"
-    android:background="@drawable/background_cron"
+    android:background="@drawable/ui_card_bg"
     android:elevation="4dp">
 
     <LinearLayout
       android:layout_width="wrap_content"
       android:layout_height="wrap_content"
       android:layout_margin="5dp"
-      android:background="@drawable/background_cron"
-      android:backgroundTint="@color/background"
-      android:orientation="vertical"
-      tools:ignore="UselessParent">
+      android:background="@drawable/ui_soft_box_bg"
+      android:orientation="vertical">
 
       <ImageView
-        android:background="@drawable/button_click"
         android:id="@+id/button_small"
         android:layout_width="45dp"
         android:layout_height="40dp"
@@ -30,8 +26,8 @@
         android:paddingTop="10dp"
         android:paddingEnd="10dp"
         android:paddingBottom="5dp"
-        android:src="@drawable/window_restore"
-        android:tint="@color/onCardBackground" />
+        android:src="@drawable/ui_ic_small_win"
+        android:tint="@color/ui_primary" />
 
       <FrameLayout
         android:layout_width="20dp"
@@ -42,13 +38,12 @@
           android:layout_width="20dp"
           android:layout_height="3dp"
           android:layout_gravity="center"
-          android:background="@drawable/background_cron"
-          android:backgroundTint="@color/clientBar"
+          android:background="@drawable/ui_card_bg"
+          android:backgroundTint="@color/ui_primary"
           android:focusable="false" />
       </FrameLayout>
 
       <ImageView
-        android:background="@drawable/button_click"
         android:id="@+id/button_full"
         android:layout_width="45dp"
         android:layout_height="40dp"
@@ -56,18 +51,17 @@
         android:paddingTop="5dp"
         android:paddingEnd="10dp"
         android:paddingBottom="10dp"
-        android:src="@drawable/expand"
-        android:tint="@color/onCardBackground" />
+        android:src="@drawable/ui_ic_full_win"
+        android:tint="@color/ui_primary" />
     </LinearLayout>
   </FrameLayout>
 
-  <!-- 靠边闲置时的极小按钮：只显示一个贴边窄条，点击还原为两按钮组合 -->
+  <!-- 靠边闲置时的极小按钮：16×44 贴边窄条（左/右竖杠，上/下横杠），点击还原两按钮 -->
   <FrameLayout
     android:id="@+id/mini_collapsed"
     android:layout_width="16dp"
     android:layout_height="44dp"
-    android:background="@drawable/background_cron"
-    android:backgroundTint="@color/button"
+    android:background="@drawable/ui_edge_pill_bg"
     android:elevation="4dp"
     android:visibility="gone">
 
@@ -76,8 +70,8 @@
       android:layout_width="3dp"
       android:layout_height="18dp"
       android:layout_gravity="center"
-      android:background="@drawable/background_cron"
-      android:backgroundTint="@color/onButton" />
+      android:background="@drawable/ui_card_bg"
+      android:backgroundTint="@color/ui_on_primary" />
   </FrameLayout>
 
 </FrameLayout>
