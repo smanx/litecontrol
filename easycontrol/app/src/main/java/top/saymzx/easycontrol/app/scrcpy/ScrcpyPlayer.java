@@ -234,6 +234,7 @@ public class ScrcpyPlayer {
   private void videoLoop() {
     boolean waitingConfig = false;
     boolean avCatchUpDropping = false;
+    long avCatchUpStartMs = 0L;
     try {
       while (!closed && !Thread.interrupted()) {
         ScrcpyProtocol.Frame f = readVideoBlock(stream.videoStream);
@@ -255,12 +256,17 @@ public class ScrcpyPlayer {
         videoBytes.addAndGet(f.size + 12L);
         videoInputFrames.incrementAndGet();
 
-        // 1) 已处于跳关键帧追赶状态：只有读到自然 IDR 关键帧才恢复解码，其余旧 P 帧快速排空丢弃（不中断编码器）
+        // 1) 已处于跳关键帧追赶状态：只有读到自然 IDR 关键帧才恢复解码；超时未等到 IDR 则主动 resetVideo 索要关键帧
         if (avCatchUpDropping) {
           if (f.isKeyFrame()) {
             avCatchUpDropping = false;
             android.util.Log.i("Easycontrol_perf", "AV catch-up resume at natural IDR");
           } else {
+            if (System.currentTimeMillis() - avCatchUpStartMs > 800L) {
+              avCatchUpStartMs = System.currentTimeMillis();
+              videoDecoder.markWaitingForKeyFrame();
+              sendControl(ScrcpyProtocol.resetVideo());
+            }
             VideoStats.addDroppedFrame();
             continue;
           }
@@ -269,6 +275,16 @@ public class ScrcpyPlayer {
           long audioPtsUs = audioDecoder.getCurrentAudioPtsUs();
           if (audioPtsUs != Long.MIN_VALUE && (audioPtsUs - f.pts()) > AV_INPUT_LAG_TRIGGER_US) {
             avCatchUpDropping = true;
+            avCatchUpStartMs = System.currentTimeMillis();
+            VideoStats.addDroppedFrame();
+            continue;
+          }
+        }
+
+        // 解码器刚重建或已请求 resetVideo：未等到 IDR 关键帧前丢弃 P 帧，防止断参考链输入卡死硬解器
+        if (videoDecoder.isWaitingForKeyFrame()) {
+          if (f.isKeyFrame()) videoDecoder.clearWaitingForKeyFrame();
+          else {
             VideoStats.addDroppedFrame();
             continue;
           }
@@ -276,6 +292,7 @@ public class ScrcpyPlayer {
 
         // 读取后立即解码
         videoDecoder.decode(f.dataBuffer, f.pts());
+        if (videoDecoder.consumeStallResetFlag()) sendControl(ScrcpyProtocol.resetVideo());
       }
     } catch (Exception e) {
       if (!closed) {
@@ -368,8 +385,12 @@ public class ScrcpyPlayer {
       boolean recreated = videoDecoder.setSurface(newSurface);
       // setOutputSurface 原地切换成功且 Surface 未丢失时，解码器参考链完整无需重置编码器；
       // 仅当解码器重建或 Surface 曾销毁时才请求关键帧，避免普通布局变化触发无谓的重编码卡顿。
-      if (recreated || wasLost) sendControl(ScrcpyProtocol.resetVideo());
+      if (recreated || wasLost) {
+        videoDecoder.markWaitingForKeyFrame();
+        sendControl(ScrcpyProtocol.resetVideo());
+      }
     } else {
+      videoDecoder.markWaitingForKeyFrame();
       sendControl(ScrcpyProtocol.resetVideo());
     }
   }

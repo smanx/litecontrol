@@ -69,6 +69,7 @@
       android:exported="false" />
     <activity
       android:name=".client.view.FullActivity"
+      android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|density"
       android:exported="false" />
   </application>
 

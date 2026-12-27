@@ -434,15 +434,19 @@ public class ClientController implements SurfaceHolder.Callback {
     int height = byteBuffer.getInt();
     final int finalWidth;
     final int finalHeight;
+    // 最小尺寸固定为「全屏切到窗口时的初始小窗尺寸」（按 smallLength 与视频比例 contain 计算，不随当前拖拽尺寸漂移）
+    Pair<Integer, Integer> initSmallSize = computeInitialSmallSize();
     // 拖拽自适应：宽高独立（不等比），直接用传入的宽高（虚拟屏分辨率会同步跟随）
     boolean dragResize = device.dragResize && device.castMode != top.saymzx.easycontrol.app.entity.CastMode.MIRROR;
     if (dragResize) {
-      finalWidth = Math.max(width, 1);
-      finalHeight = Math.max(height > 0 ? height : width, 1);
+      int minW = initSmallSize != null ? initSmallSize.first : 1;
+      int minH = initSmallSize != null ? initSmallSize.second : 1;
+      finalWidth = Math.max(width, minW);
+      finalHeight = Math.max(height > 0 ? height : width, minH);
     } else if (videoSize != null && videoSize.first > 0 && videoSize.second > 0) {
       float ratio = (float) videoSize.first / videoSize.second;
-      int minWidth = ratio >= 1f ? (int) (minLength * ratio) : minLength;
-      width = Math.max(width, minWidth);
+      int minW = initSmallSize != null ? initSmallSize.first : (ratio >= 1f ? (int) (minLength * ratio) : minLength);
+      width = Math.max(width, minW);
       finalWidth = width;
       finalHeight = (int) (width / ratio);
     } else {
@@ -502,6 +506,19 @@ public class ClientController implements SurfaceHolder.Callback {
       surfaceView.getHolder().setFixedSize(w, h);
     } catch (Exception ignored) {
     }
+  }
+
+  // 计算全屏切到窗口（或按 smallLength 初始化）时的初始小窗画面尺寸，与 reCalculateTextureViewSize 的 contain 算法一致
+  private Pair<Integer, Integer> computeInitialSmallSize() {
+    if (maxSize == null || videoSize == null || videoSize.first <= 0 || videoSize.second <= 0) return null;
+    Pair<Integer, Integer> m = maxSize;
+    if (smallView != null && smallView.isShow()) {
+      if (videoSize.first < videoSize.second) m = new Pair<>(maxSize.first, maxSize.first);
+      else m = new Pair<>(maxSize.second, maxSize.second);
+    }
+    int tmp1 = videoSize.second * m.first / videoSize.first;
+    if (m.second > tmp1) return new Pair<>(m.first, tmp1);
+    return new Pair<>(videoSize.first * m.second / videoSize.second, m.second);
   }
 
   private void reCalculateTextureViewSize() {

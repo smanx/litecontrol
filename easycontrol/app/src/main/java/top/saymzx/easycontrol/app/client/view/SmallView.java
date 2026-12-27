@@ -503,19 +503,16 @@ public class SmallView extends ViewOutlineProvider {
           // 左/上角：向外拖（dx<0 或 dy<0）应放大，故取反
           int effDx = left ? -dx : dx;
           int effDy = top ? -dy : dy;
-          int minLength = PublicTools.dp2px(200f);
           int width, height;
           if (dragResizeEnabled()) {
-            // 拖拽自适应：宽高各自跟随手指独立变化，不必保持比例（虚拟屏分辨率会同步跟着变）
-            width = Math.max(startWidth[0] + effDx, minLength);
-            height = Math.max(startHeight[0] + effDy, minLength);
+            // 拖拽自适应：宽高各自跟随手指独立变化（最小下限由 ClientController 统一按初始小窗尺寸固定）
+            width = Math.max(startWidth[0] + effDx, 1);
+            height = Math.max(startHeight[0] + effDy, 1);
           } else {
-            // 普通模式：强制等比，取较大位移为基准
+            // 普通模式：强制等比，取较大位移为基准；最小宽度由控制器固定为初始小窗尺寸统一限制
             float deltaByHeight = effDy * ratio[0];
             float delta = Math.abs(effDx) >= Math.abs(deltaByHeight) ? effDx : deltaByHeight;
-            width = startWidth[0] + (int) delta;
-            int minWidth = ratio[0] >= 1f ? (int) (minLength * ratio[0]) : minLength;
-            width = Math.max(width, minWidth);
+            width = Math.max(startWidth[0] + (int) delta, 1);
             height = 0; // 控制器按 ratio 从 width 算高度
           }
 

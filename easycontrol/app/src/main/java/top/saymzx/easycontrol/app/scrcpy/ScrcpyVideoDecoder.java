@@ -97,6 +97,20 @@ public class ScrcpyVideoDecoder {
     this.frameRenderedListener = listener;
   }
 
+  // 解码器重建或发出 resetVideo 后：必须等下一个 IDR 关键帧再投喂，避免把无参考链的 P 帧喂给新硬解器（麒麟等易卡死）
+  private volatile boolean waitingForKeyFrame = false;
+  public boolean isWaitingForKeyFrame() { return waitingForKeyFrame; }
+  public void markWaitingForKeyFrame() { waitingForKeyFrame = true; }
+  public void clearWaitingForKeyFrame() { waitingForKeyFrame = false; }
+  // 解码器卡死看门狗状态：记录最近一次解码器有输出帧的时刻与复位冷却
+  private volatile long lastOutputNs = System.nanoTime();
+  private volatile long lastStallResetMs = 0L;
+  private volatile boolean pendingStallReset = false;
+  public boolean consumeStallResetFlag() {
+    if (pendingStallReset) { pendingStallReset = false; return true; }
+    return false;
+  }
+
   private final MediaCodec.Callback callback = new MediaCodec.Callback() {
     @Override
     public void onInputBufferAvailable(@NonNull MediaCodec codec, int inIndex) {
@@ -136,6 +150,7 @@ public class ScrcpyVideoDecoder {
       // 最低延迟渲染 + 音画同步调度：落后声音的帧直接丢弃不送显，提前的帧按目标时刻提交给 SurfaceFlinger
       boolean rendered = false;
       try {
+        lastOutputNs = System.nanoTime();
         Long remotePtsObj = remotePtsByQueuePts.remove(info.presentationTimeUs);
         boolean dropped = false;
         boolean scheduled = false;
@@ -293,6 +308,7 @@ public class ScrcpyVideoDecoder {
         inFlightTimeoutNs = tightPipeline ? IN_FLIGHT_ACQUIRE_TIMEOUT_NS : IN_FLIGHT_NORMAL_TIMEOUT_NS;
         inFlightFrames = 0;
         decodec = built.decoder;
+        waitingForKeyFrame = true;
         try {
           // 关键顺序：先赋值 decodec 再在锁内调用 start()，杜绝 start() 触发的初始 onInputBufferAvailable
           // 因 codec != decodec 被丢弃（丢弃后 MediaCodec 不重发会导致 inputQueue 永久为空、解码卡死）。
@@ -408,7 +424,8 @@ public class ScrcpyVideoDecoder {
   /**
    * 编码重置（旋转/分辨率变化）：用新尺寸与新的 csd 重建解码器。
    */
-  public void reset(int newWidth, int newHeight, ByteBuffer csd0, ByteBuffer csd1) {
+  // synchronized 串行化重建入口：防止串流线程 reset 与 UI 线程 setSurface 并发重建互清 inputQueue 导致永久无输入槽位
+  public synchronized void reset(int newWidth, int newHeight, ByteBuffer csd0, ByteBuffer csd1) {
     try {
       MediaCodec old;
       synchronized (lock) {
@@ -434,7 +451,7 @@ public class ScrcpyVideoDecoder {
   }
 
   // SurfaceView 切换/重建时更换输出 Surface：优先 setOutputSurface，失败则重建解码器
-  public boolean setSurface(Surface newSurface) {
+  public synchronized boolean setSurface(Surface newSurface) {
     if (newSurface == null || !newSurface.isValid()) return false;
     MediaCodec codec;
     synchronized (lock) {
@@ -470,7 +487,8 @@ public class ScrcpyVideoDecoder {
   }
 
   // SurfaceView 的 Surface 销毁：释放当前解码器，避免向失效 Surface 输出；新 Surface 到来再重建
-  public void onSurfaceDestroyed() {
+  public synchronized void onSurfaceDestroyed() {
+    waitingForKeyFrame = true;
     MediaCodec old;
     synchronized (lock) {
       old = decodec;
@@ -512,6 +530,28 @@ public class ScrcpyVideoDecoder {
         codec = decodec;
       }
       if (codec == null) return; // 正在重建，丢弃该帧
+      // 看门狗：若在途名额满且解码器持续 1 秒以上无任何输出帧（硬解器扣住参考帧不吐导致永久 250ms 超时 4fps 死循环），
+      // 立即 flush 清空解码器卡死流水线并请求关键帧复位（3 秒冷却防抖动）。
+      long watchNowNs = System.nanoTime();
+      long nowMs = System.currentTimeMillis();
+      if (maxInFlightFrames > 0 && watchNowNs - lastOutputNs > 1_000_000_000L && nowMs - lastStallResetMs > 3000L) {
+        synchronized (lock) {
+          if (decodec == codec && inFlightFrames >= maxInFlightFrames && watchNowNs - lastOutputNs > 1_000_000_000L) {
+            try { codec.flush(); } catch (Exception ignored) {}
+            inputQueue.clear();
+            decodeStartTime.clear();
+            remotePtsByQueuePts.clear();
+            lastQueueInputNs = 0;
+            resetInFlightFramesLocked();
+            waitingForKeyFrame = true;
+            lastStallResetMs = System.currentTimeMillis();
+            lastOutputNs = System.nanoTime();
+            pendingStallReset = true;
+            android.util.Log.w("Easycontrol_stream", "video decoder stall watchdog flushed codec (inFlight timeout)");
+            return;
+          }
+        }
+      }
       // 阻塞等待可用输入 buffer（替代 sleep(2) 轮询，消除每帧最多 2ms 的轮询延迟）。
       // 用带超时的 poll：解码器重建时 decodec 变 null，超时后重新检查即可退出。
       Integer polled = inputQueue.poll(100, java.util.concurrent.TimeUnit.MILLISECONDS);

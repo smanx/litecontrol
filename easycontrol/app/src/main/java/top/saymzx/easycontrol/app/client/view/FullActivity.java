@@ -401,6 +401,16 @@ public class FullActivity extends Activity implements SensorEventListener {
   }
 
   @Override
+  public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+    super.onConfigurationChanged(newConfig);
+    // 加 configChanges 后旋转不再销毁 Activity/SurfaceView：Surface 与解码器保持复用，仅调整布局方向与显示尺寸
+    ViewTools.setStatusAndNavBar(this);
+    ViewTools.setFullScreen(this);
+    applyNavBarOrientation();
+    if (activityFullBinding != null) activityFullBinding.textureViewLayout.post(this::updateMaxSize);
+  }
+
+  @Override
   public void onMultiWindowModeChanged(boolean isInMultiWindowMode, Configuration newConfig) {
     applyNavBarOrientation();
     activityFullBinding.textureViewLayout.post(this::updateMaxSize);
