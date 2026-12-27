@@ -115,7 +115,7 @@ public class CastActivity extends Activity {
     topBar.setOnBackClickListener(v -> finish());
     topBar.setTitle(deviceName);
     topBar.setSubtitle(subtitleOf(device));
-    topBar.addAction(R.drawable.ui_ic_download, getString(R.string.device_install_apk), v -> showInstallSourceSheet());
+    topBar.addAction(R.drawable.ui_ic_upload, getString(R.string.device_install_apk), v -> showInstallSourceSheet());
     topBar.addAction(R.drawable.ui_ic_edit, getString(R.string.cast_edit_settings), v -> openDeviceDetail());
     b.topBarContainer.addView(topBar);
 
@@ -490,7 +490,7 @@ public class CastActivity extends Activity {
     UiBottomSheetDialog sheet = new UiBottomSheetDialog(this, false)
       .setTitle(getString(R.string.ui_console_install_title));
     LinearLayout rows = UiMenuRows.container(this);
-    UiMenuRows.addAction(rows, R.drawable.ui_ic_download, false,
+    UiMenuRows.addAction(rows, R.drawable.ui_ic_upload, false,
       getString(R.string.install_from_file), null, false, true,
       wrapSheet(sheet, this::pickApkFile));
     UiMenuRows.addAction(rows, R.drawable.ui_ic_apps, false,
