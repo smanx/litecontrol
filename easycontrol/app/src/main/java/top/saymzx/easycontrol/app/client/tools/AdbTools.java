@@ -24,15 +24,26 @@ public class AdbTools {
   public static final ArrayList<Device> devicesList = new ArrayList<>();
   public static final HashMap<String, UsbDevice> usbDevicesList = new HashMap<>();
 
-  // 连接ADB（复用缓存连接）
-  public static Adb connectADB(Device device) throws Exception {
+  // 连接ADB（复用缓存连接）。USB 设备严格复用同一条物理 ADB 会话（多路流靠 localId 复用），避免多实例抢占 USB 端点互相搅乱字节流。
+  public static synchronized Adb connectADB(Device device) throws Exception {
     String addressId = device.isLinkDevice() ? device.address : (device.adbTls ? "tls:" : "") + device.address + ":" + device.adbPort;
     Adb adb = allAdbConnect.get(addressId);
     if (adb == null || adb.isClosed()) {
-      adb = newAdb(device);
+      if (device.isLinkDevice()) {
+        adb = newAdbDirect(device);
+        adb.markUsbShared();
+      } else {
+        adb = newAdbDirect(device);
+      }
       allAdbConnect.put(addressId, adb);
     }
     return adb;
+  }
+
+  // 主动断开并清理某台 USB 设备缓存的共享 ADB 会话（用于 USB 拔出或重连复位）
+  public static synchronized void closeSharedUsbAdb(String address) {
+    Adb old = allAdbConnect.remove(address);
+    if (old != null) old.closeSharedNow();
   }
 
   // 新建一条独立 ADB 连接（不进缓存）。用于 scrcpy 控制通道分离：
@@ -51,7 +62,20 @@ public class AdbTools {
   }
 
   public static Adb newAdb(Device device, int maxData, int socketBufferSize, int readTimeoutMs) throws Exception {
-    if (device.isLinkDevice()) return new Adb(usbDevicesList.get(device.address), AppData.keyPair);
+    if (device.isLinkDevice()) return connectADB(device); // USB 单流物理总线统一走共享会话，不另开独立 USB 通道
+    return newAdbDirect(device, maxData, socketBufferSize, readTimeoutMs);
+  }
+
+  private static Adb newAdbDirect(Device device) throws Exception {
+    return newAdbDirect(device, 0, 0, 0);
+  }
+
+  private static Adb newAdbDirect(Device device, int maxData, int socketBufferSize, int readTimeoutMs) throws Exception {
+    if (device.isLinkDevice()) {
+      UsbDevice usb = usbDevicesList.get(device.address);
+      if (usb == null) throw new Exception("USB 设备未连接或未授权，请重新插拔数据线并允许访问");
+      return new Adb(usb, AppData.keyPair);
+    }
     String ip = PublicTools.getIp(device.address);
     if (device.adbTls) {
       java.security.cert.X509Certificate tlsCert = top.saymzx.easycontrol.app.adb.TlsCertHelper.getOrCreateCert(AppData.keyPair.getPrivateKey());
@@ -88,7 +112,12 @@ public class AdbTools {
         String output = adb.runAdbCmdUtf8("cat " + resultFile + " 2>/dev/null");
         AppData.uiHandler.post(() -> handle.run(output));
       } catch (Exception e) {
-        AppData.uiHandler.post(() -> handle.run(null));
+        String reason = e.getMessage() != null ? e.getMessage() : e.toString();
+        // 把真实失败原因（如缺 ADB 接口、未授权超时）弹给用户，避免只显示笼统「获取应用列表失败」
+        AppData.uiHandler.post(() -> {
+          android.widget.Toast.makeText(AppData.applicationContext, "连接被控失败：" + reason, android.widget.Toast.LENGTH_LONG).show();
+          handle.run(null);
+        });
       }
     }).start();
   }

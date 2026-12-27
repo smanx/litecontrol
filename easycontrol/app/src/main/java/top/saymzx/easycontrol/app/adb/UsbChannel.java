@@ -32,7 +32,9 @@ public class UsbChannel implements AdbChannel {
     // 连接USB设备
     if (AppData.usbManager == null) throw new IOException("not have usbManager");
     usbConnection = AppData.usbManager.openDevice(usbDevice);
-    if (usbConnection == null) return;
+    if (usbConnection == null) {
+      throw new IOException("USB 设备打开失败：请确认已允许轻控访问 USB 设备，并重新插拔数据线");
+    }
     // 查找ADB的接口
     for (int i = 0; i < usbDevice.getInterfaceCount(); i++) {
       UsbInterface tmpUsbInterface = usbDevice.getInterface(i);
@@ -41,7 +43,10 @@ public class UsbChannel implements AdbChannel {
         break;
       }
     }
-    if (usbInterface == null) return;
+    if (usbInterface == null) {
+      try { usbConnection.close(); } catch (Exception ignored) {}
+      throw new IOException("未找到 USB ADB 接口：请在被控手机下拉通知栏把 USB 用途改为「传输文件(MTP)」，关闭「USB 网络共享」，并开启「USB 调试」");
+    }
     // 宣告独占接口
     if (usbConnection.claimInterface(usbInterface, true)) {
       // 查找输入输出端点
@@ -51,36 +56,43 @@ public class UsbChannel implements AdbChannel {
           if (endpoint.getDirection() == UsbConstants.USB_DIR_OUT) endpointOut = endpoint;
           else if (endpoint.getDirection() == UsbConstants.USB_DIR_IN) endpointIn = endpoint;
           if (endpointIn != null && endpointOut != null) {
+            readBackgroundThread.setDaemon(true);
             readBackgroundThread.start();
             return;
           }
         }
       }
     }
-    throw new IOException("有线连接错误");
+    throw new IOException("USB 接口独占失败：接口被占用或缺少批量读写端点");
   }
 
   @Override
-  public void write(ByteBuffer data) throws IOException {
+  public synchronized void write(ByteBuffer data) throws IOException {
     // 此处感谢群友：○_○ 的帮助，ADB通过USB连接时必须头部和载荷分开发送，否则会导致ADB连接重置（官方的实现真差劲，明明可以顺序读取的）
     while (data.remaining() > 0) {
       // 读取头部
       byte[] header = new byte[AdbProtocol.ADB_HEADER_LENGTH];
       data.get(header);
-      usbConnection.bulkTransfer(endpointOut, header, header.length, 1000);
+      int w1 = usbConnection.bulkTransfer(endpointOut, header, header.length, 5000);
+      if (w1 < 0) throw new IOException("USB 头部写入失败（ret=" + w1 + "）");
       // 读取载荷
       int payloadLength = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN).getInt(12);
       if (payloadLength > 0) {
         byte[] payload = new byte[payloadLength];
         data.get(payload);
-        usbConnection.bulkTransfer(endpointOut, payload, payload.length, 1000);
+        int w2 = usbConnection.bulkTransfer(endpointOut, payload, payload.length, 5000);
+        if (w2 < 0) throw new IOException("USB 载荷写入失败（ret=" + w2 + "）");
       }
     }
   }
 
   @Override
   public ByteBuffer read(int size) throws InterruptedException, IOException {
-    return sourceBuffer.read(size);
+    try {
+      return sourceBuffer.readWithTimeout(size, 20000L);
+    } catch (IOException e) {
+      throw new IOException("USB ADB 响应超时或断开：请解锁被控手机，检查是否弹出了「允许 USB 调试吗」授权框并点击允许", e);
+    }
   }
 
   private void readBackground() {
@@ -132,17 +144,20 @@ public class UsbChannel implements AdbChannel {
   public void flush() {
   }
 
+  private final java.util.concurrent.atomic.AtomicBoolean closeGuard = new java.util.concurrent.atomic.AtomicBoolean(false);
+
   @Override
   public void close() {
+    if (!closeGuard.compareAndSet(false, true)) return;
     readBackgroundThread.interrupt();
+    // 立即关闭读缓冲唤醒阻塞消费者；切勿向 USB OUT 端点写垃圾包（会冲垮被控 adbd 的 USB 包流导致整机 USB 重枚举）
+    try { sourceBuffer.close(); } catch (Exception ignored) {}
     try {
-      // 强制让adb执行错误，从而断开重连USB
-      usbConnection.bulkTransfer(endpointOut, new byte[100], 100, 100);
+      usbConnection.close(); // close connection 同时会取消 pending UsbRequest，使 requestWait 退出
     } catch (Exception ignored) {
     }
     try {
       usbConnection.releaseInterface(usbInterface);
-      usbConnection.close();
     } catch (Exception ignored) {
     }
   }

@@ -388,7 +388,17 @@ public class Adb {
     return isClosed;
   }
 
+  // USB 共享会话模式：USB 物理总线只有一条 ADB 命令流，临时任务调 close() 不应关闭整条共享通道
+  private volatile boolean usbSharedMode = false;
+  public void markUsbShared() { this.usbSharedMode = true; }
+
+  public void closeSharedNow() {
+    closeGuard.set(false);
+    close();
+  }
+
   public void close() {
+    if (usbSharedMode) return;
     if (!closeGuard.compareAndSet(false, true)) return;
     isClosed = true;
     handleInThread.interrupt();

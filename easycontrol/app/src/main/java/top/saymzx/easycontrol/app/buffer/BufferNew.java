@@ -26,6 +26,26 @@ public class BufferNew {
     return read(len, null);
   }
 
+  // 带超时读取（USB 通道防永久阻塞）：超时或关闭抛 IOException
+  public ByteBuffer readWithTimeout(int len, long timeoutMs) throws InterruptedException, IOException {
+    if (len < 0 || isClosed) throw new IOException("BufferNew error");
+    byte[] out = new byte[len];
+    int pos = 0;
+    long deadline = System.currentTimeMillis() + timeoutMs;
+    while (pos < len) {
+      long remain = deadline - System.currentTimeMillis();
+      if (remain <= 0) throw new IOException("USB 读取超时");
+      ByteBuffer chunk = dataQueue.pollFirst(remain, java.util.concurrent.TimeUnit.MILLISECONDS);
+      if (chunk == null || isClosed) throw new IOException("USB 读取超时或连接已断开");
+      int n = Math.min(chunk.remaining(), len - pos);
+      chunk.get(out, pos, n);
+      pos += n;
+      sizeBytes.addAndGet(-n);
+      if (chunk.hasRemaining()) dataQueue.offerFirst(chunk);
+    }
+    return ByteBuffer.wrap(out);
+  }
+
   public synchronized ByteBuffer read(int len, Runnable onProgress) throws InterruptedException, IOException {
     if (len < 0 || isClosed) throw new IOException("BufferNew error");
     byte[] bytes = new byte[len];

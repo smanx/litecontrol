@@ -11,6 +11,8 @@ import android.hardware.usb.UsbManager;
 import android.os.Build;
 
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Map;
 
 import top.saymzx.easycontrol.app.adb.UsbChannel;
@@ -27,6 +29,8 @@ public class MyBroadcastReceiver extends BroadcastReceiver {
   public static final String ACTION_CONTROL = "top.saymzx.easycontrol.app.CONTROL";
 
   private DeviceListAdapter deviceListAdapter;
+  // 同一 USB 设备路径的权限请求节流：10 秒内不重复弹系统权限框，防止重枚举时弹窗堆积轰炸
+  private final HashMap<String, Long> usbReqTimestamps = new HashMap<>();
 
   // 注册广播
   @SuppressLint("UnspecifiedRegisterReceiverFlag")
@@ -77,6 +81,12 @@ public class MyBroadcastReceiver extends BroadcastReceiver {
     UsbDevice usbDevice = intent.getParcelableExtra(UsbManager.EXTRA_DEVICE);
     if (usbDevice == null || AppData.usbManager == null) return;
     if (!AppData.usbManager.hasPermission(usbDevice)) {
+      long now = System.currentTimeMillis();
+      synchronized (usbReqTimestamps) {
+        Long last = usbReqTimestamps.get(usbDevice.getDeviceName());
+        if (last != null && now - last < 10000L) return; // 10 秒内已发起过请求，忽略重复触发
+        usbReqTimestamps.put(usbDevice.getDeviceName(), now);
+      }
       Intent usbPermissionIntent = new Intent(ACTION_USB_PERMISSION);
       usbPermissionIntent.setPackage(AppData.applicationContext.getPackageName());
       PendingIntent permissionIntent = PendingIntent.getBroadcast(context, 1, usbPermissionIntent, Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? PendingIntent.FLAG_MUTABLE : 0);
@@ -86,6 +96,15 @@ public class MyBroadcastReceiver extends BroadcastReceiver {
 
   public synchronized void updateUSB() {
     if (AppData.usbManager == null) return;
+    ArrayList<String> removedKeys = new ArrayList<>();
+    for (String k : AdbTools.usbDevicesList.keySet()) {
+      boolean stillPresent = false;
+      for (UsbDevice d : AppData.usbManager.getDeviceList().values()) {
+        if (d != null && k.equals(d.getSerialNumber())) { stillPresent = true; break; }
+      }
+      if (!stillPresent) removedKeys.add(k);
+    }
+    for (String k : removedKeys) AdbTools.closeSharedUsbAdb(k);
     AdbTools.usbDevicesList.clear();
     for (Map.Entry<String, UsbDevice> entry : AppData.usbManager.getDeviceList().entrySet()) {
       UsbDevice usbDevice = entry.getValue();
@@ -108,15 +127,11 @@ public class MyBroadcastReceiver extends BroadcastReceiver {
   }
 
   public synchronized void resetUSB() {
-    if (AppData.usbManager == null) return;
-    try {
-      for (Map.Entry<String, UsbDevice> entry : AppData.usbManager.getDeviceList().entrySet()) {
-        UsbDevice usbDevice = entry.getValue();
-        if (usbDevice == null) return;
-        if (AppData.usbManager.hasPermission(usbDevice)) new UsbChannel(usbDevice).close();
-      }
-    } catch (Exception ignored) {
+    // 清理缓存的共享 USB ADB 会话即可；切勿为了「复位」去 new UsbChannel 强开再写垃圾包导致 USB 重枚举
+    for (String key : new ArrayList<>(AdbTools.usbDevicesList.keySet())) {
+      AdbTools.closeSharedUsbAdb(key);
     }
+    updateUSB();
   }
 
 }
