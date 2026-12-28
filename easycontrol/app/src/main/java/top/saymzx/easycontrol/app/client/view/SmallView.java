@@ -332,6 +332,9 @@ public class SmallView extends ViewOutlineProvider {
       }
     } catch (Exception ignored) {}
     hideMenu();
+    if (target) {
+      top.saymzx.easycontrol.app.client.tools.KeyboardImeHelper.maybePromptAdbKeyboardOnSwitch(device, AppData.mainActivity, true, clientController);
+    }
     if (device.castMode == top.saymzx.easycontrol.app.entity.CastMode.MIRROR) {
       device.useLocalKeyboard = target;
       smallView.editText.setLocalKeyboardMode(target);

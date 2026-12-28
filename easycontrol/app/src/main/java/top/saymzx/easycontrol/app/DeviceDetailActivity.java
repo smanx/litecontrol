@@ -68,6 +68,8 @@ public class DeviceDetailActivity extends Activity {
   private int currentTab = 0;
 
   private SettingInputRow nameInput, addressInput, portInput;
+  private TextView adbKbDetailText;
+  private boolean adbKbRowInstalling = false;
   private SettingInputRow widthInput, heightInput, ppiInput;
   private SettingInputRow connectDelayInput, closeDelayInput, residentMinutesInput, residentMaxInput;
 
@@ -285,6 +287,7 @@ public class DeviceDetailActivity extends Activity {
   protected void onResume() {
     super.onResume();
     ViewTools.recreateIfLocaleChanged(this);
+    if (adbKbDetailText != null) refreshAdbKbRowStatus();
   }
 
   private boolean isAppMode() { return configPkg != null; }
@@ -391,6 +394,7 @@ public class DeviceDetailActivity extends Activity {
 
       addSwitch(identity, R.string.device_local_keyboard, R.string.device_local_keyboard_detail,
         device.useLocalKeyboard, v -> device.useLocalKeyboard = v);
+      addAdbKeyboardRow(identity);
       addUuidRow(identity);
     }
 
@@ -692,6 +696,62 @@ public class DeviceDetailActivity extends Activity {
       .init(initial, listener);
     card.addRow(row);
     return row;
+  }
+
+  private void addAdbKeyboardRow(UiCardGroup card) {
+    UiActionRowBinding bRow = UiActionRowBinding.inflate(getLayoutInflater(), card, false);
+    bRow.getRoot().setBackground(UiTheme.ripple(UiTheme.surface(this), UiTheme.dp(this, 12f),
+      UiTheme.color(this, R.color.ui_ripple_neutral)));
+    bRow.iconBox.setVisibility(View.GONE);
+    bRow.check.setVisibility(View.GONE);
+    bRow.trailingSwitch.setVisibility(View.GONE);
+    bRow.arrow.setVisibility(View.VISIBLE);
+    bRow.title.setText(R.string.ui_adbkb_row_title);
+    bRow.title.setTextColor(UiTheme.text(this));
+    bRow.detail.setVisibility(View.VISIBLE);
+    bRow.detail.setText(R.string.ui_adbkb_checking);
+    bRow.detail.setTextColor(UiTheme.textSecondary(this));
+    adbKbDetailText = bRow.detail;
+    bRow.getRoot().setOnClickListener(v -> {
+      if (adbKbRowInstalling) {
+        Toast.makeText(this, R.string.ui_adbkb_installing, Toast.LENGTH_SHORT).show();
+        return;
+      }
+      // 先实时确认是否已安装；已安装则仅刷新状态并提示，未安装则走一键安装
+      top.saymzx.easycontrol.app.client.tools.KeyboardImeHelper.checkAdbKeyboardInstalledAsync(device, true, installed -> {
+        if (isFinishing() || isDestroyed()) return;
+        if (installed) {
+          refreshAdbKbRowStatus();
+          Toast.makeText(this, R.string.ui_adbkb_toast_installed_already, Toast.LENGTH_SHORT).show();
+          return;
+        }
+        adbKbRowInstalling = true;
+        if (adbKbDetailText != null) adbKbDetailText.setText(R.string.ui_adbkb_installing);
+        Toast.makeText(this, R.string.ui_adbkb_installing, Toast.LENGTH_SHORT).show();
+        top.saymzx.easycontrol.app.client.tools.KeyboardImeHelper.installAdbKeyboardAsync(device, null, (ok, detail) -> {
+          adbKbRowInstalling = false;
+          if (isFinishing() || isDestroyed()) return;
+          refreshAdbKbRowStatus();
+          if (ok) {
+            Toast.makeText(this, R.string.ui_adbkb_install_ok, Toast.LENGTH_SHORT).show();
+          } else {
+            String msg = getString(R.string.ui_adbkb_install_fail);
+            if (detail != null && !detail.isEmpty()) msg = msg + "\n" + detail;
+            Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+          }
+        });
+      });
+    });
+    card.addRow(bRow.getRoot());
+    refreshAdbKbRowStatus();
+  }
+
+  private void refreshAdbKbRowStatus() {
+    if (adbKbDetailText == null || device == null) return;
+    top.saymzx.easycontrol.app.client.tools.KeyboardImeHelper.checkAdbKeyboardInstalledAsync(device, true, installed -> {
+      if (isFinishing() || isDestroyed() || adbKbDetailText == null || adbKbRowInstalling) return;
+      adbKbDetailText.setText(installed ? R.string.ui_adbkb_status_installed : R.string.ui_adbkb_status_missing);
+    });
   }
 
   private void addUuidRow(UiCardGroup card) {

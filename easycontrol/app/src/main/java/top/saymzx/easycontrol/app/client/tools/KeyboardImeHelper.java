@@ -1,5 +1,13 @@
 package top.saymzx.easycontrol.app.client.tools;
 
+import android.app.Activity;
+import android.content.Context;
+import android.content.DialogInterface;
+import android.content.SharedPreferences;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -8,10 +16,13 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+import top.saymzx.easycontrol.app.BuildConfig;
 import top.saymzx.easycontrol.app.R;
 import top.saymzx.easycontrol.app.adb.Adb;
 import top.saymzx.easycontrol.app.entity.AppData;
 import top.saymzx.easycontrol.app.entity.Device;
+import top.saymzx.easycontrol.app.ui.UiBottomSheetDialog;
+import top.saymzx.easycontrol.app.ui.UiTheme;
 
 /**
  * 主屏镜像（display 0）本机键盘模式下「远端不弹键盘、输入框焦点完整保留」方案。
@@ -37,6 +48,263 @@ public final class KeyboardImeHelper {
   private static final Set<String> runningKeys = ConcurrentHashMap.newKeySet();
   private static final Set<String> pushedJarDevices = ConcurrentHashMap.newKeySet();
   private static volatile long lastHealStamp = 0L;
+
+  // ===== 集成 ADB Keyboard（内置 APK 一键安装 + 非强制引导）=====
+  private static final String ADB_KB_PKG = "com.android.adbkeyboard";
+  private static final String PREF_KB = "keyboard_ime";
+  private static final long INSTALL_CACHE_TTL_MS = 30_000L;
+  private static final Map<String, Boolean> installedCache = new ConcurrentHashMap<>();
+  private static final Map<String, Long> installedCacheAt = new ConcurrentHashMap<>();
+  private static final Set<String> installingKeys = ConcurrentHashMap.newKeySet();
+  // 本次 App 运行期间用户通过 X / 外部点击关闭提示的设备（不持久化，重启 App 后仍可再引导一次）
+  private static final Set<String> promptClosedSessionKeys = ConcurrentHashMap.newKeySet();
+
+  public interface BoolCallback { void onResult(boolean value); }
+  public interface InstallCallback { void onResult(boolean ok, String detail); }
+
+  private static SharedPreferences kbPrefs() {
+    return AppData.applicationContext.getSharedPreferences(PREF_KB, Context.MODE_PRIVATE);
+  }
+
+  private static String deviceStoreKey(Device device) {
+    String u = device.getOriginUuid();
+    if (u == null || u.isEmpty()) u = device.uuid != null ? device.uuid : device.address;
+    return u;
+  }
+
+  private static boolean isAdbKbPromptDismissed(Device device) {
+    String k = deviceStoreKey(device);
+    if (k == null) return true;
+    try {
+      if (kbPrefs().getBoolean("adbkb_dismissed_" + k, false)) return true;
+    } catch (Exception ignored) {}
+    return promptClosedSessionKeys.contains(k);
+  }
+
+  private static void persistAdbKbDismissed(Device device, boolean dismissed) {
+    String k = deviceStoreKey(device);
+    if (k == null) return;
+    try {
+      kbPrefs().edit().putBoolean("adbkb_dismissed_" + k, dismissed).apply();
+    } catch (Exception ignored) {}
+  }
+
+  private static void postUi(Runnable r) {
+    if (AppData.uiHandler != null) AppData.uiHandler.post(r);
+    else new android.os.Handler(android.os.Looper.getMainLooper()).post(r);
+  }
+
+  // 异步检查被控是否已安装 ADB Keyboard（默认缓存 30 秒；forceRefresh=true 强制重查），回调在主线程
+  public static void checkAdbKeyboardInstalledAsync(Device device, boolean forceRefresh, BoolCallback cb) {
+    if (device == null) {
+      postUi(() -> { if (cb != null) cb.onResult(false); });
+      return;
+    }
+    final String key = device.uuid != null ? device.uuid : device.address;
+    Long at = installedCacheAt.get(key);
+    Boolean cached = installedCache.get(key);
+    if (!forceRefresh && cached != null && at != null && System.currentTimeMillis() - at < INSTALL_CACHE_TTL_MS) {
+      postUi(() -> { if (cb != null) cb.onResult(cached); });
+      return;
+    }
+    Thread t = new Thread(() -> {
+      Adb adb = null;
+      boolean installed = false;
+      try {
+        adb = AdbTools.newAdb(device);
+        String out = adb.runAdbCmd("pm path " + ADB_KB_PKG);
+        installed = out != null && out.contains("package:");
+      } catch (Exception ignored) {
+      } finally {
+        closeAdb(adb);
+      }
+      installedCache.put(key, installed);
+      installedCacheAt.put(key, System.currentTimeMillis());
+      final boolean res = installed;
+      postUi(() -> { if (cb != null) cb.onResult(res); });
+    }, "lc-adbkb-check");
+    t.setDaemon(true);
+    t.start();
+  }
+
+  // 手动切换为本机键盘时的非强制引导：仅当被控未安装且用户未选择「暂不安装」时弹出
+  public static void maybePromptAdbKeyboardOnSwitch(Device device, Activity hostActivity, boolean overlayWindow, ClientController activeController) {
+    if (device == null || isAdbKbPromptDismissed(device)) return;
+    checkAdbKeyboardInstalledAsync(device, false, installed -> {
+      if (installed || isAdbKbPromptDismissed(device)) return;
+      try {
+        final Context ctx;
+        if (overlayWindow) {
+          // 小窗为悬浮窗，与 QuickSwitchAppDialog 一致使用 MainActivity 上下文 + overlayWindow=true
+          if (AppData.mainActivity == null || AppData.mainActivity.isFinishing()) return;
+          ctx = AppData.mainActivity;
+        } else {
+          if (hostActivity == null || hostActivity.isFinishing()) return;
+          ctx = hostActivity;
+        }
+        final UiBottomSheetDialog sheet = new UiBottomSheetDialog(ctx, overlayWindow)
+          .setTitle(ctx.getString(R.string.ui_adbkb_prompt_title))
+          .setCloseVisible(true);
+
+        TextView body = new TextView(ctx);
+        body.setText(ctx.getString(R.string.ui_adbkb_prompt_msg));
+        body.setTextSize(14.5f);
+        body.setTextColor(UiTheme.text(ctx));
+        body.setLineSpacing(0f, 1.25f);
+        int px = UiTheme.dp(ctx, 20f);
+        body.setPadding(px, UiTheme.dp(ctx, 2f), px, UiTheme.dp(ctx, 6f));
+        sheet.setScrollContent(body, 300f);
+
+        final boolean[] handled = {false};
+        sheet.addButton(ctx.getString(R.string.ui_adbkb_btn_install), UiBottomSheetDialog.BUTTON_PRIMARY, dialog -> {
+          handled[0] = true;
+          persistAdbKbDismissed(device, false);
+          Toast.makeText(AppData.applicationContext, R.string.ui_adbkb_installing, Toast.LENGTH_SHORT).show();
+          installAdbKeyboardAsync(device, activeController, (ok, detail) -> {
+            if (ok) {
+              Toast.makeText(AppData.applicationContext, R.string.ui_adbkb_install_ok, Toast.LENGTH_SHORT).show();
+            } else {
+              Context app = AppData.applicationContext;
+              String msg = app.getString(R.string.ui_adbkb_install_fail);
+              if (detail != null && !detail.isEmpty()) msg = msg + "\n" + detail;
+              Toast.makeText(app, msg, Toast.LENGTH_LONG).show();
+            }
+          });
+          return true;
+        });
+        sheet.addButton(ctx.getString(R.string.ui_adbkb_btn_not_now), UiBottomSheetDialog.BUTTON_SECONDARY, dialog -> {
+          handled[0] = true;
+          persistAdbKbDismissed(device, true);
+          return true;
+        });
+        sheet.setOnDismissListener((DialogInterface d) -> {
+          if (!handled[0]) {
+            // 点 X / 外部 / 返回取消：本次 App 运行内不再自动弹，不持久化写入
+            String k = deviceStoreKey(device);
+            if (k != null) promptClosedSessionKeys.add(k);
+          }
+        });
+        sheet.show();
+      } catch (Exception e) {
+        Toast.makeText(AppData.applicationContext, R.string.ui_adbkb_prompt_title, Toast.LENGTH_SHORT).show();
+      }
+    });
+  }
+
+  // 一键安装内置的 ADB Keyboard APK 到被控并启用输入法；成功且当前会话处于本机键盘模式时立即切换生效
+  public static void installAdbKeyboardAsync(Device device, ClientController activeController, InstallCallback cb) {
+    if (device == null) {
+      postUi(() -> { if (cb != null) cb.onResult(false, ""); });
+      return;
+    }
+    final String key = device.uuid != null ? device.uuid : device.address;
+    if (!installingKeys.add(key)) {
+      // 同一设备已有安装任务在跑：只提示正在安装，不触发失败回调误导用户
+      postUi(() -> Toast.makeText(AppData.applicationContext, R.string.ui_adbkb_installing, Toast.LENGTH_SHORT).show());
+      return;
+    }
+    Thread t = new Thread(() -> {
+      Adb pushAdb = null, installAdb = null, checkAdb = null;
+      boolean ok = false;
+      String errDetail = "";
+      String remoteApk = "/data/local/tmp/lc_adb_keyboard_" + BuildConfig.VERSION_CODE + ".apk";
+      final String[] installOut = new String[1];
+      final Object finishLock = new Object();
+      final boolean[] finished = {false};
+      try {
+        // 1. 推送内置 APK 到被控临时目录（独立连接）
+        pushAdb = AdbTools.newAdb(device);
+        pushAdb.runAdbCmd("rm -f " + remoteApk);
+        InputStream in = AppData.applicationContext.getResources().openRawResource(R.raw.adb_keyboard);
+        pushAdb.pushFile(in, remoteApk, null);
+        closeAdb(pushAdb);
+        pushAdb = null;
+
+        // 2. 独立连接执行 pm install：ColorOS/MIUI 等 ROM 可能拉起被控端安装确认页并挂起等待用户点击，
+        //    因此不让它阻塞结果轮询连接
+        installAdb = AdbTools.newAdb(device);
+        final Adb iadb = installAdb;
+        Thread it = new Thread(() -> {
+          try {
+            installOut[0] = iadb.runAdbCmd("pm install -r " + remoteApk);
+          } catch (Exception e) {
+            installOut[0] = "EX:" + (e.getMessage() != null ? e.getMessage() : "");
+          } finally {
+            synchronized (finishLock) { finished[0] = true; finishLock.notifyAll(); }
+          }
+        }, "lc-adbkb-pm");
+        it.setDaemon(true);
+        it.start();
+
+        // 3. 使用独立查询连接轮询 pm path：一旦远端确认完成（或原生系统秒装完成）立即感知成功
+        checkAdb = AdbTools.newAdb(device);
+        long deadline = System.currentTimeMillis() + 60_000L;
+        while (System.currentTimeMillis() < deadline) {
+          try { Thread.sleep(1500); } catch (InterruptedException ie) { break; }
+          String pathOut = null;
+          try {
+            pathOut = checkAdb.runAdbCmd("pm path " + ADB_KB_PKG);
+          } catch (Exception e) {
+            closeAdb(checkAdb);
+            try { checkAdb = AdbTools.newAdb(device); } catch (Exception ignored) {}
+            continue;
+          }
+          if (pathOut != null && pathOut.contains("package:")) {
+            ok = true;
+            break;
+          }
+          synchronized (finishLock) {
+            // pm 明确返回 Failure（非超时异常 EX:）且包仍未装上：立即报错退出，无需空等
+            if (finished[0] && installOut[0] != null && !installOut[0].startsWith("EX:")
+                && installOut[0].contains("Failure")) {
+              String[] lines = installOut[0].trim().split("\n");
+              String last = lines.length > 0 ? lines[lines.length - 1].trim() : installOut[0].trim();
+              errDetail = last.length() > 100 ? last.substring(0, 100) : last;
+              break;
+            }
+          }
+        }
+        if (ok) {
+          try { checkAdb.runAdbCmd("ime enable " + ADB_IME); } catch (Exception ignored) {}
+          installedCache.put(key, true);
+          installedCacheAt.put(key, System.currentTimeMillis());
+          persistAdbKbDismissed(device, false);
+        } else if (errDetail.isEmpty()) {
+          errDetail = AppData.applicationContext.getString(R.string.ui_adbkb_confirm_timeout_hint);
+        }
+      } catch (Exception e) {
+        errDetail = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+        if (errDetail.length() > 100) errDetail = errDetail.substring(0, 100);
+      } finally {
+        closeAdb(pushAdb);
+        closeAdb(installAdb);
+        closeAdb(checkAdb);
+        // 用全新独立连接清理临时安装包，确保前面任何超时/阻塞都不影响 rm -f 执行
+        Adb cleanAdb = null;
+        try {
+          cleanAdb = AdbTools.newAdb(device);
+          cleanAdb.runAdbCmd("rm -f " + remoteApk);
+        } catch (Exception ignored) {} finally {
+          closeAdb(cleanAdb);
+        }
+        installingKeys.remove(key);
+      }
+      final boolean resOk = ok;
+      final String resDetail = errDetail;
+      // 若调用方传入了当前活跃会话的 Controller 且仍处于本机键盘模式，安装成功后立即切换到 ADB Keyboard 生效
+      if (resOk && activeController != null) {
+        try {
+          Device cd = activeController.getDevice();
+          if (cd != null && cd.useLocalKeyboard) {
+            applyMirrorForMode(cd, true, activeController.getRemoteSdk(), activeController);
+          }
+        } catch (Exception ignored) {}
+      }
+      postUi(() -> { if (cb != null) cb.onResult(resOk, resDetail); });
+    }, "lc-adbkb-install");
+    t.setDaemon(true);
+    t.start();
+  }
 
   private KeyboardImeHelper() {}
 
@@ -194,7 +462,7 @@ public final class KeyboardImeHelper {
         }
         activeLocalAddresses.add(device.address);
         adb.runAdbCmd("ime enable " + ADB_IME + "; ime set " + ADB_IME);
-        policyHideApplied.remove(key);
+        // 若之前走过 setDisplayImePolicy(HIDE) 兜底分支，保留 policyHideApplied 记录以便 restoreRemoteIme 时还原策略
         return;
       }
 

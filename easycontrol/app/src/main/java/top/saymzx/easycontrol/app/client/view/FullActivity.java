@@ -458,6 +458,9 @@ public class FullActivity extends Activity implements SensorEventListener {
       }
     } catch (Exception ignored) {}
     hideMenu();
+    if (target) {
+      top.saymzx.easycontrol.app.client.tools.KeyboardImeHelper.maybePromptAdbKeyboardOnSwitch(device, this, false, clientController);
+    }
     // 主屏镜像通过 IWindowManager 策略动态切换远端键盘显隐，无需重连视频流，切换即时生效且画面不断
     if (device.castMode == top.saymzx.easycontrol.app.entity.CastMode.MIRROR) {
       device.useLocalKeyboard = target;
