@@ -20,8 +20,8 @@ import top.saymzx.easycontrol.app.ui.UiTheme;
  * - 全屏 FullActivity 与小窗 SmallView 共用同一套分组面板。
  * - 分组：窗口模式 / 画面与设备 / 导航与应用；每个操作带线性图标 + 中文/英文文字标签。
  * - 保留模式显隐规则：
- *   1) 仅镜像显示首个「转单应用」且隐藏末尾「快速切换应用」；
- *   2) 单应用与空扩展屏隐藏首个「转单应用」，在末尾显示「快速切换应用」。
+ *   1) 镜像显示首个「转单应用」，导航与应用行显示 返回/主页/最近任务/隐藏导航，不显示「快速切换」；
+ *   2) 单应用与空扩展屏隐藏首个「转单应用」，导航与应用行显示 返回/隐藏导航/快速切换。
  * - 所有子控件 focusable=false，避免抢走 FullActivity 隐藏输入框的按键焦点。
  * - 关闭时必须由宿主把外层容器设为 GONE（本类只提供视图，不驻留后台帧开销）。
  */
@@ -180,15 +180,26 @@ public class CastControlPanel {
     lightTile = addTile(context, row2, R.drawable.ui_ic_sun, context.getString(R.string.ui_panel_light_off),
       STYLE_NORMAL, listener::onToggleLight);
 
-    // ===== 分组 3：导航与应用（镜像 / 空扩展屏 / 单应用统一：返回 / 隐藏导航 / 快速切换 一行，隐藏主页与最近任务） =====
+    // ===== 分组 3：导航与应用（按投屏类型区分两套菜单） =====
     addGroupLabel(context, R.string.ui_panel_group_nav);
     LinearLayout row3 = addRow(context);
     addTile(context, row3, R.drawable.ui_ic_back, context.getString(R.string.ui_panel_back),
       STYLE_NORMAL, listener::onNavBack);
-    navBarTile = addTile(context, row3, R.drawable.ui_ic_navbar, context.getString(R.string.ui_panel_hide_nav),
-      STYLE_NORMAL, listener::onToggleNavBar);
-    addTile(context, row3, R.drawable.ui_ic_apps,
-      context.getString(R.string.ui_panel_quick_switch), STYLE_ACCENT, listener::onQuickSwitchApp);
+    if (isMirror) {
+      // 镜像投屏：返回 / 主页 / 最近任务 / 隐藏导航（4 列网格对齐上方两行），不提供快速切换
+      addTile(context, row3, R.drawable.ui_ic_home, context.getString(R.string.ui_panel_home),
+        STYLE_NORMAL, listener::onNavHome);
+      addTile(context, row3, R.drawable.ui_ic_recents, context.getString(R.string.ui_panel_recents),
+        STYLE_NORMAL, listener::onNavRecents);
+      navBarTile = addTile(context, row3, R.drawable.ui_ic_navbar, context.getString(R.string.ui_panel_hide_nav),
+        STYLE_NORMAL, listener::onToggleNavBar);
+    } else {
+      // 扩展屏 / 单应用：返回 / 隐藏导航 / 快速切换
+      navBarTile = addTile(context, row3, R.drawable.ui_ic_navbar, context.getString(R.string.ui_panel_hide_nav),
+        STYLE_NORMAL, listener::onToggleNavBar);
+      addTile(context, row3, R.drawable.ui_ic_apps,
+        context.getString(R.string.ui_panel_quick_switch), STYLE_ACCENT, listener::onQuickSwitchApp);
+    }
   }
 
   public View getRootView() { return rootView; }
