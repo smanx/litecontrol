@@ -56,6 +56,9 @@ public class ScrcpyStream {
   public String effectiveVideoCodec = "h264";
   // 本次服务端启动时刻（目标本地时间 MM-DD HH:MM:SS），供失败时过滤目标 logcat 只看本次启动后的报错
   public volatile String serverLaunchStamp = "";
+  // 本次会话使用的远端键盘显示策略：hide / local / default（供面板切换键盘时判断是否需要重连流）
+  public volatile String imePolicyUsed = "default";
+  public volatile int remoteSdk = -1;
   // 本次会话使用的「驻留虚拟屏」displayId（单应用防重启模式；>0 表示非 new_display，而是 display_id 镜像已有驻留屏）
   public volatile int residentVdDisplayId = -1;
 
@@ -309,14 +312,29 @@ public class ScrcpyStream {
         if (dpi > 0) nd.append('/').append(dpi);
         cmd.append(nd).append(" ");
       }
-      // 让被控软键盘在虚拟屏本地显示（scrcpy display_ime_policy=local）：默认 fallback 策略会把键盘弹到物理主屏 display 0，
-      // 导致单应用画面里看不到远端键盘。仅 Android 10+ 支持该策略，低版本不传。
-      try {
-        int sdk = Integer.parseInt(adb.runAdbCmd("getprop ro.build.version.sdk").trim());
-        if (sdk >= 29) cmd.append("display_ime_policy=local ");
-      } catch (Exception ignored) {}
       // 不锁定捕获方向：让应用按自身方向显示（竖屏应用竖着显示、横屏应用横着显示），实现自适应。
     }
+    // 远端键盘显示策略（scrcpy display_ime_policy）：
+    // - 本机键盘模式且被控 Android 12+（API 31）：hide，让远端键盘完全不弹（只收文本/按键注入，绝不双键盘）；
+    // - 本机键盘模式但被控 Android 10/11，或非镜像默认远端键盘：local，让键盘在当前 display 本地显示（单应用虚拟屏可见）；
+    // - 镜像默认远端键盘：不传，保持原生默认行为。Android <10 不支持策略则不传。
+    try {
+      int sdk = Integer.parseInt(adb.runAdbCmd("getprop ro.build.version.sdk").trim());
+      this.remoteSdk = sdk;
+      // 非镜像（单应用/扩展屏）的 display_ime_policy 恒为 local（0）：保证远端键盘稳定画在当前虚拟屏里，
+      // 本机键盘模式下的远端键盘压制改由无界面 ADB Keyboard 承担，避免 ColorOS 上切 hide 后 getDisplayImePolicy 恒为 0 导致策略残留错乱。
+      // 这样切换本机/远端键盘策略值不变，无需重连流，秒切生效。
+      if (!isMirror && sdk >= 29) {
+        cmd.append("display_ime_policy=local ");
+        imePolicyUsed = "local";
+      } else if (device.useLocalKeyboard && sdk >= 31) {
+        cmd.append("display_ime_policy=hide ");
+        imePolicyUsed = "hide";
+      } else if (device.useLocalKeyboard && sdk >= 29) {
+        cmd.append("display_ime_policy=local ");
+        imePolicyUsed = "local";
+      }
+    } catch (Exception ignored) {}
     // 用持续 shell 写入启动（保持 shell 连接打开，server 才能存活），这是本项目验证过的方式
     serverShell = adb.getShell();
     try {

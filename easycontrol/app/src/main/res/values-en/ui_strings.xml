@@ -75,6 +75,12 @@
   <string name="ui_err_pair_target">Enter the pairing address as IP:port from the dialog</string>
   <string name="ui_err_pair_code">Enter the pairing code (6 digits) shown in the dialog</string>
   <string name="device_adb_tls">Native wireless debugging (TLS)</string>
+  <string name="device_local_keyboard">Prefer local keyboard</string>
+  <string name="device_local_keyboard_detail">Off by default: tapping shows the remote keyboard. When on, tapping shows your local keyboard and text is synced to the remote field (CJK via paste, ASCII via direct text), while the remote keyboard stays hidden.</string>
+  <string name="ui_kb_toast_local">Switched to local keyboard</string>
+  <string name="ui_kb_toast_remote">Switched to remote keyboard</string>
+  <string name="ui_kb_desc_local">Local keyboard active (tap for remote keyboard)</string>
+  <string name="ui_kb_desc_remote">Remote keyboard active (tap for local keyboard)</string>
   <string name="device_adb_tls_detail">Connect via the random TLS port authorized by pairing code; turn off for classic TCP port 5555</string>
   <string name="ui_add_tab_usb">USB</string>
   <string name="ui_save_and_config">Save &amp; configure</string>

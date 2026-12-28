@@ -4,7 +4,7 @@
   android:layout_width="wrap_content"
   android:layout_height="wrap_content">
 
-  <EditText
+  <top.saymzx.easycontrol.app.client.view.RemoteInputEditText
     android:id="@+id/edit_text"
     android:layout_width="10dp"
     android:layout_height="10dp"

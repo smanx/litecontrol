@@ -202,31 +202,163 @@ public class SmallView extends ViewOutlineProvider {
     top.saymzx.easycontrol.app.helper.ScreenOnManager.release();
   }
 
+  private float touchDownX, touchDownY;
+  private long touchDownTime = 0L;
+  private boolean kbMovedForAvoidance = false;
+  private int kbSavedY = 0;
+
   // 设置焦点监听
   @SuppressLint("ClickableViewAccessibility")
   private void setFloatVideoListener() {
     smallView.getRoot().setOnTouchHandle(event -> {
-      if (event.getAction() == MotionEvent.ACTION_DOWN)
+      if (event.getAction() == MotionEvent.ACTION_DOWN) {
         top.saymzx.easycontrol.app.helper.ScreenOnManager.touch();
-      // 手势结束后置顶当前操控的窗口：bringOverlayToFront 内部仅当多窗口并存时才真正置顶
-      // （单窗口跳过，避免 removeView+addView 重建 InputChannel 造成窗口假死）。
-      // 必须在 ACTION_UP 且 post 到下一消息循环，避免 ACTION_DOWN 重建窗口破坏正在进行的 touch target。
+        touchDownX = event.getRawX(); touchDownY = event.getRawY();
+        touchDownTime = System.currentTimeMillis();
+      }
+      // 手势结束后置顶当前操控的窗口
       if (event.getAction() == MotionEvent.ACTION_UP || event.getAction() == MotionEvent.ACTION_CANCEL) {
         smallView.getRoot().post(() -> bringOverlayToFront(smallView.getRoot(), smallViewParams));
       }
       if (event.getAction() == MotionEvent.ACTION_OUTSIDE) {
         if (device.smallToMiniOnRunning) clientController.handleAction("changeToMini", ByteBuffer.wrap("changeToSmall".getBytes()), 0);
         else if (smallViewParams.flags != LayoutParamsFlagNoFocus) {
+          if (device.useLocalKeyboard) smallView.editText.hideSoftKeyboard();
           smallView.editText.clearFocus();
           smallViewParams.flags = LayoutParamsFlagNoFocus;
           AppData.windowManager.updateViewLayout(smallView.getRoot(), smallViewParams);
         }
-      } else if (smallViewParams.flags != LayoutParamsFlagFocus) {
-        smallViewParams.flags = LayoutParamsFlagFocus;
-        AppData.windowManager.updateViewLayout(smallView.getRoot(), smallViewParams);
-        smallView.editText.requestFocus();
+      } else {
+        if (smallViewParams.flags != LayoutParamsFlagFocus) {
+          smallViewParams.flags = LayoutParamsFlagFocus;
+          AppData.windowManager.updateViewLayout(smallView.getRoot(), smallViewParams);
+          smallView.editText.requestFocus();
+        }
+        // 本机键盘模式下：单击画面后先查被控是否真聚焦了输入框（mInputShown=true），浏览/翻页不弹本机键盘
+        if (device.useLocalKeyboard && event.getAction() == MotionEvent.ACTION_UP) {
+          float dx = event.getRawX() - touchDownX, dy = event.getRawY() - touchDownY;
+          int slop = android.view.ViewConfiguration.get(smallView.getRoot().getContext()).getScaledTouchSlop();
+          if (dx * dx + dy * dy < slop * slop && System.currentTimeMillis() - touchDownTime < 600L) {
+            smallView.getRoot().removeCallbacks(smallAutoKbTask);
+            smallView.getRoot().postDelayed(smallAutoKbTask, 380L);
+          }
+        }
       }
     });
+    initKeyboardAvoidanceForSmallView();
+    top.saymzx.easycontrol.app.client.tools.KeyboardImeHelper.applyMirrorForMode(device, device.useLocalKeyboard, clientController.getRemoteSdk(), clientController);
+  }
+
+  private final Runnable smallAutoKbTask = () -> {
+    final Device dev = clientController.getDevice();
+    if (dev == null || !dev.useLocalKeyboard || smallView == null) return;
+    new Thread(() -> {
+      final boolean wanted = top.saymzx.easycontrol.app.client.tools.KeyboardImeHelper.isRemoteImeRequested(dev);
+      AppData.uiHandler.post(() -> {
+        Device d = clientController.getDevice();
+        if (d != null && d.useLocalKeyboard && smallView != null && wanted) {
+          smallView.editText.showSoftKeyboard();
+        }
+      });
+    }).start();
+  };
+
+  // 小窗防遮挡：本机键盘弹出时把小窗整体上移到键盘上方（临时偏移不持久化），收起后恢复原位置
+  private void initKeyboardAvoidanceForSmallView() {
+    try {
+      smallViewParams.softInputMode = android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        | android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN;
+      smallView.getRoot().setOnApplyWindowInsetsListener((v, insets) -> {
+        applySmallKeyboardAvoidance(Math.max(insets.getSystemWindowInsetBottom(), computeKbHeightByVisibleFrame()));
+        return insets;
+      });
+      smallView.getRoot().getViewTreeObserver().addOnGlobalLayoutListener(() -> {
+        if (smallView != null) applySmallKeyboardAvoidance(computeKbHeightByVisibleFrame());
+      });
+    } catch (Exception ignored) {}
+  }
+
+  private int computeKbHeightByVisibleFrame() {
+    try {
+      if (smallView == null || !device.useLocalKeyboard) return 0;
+      android.graphics.Rect r = new android.graphics.Rect();
+      smallView.getRoot().getWindowVisibleDisplayFrame(r);
+      int screenH = PublicTools.getScreenSize().heightPixels;
+      int kbH = screenH - r.bottom;
+      int threshold = PublicTools.dp2px(180f);
+      return kbH > threshold ? kbH : 0;
+    } catch (Exception e) {
+      return 0;
+    }
+  }
+
+  private void applySmallKeyboardAvoidance(int kbH) {
+    try {
+      int threshold = PublicTools.dp2px(180f);
+      if (device.useLocalKeyboard && kbH > threshold) {
+        int screenH = PublicTools.getScreenSize().heightPixels;
+        int winH = smallView.getRoot().getHeight();
+        int limitBottom = screenH - kbH - PublicTools.dp2px(8f);
+        if (!kbMovedForAvoidance) {
+          kbSavedY = smallViewParams.y;
+          kbMovedForAvoidance = true;
+          int targetY = Math.max(0, limitBottom - winH);
+          if (smallViewParams.y != targetY) {
+            smallViewParams.y = targetY;
+            AppData.windowManager.updateViewLayout(smallView.getRoot(), smallViewParams);
+          }
+        } else {
+          int targetY = Math.max(0, limitBottom - winH);
+          if (smallViewParams.y + winH > limitBottom && smallViewParams.y != targetY) {
+            smallViewParams.y = targetY;
+            AppData.windowManager.updateViewLayout(smallView.getRoot(), smallViewParams);
+          }
+        }
+      } else if (kbMovedForAvoidance) {
+        kbMovedForAvoidance = false;
+        smallViewParams.y = kbSavedY;
+        AppData.windowManager.updateViewLayout(smallView.getRoot(), smallViewParams);
+      }
+    } catch (Exception ignored) {}
+  }
+
+  private void switchKeyboardMode() {
+    final boolean target = !device.useLocalKeyboard;
+    try {
+      Device dbDev = AppData.dbHelper.getByUUID(device.getOriginUuid());
+      if (dbDev != null) {
+        dbDev.useLocalKeyboard = target;
+        AppData.dbHelper.update(dbDev);
+      }
+    } catch (Exception ignored) {}
+    hideMenu();
+    if (device.castMode == top.saymzx.easycontrol.app.entity.CastMode.MIRROR) {
+      device.useLocalKeyboard = target;
+      smallView.editText.setLocalKeyboardMode(target);
+      if (!target) {
+        smallView.editText.hideSoftKeyboard();
+        applySmallKeyboardAvoidance(0);
+      }
+      top.saymzx.easycontrol.app.client.tools.KeyboardImeHelper.applyMirrorForMode(device, target, clientController.getRemoteSdk(), clientController);
+      if (controlPanel != null) controlPanel.updateKeyboardToggleState();
+      Toast.makeText(AppData.applicationContext, target ? R.string.ui_kb_toast_local : R.string.ui_kb_toast_remote, Toast.LENGTH_SHORT).show();
+      return;
+    }
+    if (!clientController.getImePolicyUsed().equals(clientController.getTargetImePolicyForMode(target))) {
+      Toast.makeText(AppData.applicationContext, target ? R.string.ui_kb_toast_local : R.string.ui_kb_toast_remote, Toast.LENGTH_SHORT).show();
+      device.useLocalKeyboard = target;
+      top.saymzx.easycontrol.app.client.Client.restartForKeyboardSwitch(device, clientController.viewMode);
+      return;
+    }
+    device.useLocalKeyboard = target;
+    smallView.editText.setLocalKeyboardMode(target);
+    if (!target) {
+      smallView.editText.hideSoftKeyboard();
+      applySmallKeyboardAvoidance(0);
+    }
+    top.saymzx.easycontrol.app.client.tools.KeyboardImeHelper.applyMirrorForMode(device, target, clientController.getRemoteSdk(), clientController);
+    if (controlPanel != null) controlPanel.updateKeyboardToggleState();
+    Toast.makeText(AppData.applicationContext, target ? R.string.ui_kb_toast_local : R.string.ui_kb_toast_remote, Toast.LENGTH_SHORT).show();
   }
 
   // 设置上横条监听控制
@@ -341,6 +473,10 @@ public class SmallView extends ViewOutlineProvider {
 
       @Override public void onClosePanel() {
         hideMenu();
+      }
+
+      @Override public void onToggleLocalKeyboard() {
+        switchKeyboardMode();
       }
     });
     controlPanel.setLightState(light, menuContext);
@@ -602,12 +738,21 @@ public class SmallView extends ViewOutlineProvider {
     return new int[]{smallViewParams.x, smallViewParams.y, w, h};
   }
 
-  // 设置键盘监听
+  // 设置键盘监听：本机键盘模式走文本/剪贴板同步，远端键盘模式保持 keycode
   private void setKeyEvent() {
-    smallView.editText.setInputType(InputType.TYPE_NULL);
+    smallView.editText.setRemoteInputListener(new RemoteInputEditText.RemoteInputListener() {
+      @Override public void onCommitText(String text) {
+        clientController.sendLocalInputText(text);
+      }
+      @Override public void onKeyAction(int keyCode) {
+        clientController.sendLocalInputKey(keyCode, 0);
+      }
+    });
+    smallView.editText.setLocalKeyboardMode(device.useLocalKeyboard);
     smallView.editText.setOnKeyListener((v, keyCode, event) -> {
-      if (event.getAction() == KeyEvent.ACTION_DOWN && keyCode != KeyEvent.KEYCODE_VOLUME_UP && keyCode != KeyEvent.KEYCODE_VOLUME_DOWN) {
-        clientController.handleAction("writeByteBuffer", ControlPacket.createKeyEvent(event.getKeyCode(), event.getMetaState()), 0);
+      if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) return false;
+      if (event.getAction() == KeyEvent.ACTION_DOWN && smallView.editText.handleSpecialKey(keyCode)) {
+        clientController.handleAction("writeByteBuffer", ControlPacket.createKeyEvent(keyCode, event.getMetaState()), 0);
         return true;
       }
       return false;

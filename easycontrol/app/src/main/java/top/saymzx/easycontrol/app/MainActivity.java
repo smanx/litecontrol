@@ -114,6 +114,8 @@ public class MainActivity extends Activity {
     myBroadcastReceiver.updateUSB();
     deviceListAdapter.update();
     refreshAll();
+    // 自愈上次主控异常强杀时残留在被控上的无界面 ADB Keyboard（不影响正在进行本机键盘投屏的设备）
+    top.saymzx.easycontrol.app.client.tools.KeyboardImeHelper.healStrayAdbImeAsync();
     AppData.uiHandler.removeCallbacks(sessionPollRunnable);
     AppData.uiHandler.postDelayed(sessionPollRunnable, 2000);
   }

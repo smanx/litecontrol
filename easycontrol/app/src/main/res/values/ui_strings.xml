@@ -74,6 +74,12 @@
   <string name="ui_err_pair_target">请按 IP:端口 格式填写弹窗中的配对地址</string>
   <string name="ui_err_pair_code">请输入弹窗中的配对码（6 位数字）</string>
   <string name="device_adb_tls">原生无线调试加密连接</string>
+  <string name="device_local_keyboard">优先使用本机键盘</string>
+  <string name="device_local_keyboard_detail">默认关闭：点击画面弹远端键盘；开启后弹本机输入法，中文自动粘贴、英文直输到远端输入框，且被控远端键盘不再弹出（投屏菜单右上角键盘图标可随时切换）</string>
+  <string name="ui_kb_toast_local">已切换为本机键盘</string>
+  <string name="ui_kb_toast_remote">已切换为远端键盘</string>
+  <string name="ui_kb_desc_local">当前：本机键盘（点击切换为远端键盘）</string>
+  <string name="ui_kb_desc_remote">当前：远端键盘（点击切换为本机键盘）</string>
   <string name="device_adb_tls_detail">通过配对码授权走随机 TLS 加密端口连接；若改用普通 5555 无线调试请关闭此开关</string>
   <string name="ui_add_tab_usb">本机 USB</string>
   <string name="ui_save_and_config">保存并配置</string>

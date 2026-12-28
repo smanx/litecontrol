@@ -58,6 +58,8 @@ public class CastControlPanel {
     void onQuickSwitchApp();
 
     void onClosePanel();
+
+    default void onToggleLocalKeyboard() {}
   }
 
   private static final class TileRefs {
@@ -69,11 +71,25 @@ public class CastControlPanel {
 
   private final LinearLayout rootView;
   private final TileRefs appTile;
+  private ImageView kbToggleBtn;
+  private Device panelDevice;
+
+  public void updateKeyboardToggleState() {
+    if (kbToggleBtn == null) return;
+    Context c = kbToggleBtn.getContext();
+    boolean local = panelDevice != null && panelDevice.useLocalKeyboard;
+    kbToggleBtn.setColorFilter(local ? UiTheme.primary(c) : UiTheme.textSecondary(c));
+    kbToggleBtn.setBackground(local
+      ? UiTheme.round(UiTheme.primarySoft(c), UiTheme.dp(c, 8f))
+      : UiTheme.rippleBorderless(UiTheme.color(c, R.color.ui_ripple_neutral)));
+    kbToggleBtn.setContentDescription(c.getString(local ? R.string.ui_kb_desc_local : R.string.ui_kb_desc_remote));
+  }
   private final TileRefs navBarTile;
   private final TileRefs lightTile;
   private TileRefs autoRotateTile;
 
   public CastControlPanel(Context context, Device device, boolean fullMode, Listener listener) {
+    this.panelDevice = device;
     rootView = new LinearLayout(context);
     rootView.setOrientation(LinearLayout.VERTICAL);
     rootView.setBackground(UiTheme.roundStroke(UiTheme.surface(context), UiTheme.dp(context, 18f),
@@ -111,6 +127,20 @@ public class CastControlPanel {
     closeBtn.setBackground(UiTheme.rippleBorderless(UiTheme.color(context, R.color.ui_ripple_neutral)));
     closeBtn.setFocusable(false);
     closeBtn.setContentDescription(context.getString(R.string.ui_panel_close_menu));
+    // 标题栏右侧（关闭按钮左侧）键盘模式快捷切换图标：蓝色=本机键盘，灰=远端键盘（不占行、不破坏网格间距）
+    kbToggleBtn = new ImageView(context);
+    kbToggleBtn.setImageResource(R.drawable.ui_ic_keyboard);
+    kbToggleBtn.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+    kbToggleBtn.setPadding(UiTheme.dp(context, 6f), UiTheme.dp(context, 6f),
+      UiTheme.dp(context, 6f), UiTheme.dp(context, 6f));
+    kbToggleBtn.setFocusable(false);
+    LinearLayout.LayoutParams kbLp = new LinearLayout.LayoutParams(UiTheme.dp(context, 32f), UiTheme.dp(context, 30f));
+    kbLp.setMarginEnd(UiTheme.dp(context, 2f));
+    kbToggleBtn.setLayoutParams(kbLp);
+    kbToggleBtn.setOnClickListener(v -> listener.onToggleLocalKeyboard());
+    updateKeyboardToggleState();
+    header.addView(kbToggleBtn, kbLp);
+
     closeBtn.setOnClickListener(v -> listener.onClosePanel());
     LinearLayout.LayoutParams closeLp = new LinearLayout.LayoutParams(UiTheme.dp(context, 30f), UiTheme.dp(context, 30f));
     closeLp.setMarginEnd(UiTheme.dp(context, 2f));

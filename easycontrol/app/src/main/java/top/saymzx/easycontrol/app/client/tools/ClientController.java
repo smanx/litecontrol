@@ -287,6 +287,39 @@ public class ClientController implements SurfaceHolder.Callback {
     return device;
   }
 
+  // 本机键盘输入文本同步：英文/数字/符号走 injectText 按键注入；中文/表情走剪贴板自动粘贴（允许覆盖被控剪贴板）
+  public void sendLocalInputText(String text) {
+    if (text == null || text.isEmpty()) return;
+    boolean ascii = true;
+    for (int i = 0; i < text.length(); i++) {
+      char c = text.charAt(i);
+      if (c < 32 || c > 126) { ascii = false; break; }
+    }
+    if (ascii) handleAction("writeScrcpyControl", top.saymzx.easycontrol.app.scrcpy.ScrcpyProtocol.injectText(text), 0);
+    else handleAction("writeScrcpyControl", top.saymzx.easycontrol.app.scrcpy.ScrcpyProtocol.setClipboard(text, true), 0);
+  }
+
+  public void sendLocalInputKey(int keyCode, int meta) {
+    handleAction("writeByteBuffer", ControlPacket.createKeyEvent(keyCode, meta), 0);
+  }
+
+  public String getImePolicyUsed() {
+    if (clientStream != null && clientStream.getScrcpyStream() != null) {
+      return clientStream.getScrcpyStream().imePolicyUsed;
+    }
+    return "default";
+  }
+
+  public String getTargetImePolicyForMode(boolean localKb) {
+    int sdk = (clientStream != null && clientStream.getScrcpyStream() != null) ? clientStream.getScrcpyStream().remoteSdk : 30;
+    if (sdk < 29) return "default";
+    // 非镜像策略恒为 local（与 ScrcpyStream 启动参数一致），切换键盘无需因策略变化重连
+    if (device.castMode != top.saymzx.easycontrol.app.entity.CastMode.MIRROR) return "local";
+    if (localKb && sdk >= 31) return "hide";
+    if (localKb) return "local";
+    return "default";
+  }
+
   // scrcpy 方案：连接成功后注入视频尺寸，驱动触摸坐标换算与画面缩放
   public void setScrcpyVideoSize(int width, int height) {
     if (width <= 0 || height <= 0) return;
@@ -402,8 +435,35 @@ public class ClientController implements SurfaceHolder.Callback {
     if (miniView != null) AppData.uiHandler.post(miniView::hide);
   }
 
+  public int getRemoteSdk() {
+    if (clientStream != null && clientStream.getScrcpyStream() != null) {
+      return clientStream.getScrcpyStream().remoteSdk;
+    }
+    return 30;
+  }
+
+  // 当前会话用于远端键盘显示策略（display_ime_policy）的目标 displayId：
+  // 主屏镜像返回 0；单应用/扩展屏优先返回驻留虚拟屏 residentVdDisplayId，其次返回 ClientPlayer 已认领的虚拟屏 ID；
+  // 非镜像但虚拟屏 ID 尚未解析完成时返回 -1（调用方可稍后重试）。
+  public int getTargetImeDisplayId() {
+    if (device == null || device.castMode == top.saymzx.easycontrol.app.entity.CastMode.MIRROR) return 0;
+    try {
+      if (clientStream != null && clientStream.getScrcpyStream() != null) {
+        int res = clientStream.getScrcpyStream().residentVdDisplayId;
+        if (res > 0) return res;
+      }
+      ClientPlayer cp = clientPlayer;
+      if (cp != null && cp.getVirtualDisplayId() != null) {
+        return Integer.parseInt(cp.getVirtualDisplayId());
+      }
+    } catch (Exception ignored) {}
+    return -1;
+  }
+
   public void close() {
     closed = true;
+    // 关闭投屏时恢复远端键盘策略/输入法，避免被控端后续本地操作键盘不弹
+    try { KeyboardImeHelper.restoreMirror(device, this); } catch (Exception ignored) {}
     hide();
     remoteCollectStop = true;
     clipboardThread.quitSafely();

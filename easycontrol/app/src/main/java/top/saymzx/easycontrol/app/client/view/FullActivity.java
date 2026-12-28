@@ -244,6 +244,7 @@ public class FullActivity extends Activity implements SensorEventListener {
 
   // 把分组悬浮卡片定位到触发按钮旁边：下方优先，放不下放上方/侧边，最后钳制在屏幕内
   private void showMenuBeside(View anchor) {
+    cancelPendingAutoKb(); // 展开菜单时立即取消任何待执行的本机键盘弹出检查
     android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
     getWindowManager().getDefaultDisplay().getMetrics(dm);
     int sw = dm.widthPixels, sh = dm.heightPixels;
@@ -381,13 +382,172 @@ public class FullActivity extends Activity implements SensorEventListener {
     // 本机屏幕常亮策略（全屏模式）
     top.saymzx.easycontrol.app.helper.ScreenOnManager.start(
       top.saymzx.easycontrol.app.helper.ScreenOnManager.MODE_FULL);
+    initLocalKeyboardAvoidance();
+    applyLocalKeyboardMode();
+    top.saymzx.easycontrol.app.client.tools.KeyboardImeHelper.applyMirrorForMode(device, device.useLocalKeyboard, clientController.getRemoteSdk(), clientController);
+  }
+
+  private float fullTouchDownX, fullTouchDownY;
+  private long fullTouchDownTime = 0L;
+
+  private void initLocalKeyboardAvoidance() {
+    try {
+      // 防止系统在 IME/焦点变化后重置沉浸标志导致状态栏重新常驻：本机键盘模式下一旦失去 FULLSCREEN 标志立即补回
+      activityFullBinding.getRoot().setOnSystemUiVisibilityChangeListener((visibility) -> {
+        if (device != null && device.useLocalKeyboard && (visibility & View.SYSTEM_UI_FLAG_FULLSCREEN) == 0) {
+          activityFullBinding.getRoot().post(this::applyWindowFlagsForKeyboardMode);
+        }
+      });
+      // 用系统标准 ADJUST_RESIZE：键盘弹出时系统自动把根容器缩到键盘上方，再在布局/inset 变化后重算画面尺寸
+      getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+      activityFullBinding.bodyLayout.setOnApplyWindowInsetsListener((v, insets) -> {
+        v.post(() -> { if (activityFullBinding != null) activityFullBinding.getRoot().post(this::updateMaxSize); });
+        return insets;
+      });
+      activityFullBinding.textureViewLayout.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
+        if (activityFullBinding != null) {
+          activityFullBinding.getRoot().removeCallbacks(updateMaxSizeOnce);
+          activityFullBinding.getRoot().postDelayed(updateMaxSizeOnce, 60L);
+        }
+      });
+    } catch (Exception ignored) {}
+  }
+
+  private final Runnable updateMaxSizeOnce = () -> { if (activityFullBinding != null) updateMaxSize(); };
+
+  private void applyKeyboardAvoidance(int ignoredKbH) {
+    if (activityFullBinding != null) activityFullBinding.textureViewLayout.post(this::updateMaxSize);
+  }
+
+  // 本机键盘模式下保留沉浸隐藏状态栏的 View 标志（IMMERSIVE_STICKY / SYSTEM_UI_FLAG_FULLSCREEN），
+  // 只清掉会阻止 ADJUST_RESIZE 窗口缩放的 Window FLAG_FULLSCREEN 布局参数，从而兼顾「全屏无状态栏」与「画面避让键盘」。
+  private void applyWindowFlagsForKeyboardMode() {
+    try {
+      if (device != null && device.useLocalKeyboard) {
+        // 隐藏系统状态栏/导航栏但不设 LAYOUT_FULLSCREEN（后者会阻止 ADJUST_RESIZE 缩放内容区），
+        // 同时清掉窗口 FLAG_FULLSCREEN，实现全屏沉浸隐藏状态栏 + 画面避让键盘兼得
+        getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        getWindow().getDecorView().setSystemUiVisibility(
+          View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+          | android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+      } else {
+        ViewTools.setFullScreen(this);
+      }
+    } catch (Exception ignored) {}
+  }
+
+  private void applyLocalKeyboardMode() {
+    applyWindowFlagsForKeyboardMode();
+    activityFullBinding.editText.setLocalKeyboardMode(device.useLocalKeyboard);
+    if (!device.useLocalKeyboard) {
+      activityFullBinding.editText.hideSoftKeyboard();
+      activityFullBinding.editText.requestFocus();
+      applyKeyboardAvoidance(0);
+    }
+  }
+
+  private void switchKeyboardMode() {
+    final boolean target = !device.useLocalKeyboard;
+    // 写回该设备的默认配置（设备级持久化）
+    try {
+      Device dbDev = AppData.dbHelper.getByUUID(device.getOriginUuid());
+      if (dbDev != null) {
+        dbDev.useLocalKeyboard = target;
+        AppData.dbHelper.update(dbDev);
+      }
+    } catch (Exception ignored) {}
+    hideMenu();
+    // 主屏镜像通过 IWindowManager 策略动态切换远端键盘显隐，无需重连视频流，切换即时生效且画面不断
+    if (device.castMode == top.saymzx.easycontrol.app.entity.CastMode.MIRROR) {
+      device.useLocalKeyboard = target;
+      applyLocalKeyboardMode();
+      top.saymzx.easycontrol.app.client.tools.KeyboardImeHelper.applyMirrorForMode(device, target, clientController.getRemoteSdk(), clientController);
+      if (controlPanel != null) controlPanel.updateKeyboardToggleState();
+      Toast.makeText(this, target ? R.string.ui_kb_toast_local : R.string.ui_kb_toast_remote, Toast.LENGTH_SHORT).show();
+      return;
+    }
+    // 非镜像（虚拟屏）的远端键盘显示策略在流启动参数中指定，改变策略时保留视图模式静默重连
+    if (!clientController.getImePolicyUsed().equals(clientController.getTargetImePolicyForMode(target))) {
+      Toast.makeText(this, target ? R.string.ui_kb_toast_local : R.string.ui_kb_toast_remote, Toast.LENGTH_SHORT).show();
+      device.useLocalKeyboard = target;
+      top.saymzx.easycontrol.app.client.Client.restartForKeyboardSwitch(device, clientController.viewMode);
+      return;
+    }
+    device.useLocalKeyboard = target;
+    applyLocalKeyboardMode();
+    top.saymzx.easycontrol.app.client.tools.KeyboardImeHelper.applyMirrorForMode(device, target, clientController.getRemoteSdk(), clientController);
+    if (controlPanel != null) controlPanel.updateKeyboardToggleState();
+    Toast.makeText(this, target ? R.string.ui_kb_toast_local : R.string.ui_kb_toast_remote, Toast.LENGTH_SHORT).show();
+  }
+
+  @Override
+  protected void onDestroy() {
+    super.onDestroy();
+  }
+
+  private boolean isLocalKbVisibleNow() {
+    if (activityFullBinding == null) return false;
+    try {
+      int screenH = PublicTools.getScreenSize().heightPixels;
+      int rootH = activityFullBinding.getRoot().getHeight();
+      return screenH - rootH > PublicTools.dp2px(150f); // ADJUST_RESIZE 下键盘弹出会压缩根容器高度
+    } catch (Exception e) {
+      return false;
+    }
+  }
+
+  // 本机键盘模式下：只有点画面后「被控真的聚焦了输入框并请求软键盘」才弹本地键盘，浏览设置/返回翻页不弹
+  private final Runnable autoShowLocalKbTask = () -> {
+    if (device == null || !device.useLocalKeyboard || activityFullBinding == null) return;
+    if (activityFullBinding.barView.getVisibility() == View.VISIBLE || isLocalKbVisibleNow()) return;
+    final Device dev = device;
+    new Thread(() -> {
+      final boolean wanted = top.saymzx.easycontrol.app.client.tools.KeyboardImeHelper.isRemoteImeRequested(dev);
+      AppData.uiHandler.post(() -> {
+        if (device != null && device.useLocalKeyboard && activityFullBinding != null
+          && activityFullBinding.barView.getVisibility() != View.VISIBLE && !isLocalKbVisibleNow() && wanted) {
+          activityFullBinding.editText.showSoftKeyboard();
+        }
+      });
+    }).start();
+  };
+
+  private void cancelPendingAutoKb() {
+    if (activityFullBinding != null) activityFullBinding.getRoot().removeCallbacks(autoShowLocalKbTask);
   }
 
   @Override
   public boolean dispatchTouchEvent(android.view.MotionEvent event) {
-    if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN)
+    int act = event.getActionMasked();
+    boolean scheduleKbCheck = false;
+    if (act == android.view.MotionEvent.ACTION_DOWN) {
       top.saymzx.easycontrol.app.helper.ScreenOnManager.touch();
-    return super.dispatchTouchEvent(event);
+      fullTouchDownX = event.getRawX(); fullTouchDownY = event.getRawY();
+      fullTouchDownTime = System.currentTimeMillis();
+    } else if (act == android.view.MotionEvent.ACTION_UP && device != null && device.useLocalKeyboard && activityFullBinding != null) {
+      float dx = event.getRawX() - fullTouchDownX, dy = event.getRawY() - fullTouchDownY;
+      if (dx * dx + dy * dy < touchSlop * touchSlop && System.currentTimeMillis() - fullTouchDownTime < 600L
+        && activityFullBinding.barView.getVisibility() != android.view.View.VISIBLE) {
+        android.view.View tv = clientController.getTextureView();
+        if (tv != null) {
+          int[] loc = new int[2];
+          tv.getLocationOnScreen(loc);
+          float rx = event.getRawX(), ry = event.getRawY();
+          if (rx >= loc[0] && rx <= loc[0] + tv.getWidth()
+            && ry >= loc[1] && ry <= loc[1] + tv.getHeight()) {
+            scheduleKbCheck = true;
+          }
+        }
+      }
+    }
+    // 先让 ACTION_UP 完整派发给 SurfaceView，再延迟检查被控 IME 状态决定是否弹本机键盘
+    boolean handled = super.dispatchTouchEvent(event);
+    if (scheduleKbCheck && activityFullBinding != null) {
+      cancelPendingAutoKb();
+      activityFullBinding.getRoot().postDelayed(autoShowLocalKbTask, 380L);
+    }
+    return handled;
   }
 
   @Override
@@ -406,6 +566,7 @@ public class FullActivity extends Activity implements SensorEventListener {
     // 加 configChanges 后旋转不再销毁 Activity/SurfaceView：Surface 与解码器保持复用，仅调整布局方向与显示尺寸
     ViewTools.setStatusAndNavBar(this);
     ViewTools.setFullScreen(this);
+    applyWindowFlagsForKeyboardMode();
     applyNavBarOrientation();
     if (activityFullBinding != null) activityFullBinding.textureViewLayout.post(this::updateMaxSize);
   }
@@ -536,6 +697,10 @@ public class FullActivity extends Activity implements SensorEventListener {
 
       @Override public void onClosePanel() {
         hideMenu();
+      }
+
+      @Override public void onToggleLocalKeyboard() {
+        switchKeyboardMode();
       }
     });
     controlPanel.setLightState(light, menuContext);
@@ -712,11 +877,19 @@ public class FullActivity extends Activity implements SensorEventListener {
 
   // 设置键盘监听
   private void setKeyEvent() {
-    activityFullBinding.editText.requestFocus();
-    activityFullBinding.editText.setInputType(InputType.TYPE_NULL);
+    activityFullBinding.editText.setRemoteInputListener(new RemoteInputEditText.RemoteInputListener() {
+      @Override public void onCommitText(String text) {
+        clientController.sendLocalInputText(text);
+      }
+      @Override public void onKeyAction(int keyCode) {
+        clientController.sendLocalInputKey(keyCode, 0);
+      }
+    });
+    activityFullBinding.editText.setLocalKeyboardMode(device.useLocalKeyboard);
     activityFullBinding.editText.setOnKeyListener((v, keyCode, event) -> {
-      if (event.getAction() == KeyEvent.ACTION_DOWN && keyCode != KeyEvent.KEYCODE_VOLUME_UP && keyCode != KeyEvent.KEYCODE_VOLUME_DOWN) {
-        clientController.handleAction("writeByteBuffer", ControlPacket.createKeyEvent(event.getKeyCode(), event.getMetaState()), 0);
+      if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) return false;
+      if (event.getAction() == KeyEvent.ACTION_DOWN && activityFullBinding.editText.handleSpecialKey(keyCode)) {
+        clientController.handleAction("writeByteBuffer", ControlPacket.createKeyEvent(keyCode, event.getMetaState()), 0);
         return true;
       }
       return false;

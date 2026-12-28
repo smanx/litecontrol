@@ -389,6 +389,8 @@ public class DeviceDetailActivity extends Activity {
         addNote(identity, getString(R.string.ui_cfg_usb_link_hint));
       }
 
+      addSwitch(identity, R.string.device_local_keyboard, R.string.device_local_keyboard_detail,
+        device.useLocalKeyboard, v -> device.useLocalKeyboard = v);
       addUuidRow(identity);
     }
 

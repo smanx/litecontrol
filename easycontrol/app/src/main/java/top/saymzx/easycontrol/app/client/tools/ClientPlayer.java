@@ -197,6 +197,10 @@ public class ClientPlayer {
     if (scrcpyPlayer != null) scrcpyPlayer.onSurfaceDestroyed();
   }
 
+  public String getVirtualDisplayId() {
+    return virtualDisplayId;
+  }
+
   public void close() {
     if (isClose) return;
     isClose = true;

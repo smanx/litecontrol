@@ -90,6 +90,7 @@ public class Client {
         Integer savedMode = reconnectViewMode.remove(device.uuid);
         if (savedMode != null && savedMode == 1) clientController.handleAction("changeToMini", null, 0);
         else if (savedMode != null && savedMode == 3) clientController.handleAction("changeToFull", null, 0);
+        else if (savedMode != null) clientController.handleAction("changeToSmall", null, 0);
         else clientController.handleAction(device.changeToFullOnConnect ? "changeToFull" : "changeToSmall", null, 0);
         // 自定义分辨率已在 ScrcpyStream 启动参数 new_display=WxH 中生效；
         // 不要连接后再发 TYPE_RESIZE_DISPLAY：非 flex_display 虚拟屏会被 server 以
@@ -148,6 +149,15 @@ public class Client {
 
   // 连接被系统切断后自动重连（带冷却），不弹误导的"连接断开"错误。
   // 由 ClientController.otherService 检测到 control 流关闭时调用。
+  // 切换本机/远端键盘导致远端键盘显示策略（display_ime_policy）变化时，保留当前视图模式静默重连视频流使新策略生效
+  public static void restartForKeyboardSwitch(Device device, int viewMode) {
+    Client client = allClient.get(device.uuid);
+    if (client == null || client.isClosed) return;
+    reconnectViewMode.put(device.uuid, viewMode);
+    client.close(null);
+    startDevice(device);
+  }
+
   public static void requestReconnect(String uuid) {
     Long last = lastReconnectTime.get(uuid);
     long now = System.currentTimeMillis();

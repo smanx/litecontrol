@@ -22,8 +22,8 @@ public class DbHelper extends SQLiteOpenHelper {
   // 升到 36：新增码流最大宽度 streamMaxWidth（独立限制视频码流分辨率长边）
   // 升到 37：新增 videoDecodeMode（0=硬解优先 1=软解优先 2=只硬解 3=只软解，默认 0）
   // 升到 38：新增 videoCodec（"h264"/"h265"/"av1"，替代旧 useH265 开关，兼容保留旧列）
-  // 升到 40：新增 adbTls（是否使用原生无线调试随机 TLS 加密端口连接）
-  private static final int version = 40;
+  // 升到 41：新增 useLocalKeyboard（优先使用本机键盘，默认 false 远端键盘）
+  private static final int version = 41;
   private final String tableName = "DevicesDb";
 
   public DbHelper(Context context) {
@@ -88,7 +88,7 @@ public class DbHelper extends SQLiteOpenHelper {
     stringBuilder.append("miniX integer,");
     stringBuilder.append("miniY integer,");
     stringBuilder.append("sortOrder integer,");
-    stringBuilder.append("appResidentMinutes integer,appResidentMaxCount integer,adbTls integer);");
+    stringBuilder.append("appResidentMinutes integer,appResidentMaxCount integer,adbTls integer,useLocalKeyboard integer);");
     db.execSQL(stringBuilder.toString());
   }
 
@@ -218,6 +218,7 @@ public class DbHelper extends SQLiteOpenHelper {
     values.put("ppi", device.ppi);
     values.put("adbPort", device.adbPort);
     values.put("adbTls", device.adbTls ? 1 : 0);
+    values.put("useLocalKeyboard", device.useLocalKeyboard ? 1 : 0);
     values.put("serverPort", device.serverPort);
     values.put("listenClip", device.listenClip ? 1 : 0);
     values.put("isAudio", device.isAudio ? 1 : 0);
@@ -297,6 +298,10 @@ public class DbHelper extends SQLiteOpenHelper {
         }
         case "adbTls": {
           device.adbTls = cursor.getInt(i) == 1;
+          break;
+        }
+        case "useLocalKeyboard": {
+          device.useLocalKeyboard = cursor.getInt(i) == 1;
           break;
         }
         case "serverPort": {
@@ -526,6 +531,7 @@ public class DbHelper extends SQLiteOpenHelper {
     o.put("ppi", d.ppi);
     o.put("adbPort", d.adbPort);
     o.put("adbTls", d.adbTls);
+    o.put("useLocalKeyboard", d.useLocalKeyboard);
     o.put("serverPort", d.serverPort);
     o.put("listenClip", d.listenClip);
     o.put("isAudio", d.isAudio);
@@ -588,6 +594,7 @@ public class DbHelper extends SQLiteOpenHelper {
     d.ppi = o.optInt("ppi", 0);
     d.adbPort = o.optInt("adbPort", 5555);
     d.adbTls = o.optBoolean("adbTls", false);
+    d.useLocalKeyboard = o.optBoolean("useLocalKeyboard", false);
     d.serverPort = o.optInt("serverPort", 25166);
     d.listenClip = o.optBoolean("listenClip", true);
     d.isAudio = o.optBoolean("isAudio", false);

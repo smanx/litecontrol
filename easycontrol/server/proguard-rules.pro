@@ -25,6 +25,9 @@
 -keep class top.saymzx.easycontrol.server.helper.AppListHelper {
     main(java.lang.String[]);
 }
+-keep class top.saymzx.easycontrol.server.helper.ImePolicyHelper {
+    main(java.lang.String[]);
+}
 -keep class android.content.IOnPrimaryClipChangedListener{*;}
 -keep class android.view.IRotationWatcher{*;}
 -keep class top.saymzx.easycontrol.server.helper.FakeContext{*;}

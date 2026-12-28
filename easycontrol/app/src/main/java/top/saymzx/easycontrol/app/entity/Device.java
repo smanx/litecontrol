@@ -15,6 +15,8 @@ public class Device {
   public int adbPort = 5555;
   // true 表示通过 Android 11+ 原生「无线调试」随机 TLS 端口连接（ADB over TLS，配对码授权）；false 为传统 5555 明文 TCP
   public boolean adbTls = false;
+  // 优先使用本机键盘（默认 false=弹远端键盘；true=弹本机软键盘，文字自动同步到远端输入框）
+  public boolean useLocalKeyboard = false;
   public int serverPort = 25166;
   public boolean listenClip=true;
   public boolean isAudio = false;
@@ -141,6 +143,7 @@ public class Device {
     newDevice.ppi = ppi;
     newDevice.adbPort = adbPort;
     newDevice.adbTls = adbTls;
+    newDevice.useLocalKeyboard = useLocalKeyboard;
     newDevice.serverPort = serverPort;
     newDevice.listenClip = listenClip;
     newDevice.isAudio = isAudio;
