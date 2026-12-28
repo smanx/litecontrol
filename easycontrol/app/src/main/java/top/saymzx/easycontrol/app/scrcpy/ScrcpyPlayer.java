@@ -235,6 +235,7 @@ public class ScrcpyPlayer {
     boolean waitingConfig = false;
     boolean avCatchUpDropping = false;
     long avCatchUpStartMs = 0L;
+    long lastKeyRetryMs = System.currentTimeMillis();
     try {
       while (!closed && !Thread.interrupted()) {
         ScrcpyProtocol.Frame f = readVideoBlock(stream.videoStream);
@@ -282,17 +283,29 @@ public class ScrcpyPlayer {
         }
 
         // 解码器刚重建或已请求 resetVideo：未等到 IDR 关键帧前丢弃 P 帧，防止断参考链输入卡死硬解器
-        if (videoDecoder.isWaitingForKeyFrame()) {
-          if (f.isKeyFrame()) videoDecoder.clearWaitingForKeyFrame();
-          else {
-            VideoStats.addDroppedFrame();
-            continue;
+        boolean waitingKf = videoDecoder.isWaitingForKeyFrame();
+        if (waitingKf && !f.isKeyFrame()) {
+          VideoStats.addDroppedFrame();
+          // 静态屏幕下编码器无新帧不会主动产 IDR：等待关键帧超 1.2s 仍未恢复则节流补发 resetVideo 索要关键帧
+          long nowMs = System.currentTimeMillis();
+          if (nowMs - lastKeyRetryMs > 1200L) {
+            lastKeyRetryMs = nowMs;
+            sendControl(ScrcpyProtocol.resetVideo());
           }
+          continue;
         }
 
-        // 读取后立即解码
-        videoDecoder.decode(f.dataBuffer, f.pts());
-        if (videoDecoder.consumeStallResetFlag()) sendControl(ScrcpyProtocol.resetVideo());
+        // 读取后立即解码（decode 有 250ms 输入槽等待上限，绝不无限阻塞本读流线程）；
+        // 关键帧只有真正送入解码器后才清除等待标记，避免输入未就绪就提前放行后续无参考链的 P 帧
+        boolean queued = videoDecoder.decode(f.dataBuffer, f.pts());
+        if (queued && waitingKf) {
+          videoDecoder.clearWaitingForKeyFrame();
+          android.util.Log.i("Easycontrol_stream", "stall recovery: keyframe queued, decoding resumed");
+        }
+        if (videoDecoder.consumeStallResetFlag()) {
+          lastKeyRetryMs = System.currentTimeMillis();
+          sendControl(ScrcpyProtocol.resetVideo());
+        }
       }
     } catch (Exception e) {
       if (!closed) {

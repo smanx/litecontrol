@@ -523,13 +523,16 @@ public class ScrcpyVideoDecoder {
     return normalized;
   }
 
-  public void decode(ByteBuffer data, long ptsUs) throws InterruptedException {
+  // 返回值：true 表示该压缩包已成功送入 MediaCodec 输入缓冲；false 表示未送入（重建中/输入槽超时/异常）。
+  // 等待输入缓冲的总时长有硬上限（250ms），保证 videoLoop 读流线程绝不会被单次 decode 永久卡死、停止读取网络 socket。
+  public boolean decode(ByteBuffer data, long ptsUs) throws InterruptedException {
+    final long deadlineNs = System.nanoTime() + 250_000_000L;
     while (true) {
       MediaCodec codec;
       synchronized (lock) {
         codec = decodec;
       }
-      if (codec == null) return; // 正在重建，丢弃该帧
+      if (codec == null) return false; // 正在重建，丢弃该帧
       // 看门狗：若在途名额满且解码器持续 1 秒以上无任何输出帧（硬解器扣住参考帧不吐导致永久 250ms 超时 4fps 死循环），
       // 立即 flush 清空解码器卡死流水线并请求关键帧复位（3 秒冷却防抖动）。
       long watchNowNs = System.nanoTime();
@@ -537,66 +540,61 @@ public class ScrcpyVideoDecoder {
       if (maxInFlightFrames > 0 && watchNowNs - lastOutputNs > 1_000_000_000L && nowMs - lastStallResetMs > 3000L) {
         synchronized (lock) {
           if (decodec == codec && inFlightFrames >= maxInFlightFrames && watchNowNs - lastOutputNs > 1_000_000_000L) {
-            try { codec.flush(); } catch (Exception ignored) {}
-            inputQueue.clear();
-            decodeStartTime.clear();
-            remotePtsByQueuePts.clear();
-            lastQueueInputNs = 0;
-            resetInFlightFramesLocked();
-            waitingForKeyFrame = true;
+            android.util.Log.w("Easycontrol_stream", "video decoder stall watchdog rebuilding codec (inFlight timeout)");
+            // 用完整重建替代 codec.flush()：flush 会回收全部输入索引所有权并异步重发回调，与残留队列索引交错时
+            // 会触发 getInputBuffer "index is not owned by client" 返回 null，导致关键帧迟迟喂不进解码器。
+            // 完整 reset 先让 decodec=null 并 stop/release 旧解码器（旧索引随之失效销毁），再全新 configure+start 新解码器，
+            // 新索引干净入队，彻底消除索引所有权错乱。必须先更新冷却时间戳防重入。
             lastStallResetMs = System.currentTimeMillis();
             lastOutputNs = System.nanoTime();
+            reset(width, height, csd0Copy, csd1Copy);
+            synchronized (lock) {
+              waitingForKeyFrame = true;
+            }
             pendingStallReset = true;
-            android.util.Log.w("Easycontrol_stream", "video decoder stall watchdog flushed codec (inFlight timeout)");
-            return;
+            return false;
           }
         }
       }
-      // 阻塞等待可用输入 buffer（替代 sleep(2) 轮询，消除每帧最多 2ms 的轮询延迟）。
-      // 用带超时的 poll：解码器重建时 decodec 变 null，超时后重新检查即可退出。
-      Integer polled = inputQueue.poll(100, java.util.concurrent.TimeUnit.MILLISECONDS);
+      // 剩余可等待时间不超过 deadline：单次 poll 超时立即返回 false，让 videoLoop 继续读网络流或处理看门狗/关键帧请求
+      long remainNs = deadlineNs - System.nanoTime();
+      if (remainNs <= 0) return false;
+      long pollNs = Math.min(remainNs, 50_000_000L);
+      Integer polled = inputQueue.poll(pollNs, java.util.concurrent.TimeUnit.NANOSECONDS);
       if (polled == null) continue;
       int inIndex = polled;
-      // 等待期间解码器可能已重建，重新取一次并核对，避免用旧 codec + 新 index
       synchronized (lock) {
-        if (decodec != codec) return;
+        if (decodec != codec) return false;
       }
-      // 限制在途帧数：解码器内部流水线满时先等输出回调归还名额，避免多帧排队拉高延迟
-      if (!acquireInFlightFrame(codec)) return;
+      if (!acquireInFlightFrame(codec)) return false;
       try {
         ByteBuffer in = codec.getInputBuffer(inIndex);
         if (in == null) {
           releaseInFlightFrame(codec);
-          continue;
+          return false;
         }
         int size = data.remaining();
         long queuePtsUs = System.nanoTime() / 1000L;
         in.clear();
         in.put(data);
         codec.queueInputBuffer(inIndex, 0, size, queuePtsUs, 0);
-        // 记录远端原始 PTS 供出队音画同步对齐（与 HUD 开关无关，始终维护）
         if (remotePtsByQueuePts.size() > 96) remotePtsByQueuePts.clear();
         remotePtsByQueuePts.put(queuePtsUs, ptsUs);
-        // 记录入队时刻，输出时按 pts 算解码耗时（HUD 未开启时不做 Map 读写/装箱）
         trackDecodeTime = AppData.setting != null && AppData.setting.getPerfHudEnabled();
         if (trackDecodeTime) {
           long nowNs = System.nanoTime();
           long gapNs = lastQueueInputNs == 0 ? 0 : nowNs - lastQueueInputNs;
-          // 距离上一帧太久说明中间静止/断流：清掉旧的待匹配记录，避免新帧到达后才回调的旧帧
-          // 以秒级“解码耗时”进入统计。
           if (gapNs > 200_000_000L) decodeStartTime.clear();
           lastQueueInputNs = nowNs;
-          // 慢速重复帧（静止时编码器 40~50ms 补发的重复帧）的流水线等待不具代表性，
-          // 不计入解码耗时，避免静止时统计值虚高到 100ms+；正常滑动 60fps 帧间隔约 16ms。
           if (gapNs == 0 || gapNs <= DECODE_IDLE_GAP_NS) decodeStartTime.put(queuePtsUs, nowNs);
           if (decodeStartTime.size() > 64) decodeStartTime.clear();
         } else if (!decodeStartTime.isEmpty()) {
           decodeStartTime.clear();
         }
-        return;
+        return true;
       } catch (Exception ignored) {
         releaseInFlightFrame(codec);
-        return;
+        return false;
       }
     }
   }
