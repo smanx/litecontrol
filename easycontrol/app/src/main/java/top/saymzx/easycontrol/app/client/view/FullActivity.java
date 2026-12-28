@@ -338,6 +338,9 @@ public class FullActivity extends Activity implements SensorEventListener {
   @Override
   protected void onCreate(Bundle savedInstanceState) {
     super.onCreate(savedInstanceState);
+    try {
+      registerReceiver(screenOffReceiver, new android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF));
+    } catch (Exception ignored) {}
     ViewTools.setLocale(this);
     ViewTools.setStatusAndNavBar(this);
     ViewTools.setFullScreen(this);
@@ -486,6 +489,7 @@ public class FullActivity extends Activity implements SensorEventListener {
 
   @Override
   protected void onDestroy() {
+    try { unregisterReceiver(screenOffReceiver); } catch (Exception ignored) {}
     super.onDestroy();
   }
 
@@ -553,13 +557,39 @@ public class FullActivity extends Activity implements SensorEventListener {
     return handled;
   }
 
+  // 标记本次 onPause 是否由息屏/锁屏引起（ACTION_SCREEN_OFF 一定先于 Activity onPause 派发）：
+  // 息屏锁屏不再把全屏自动挂起为 Mini 栏/小窗，解锁亮屏后仍是全屏；用户主动 Home/切后台仍走原挂起逻辑
+  private volatile boolean screenOffPause = false;
+  private final android.content.BroadcastReceiver screenOffReceiver = new android.content.BroadcastReceiver() {
+    @Override public void onReceive(android.content.Context context, android.content.Intent intent) {
+      if (android.content.Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) screenOffPause = true;
+    }
+  };
+
+  @Override
+  protected void onResume() {
+    super.onResume();
+    screenOffPause = false;
+    try {
+      top.saymzx.easycontrol.app.helper.ScreenOnManager.start(top.saymzx.easycontrol.app.helper.ScreenOnManager.MODE_FULL);
+    } catch (Exception ignored) {}
+  }
+
   @Override
   protected void onPause() {
     top.saymzx.easycontrol.app.helper.ScreenOnManager.release();
     AppData.uiHandler.removeCallbacks(fadeMoreRunnable);
     AppData.sensorManager.unregisterListener(this);
+    // 息屏/锁屏触发的 onPause 不自动挂起为 Mini 栏/小窗：EMUI 上 onPause 可能早于 ACTION_SCREEN_OFF 到达，
+    // 因此同时以 PowerManager.isInteractive() 判当前是否处于息屏/锁屏状态；解锁亮屏后直接恢复全屏视图。
+    boolean interactive = true;
+    try {
+      android.os.PowerManager pm = (android.os.PowerManager) getSystemService(android.content.Context.POWER_SERVICE);
+      if (pm != null) interactive = pm.isInteractive();
+    } catch (Exception ignored) {}
+    boolean byScreenOff = screenOffPause || !interactive;
     if (isChangingConfigurations()) activityFullBinding.textureViewLayout.removeView(clientController.getTextureView());
-    else if (!isClose) clientController.handleAction(device.fullToMiniOnRunning ? "changeToMini" : "changeToSmall", ByteBuffer.wrap("changeToFull".getBytes()), 0);
+    else if (!isClose && !byScreenOff) clientController.handleAction(device.fullToMiniOnRunning ? "changeToMini" : "changeToSmall", ByteBuffer.wrap("changeToFull".getBytes()), 0);
     super.onPause();
   }
 
