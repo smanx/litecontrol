@@ -188,10 +188,13 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout target tag
+      # 注意：这里必须拉 master（含最新脚本）而不是 notes_tag 的老 tag，
+      # 否则老 tag 提交里还没有 .github/scripts/release_notes.py 这个脚本文件。
+      # 目标 tag 的提交范围由脚本内部通过 git rev-parse <tag> 精确定位。
+      - name: Checkout latest scripts (master)
         uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.notes_tag }}
+          ref: master
           fetch-depth: 0
 
       - name: Install Copilot CLI
@@ -202,20 +205,38 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           REPO_FULL: ${{ github.repository }}
-          NOTES_TAG: ${{ inputs.notes_tag }}
+          RAW_NOTES_TAG: ${{ inputs.notes_tag }}
         run: |
-          # 确认该 tag 已存在 Release，不存在则直接报错退出，避免误操作
-          gh release view "$NOTES_TAG" >/dev/null
+          # 宽容清洗输入：去首尾空白/首尾引号，兼容多带 v 或不带 v 的 tag
+          TAG="$(printf '%s' "$RAW_NOTES_TAG" | tr -d '\r\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^"//' -e 's/"$//')"
+          echo "Raw input: [$RAW_NOTES_TAG] -> cleaned tag candidate: [$TAG]"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            :
+          elif [[ "$TAG" == v* ]] && gh release view "${TAG#v}" >/dev/null 2>&1; then
+            TAG="${TAG#v}"
+            echo "Matched release tag without 'v': $TAG"
+          elif gh release view "v$TAG" >/dev/null 2>&1; then
+            TAG="v$TAG"
+            echo "Matched release tag with 'v': $TAG"
+          else
+            echo "::error::找不到 tag 为 [$TAG] 的 Release。最近已有的 Release tag 如下，请核对后重新填写（仓库 tag 一般不带 v 前缀）："
+            gh release list --limit 15 || true
+            exit 1
+          fi
+          export TAG
+          echo "Resolved target release tag: $TAG"
+          ls -l "$GITHUB_WORKSPACE/.github/scripts/release_notes.py"
           cd "$GITHUB_WORKSPACE"
-          python3 .github/scripts/release_notes.py \
-            --tag "$NOTES_TAG" \
+          python3 "$GITHUB_WORKSPACE/.github/scripts/release_notes.py" \
+            --tag "$TAG" \
             --repo "$REPO_FULL" \
             --out "$GITHUB_WORKSPACE/release-notes.md" || true
           if [ -s "$GITHUB_WORKSPACE/release-notes.md" ]; then
-            gh release edit "$NOTES_TAG" --notes-file "$GITHUB_WORKSPACE/release-notes.md"
-            echo "Updated AI release notes for $NOTES_TAG"
+            gh release edit "$TAG" --notes-file "$GITHUB_WORKSPACE/release-notes.md"
+            echo "Updated AI release notes for $TAG"
           else
             echo "AI notes unavailable; fallback to --generate-notes"
-            gh release edit "$NOTES_TAG" --generate-notes
+            gh release edit "$TAG" --generate-notes
           fi
