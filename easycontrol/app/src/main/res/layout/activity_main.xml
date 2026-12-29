@@ -117,18 +117,16 @@
           android:textSize="15sp"
           android:textStyle="bold" />
 
-        <TextView
+        <ImageView
           android:id="@+id/sort_action_button"
-          android:layout_width="wrap_content"
-          android:layout_height="48dp"
-          android:gravity="center"
-          android:minWidth="68dp"
-          android:paddingStart="10dp"
-          android:paddingEnd="10dp"
-          android:text="@string/ui_sort"
-          android:textColor="@color/ui_primary_text"
-          android:textSize="13.5sp"
-          android:textStyle="bold" />
+          android:layout_width="40dp"
+          android:layout_height="40dp"
+          android:background="?android:attr/selectableItemBackgroundBorderless"
+          android:contentDescription="@string/ui_sort"
+          android:padding="9dp"
+          android:scaleType="centerInside"
+          android:src="@drawable/ui_ic_sort"
+          android:tint="@color/ui_primary_text" />
       </LinearLayout>
 
       <TextView

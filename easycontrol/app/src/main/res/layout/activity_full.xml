@@ -107,6 +107,21 @@
     android:tint="@color/ui_primary"
     android:visibility="gone" />
 
+  <!-- 导航栏显示时：右下角快捷隐藏导航栏按钮（点击直接隐藏导航条，与左下角菜单键左右呼应） -->
+  <ImageView
+    android:id="@+id/button_hide_nav_fixed"
+    android:layout_width="40dp"
+    android:layout_height="40dp"
+    android:layout_gravity="bottom|end"
+    android:background="@color/ui_surface"
+    android:contentDescription="@string/ui_panel_hide_nav"
+    android:elevation="8dp"
+    android:focusable="false"
+    android:padding="10dp"
+    android:src="@drawable/ui_ic_navbar"
+    android:tint="@color/ui_primary"
+    android:visibility="gone" />
+
   <!-- 全屏悬浮控制按钮：磨砂墨蓝灰玻璃圆底 + 柔白图标、可拖动；单击展开分组悬浮卡片；闲置淡化 -->
   <ImageView
     android:id="@+id/button_more"

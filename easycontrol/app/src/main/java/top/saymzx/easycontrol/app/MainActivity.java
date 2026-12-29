@@ -94,6 +94,7 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     binding.emptyScanButton.setOnClickListener(v -> showQuickAddSheet("", true));
     binding.emptyAddButton.setOnClickListener(v -> showQuickAddSheet("", false));
     binding.sortActionButton.setOnClickListener(v -> toggleSortMode());
+    UiButtons.applyPressFeedback(binding.sortActionButton, 0.88f);
 
     refreshAll();
     applyResponsiveLayout();
@@ -139,6 +140,10 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
   @Override
   protected void onDestroy() {
     resumed = false;
+    if (activeSectionAnim != null) {
+      activeSectionAnim.cancel();
+      activeSectionAnim = null;
+    }
     AppData.uiHandler.removeCallbacks(sessionPollRunnable);
     try { myBroadcastReceiver.unRegister(this); } catch (Exception ignored) {}
     super.onDestroy();
@@ -153,7 +158,11 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     filterMode = DeviceListAdapter.FILTER_ALL;
     if (deviceListAdapter != null) deviceListAdapter.setFilterMode(DeviceListAdapter.FILTER_ALL);
     if (deviceListAdapter != null) deviceListAdapter.setSortMode(enabled);
-    binding.sortActionButton.setText(enabled ? R.string.ui_sort_done : R.string.ui_sort);
+    binding.sortActionButton.setContentDescription(getString(enabled ? R.string.ui_sort_done : R.string.ui_sort));
+    binding.sortActionButton.setColorFilter(UiTheme.primaryText(this));
+    binding.sortActionButton.setBackground(enabled
+      ? UiTheme.ripple(UiTheme.primarySoft(this), UiTheme.dp(this, 10f), UiTheme.color(this, R.color.ui_ripple_neutral))
+      : UiTheme.rippleBorderless(UiTheme.color(this, R.color.ui_ripple_neutral)));
     binding.sortHintText.setVisibility(enabled ? View.VISIBLE : View.GONE);
     renderFilterChips();
   }
@@ -396,22 +405,37 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
   private final java.util.Map<String, ItemActiveSessionBinding> activeCardBindings = new java.util.HashMap<>();
   private String activeCardsKey = "";
   private boolean activeCardsLand = false;
+  private android.animation.ValueAnimator activeSectionAnim = null;
+  private boolean activeSectionAnimatingIn = false;
+  private boolean activeSectionExpandedState = false;
 
   private void refreshActiveSessions() {
     List<String> ids = Client.getActiveInstanceUuids();
     if (ids.isEmpty()) {
-      binding.activeSection.setVisibility(View.GONE);
-      binding.activeSessionsContainer.removeAllViews();
-      activeCardsRow = null;
-      activeCardBindings.clear();
-      activeCardsKey = "";
+      if (activeSectionExpandedState) {
+        activeSectionExpandedState = false;
+        startActiveSectionAnim(false);
+      } else if (activeSectionAnim == null && binding.activeSection.getVisibility() != View.GONE) {
+        // 非运行态下兜底直接归位（如初始状态）
+        clearActiveSectionContent();
+        android.view.ViewGroup.LayoutParams lp0 = binding.activeSection.getLayoutParams();
+        lp0.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+        binding.activeSection.setLayoutParams(lp0);
+        binding.activeSection.setAlpha(1f);
+        binding.activeSection.setTranslationY(0f);
+        binding.activeSection.setVisibility(View.GONE);
+      }
       return;
     }
-    binding.activeSection.setVisibility(View.VISIBLE);
+
+    boolean land = top.saymzx.easycontrol.app.ui.UiScreen.isLandscape(this);
+    String key = android.text.TextUtils.join(",", ids);
+    boolean needExpand = !activeSectionExpandedState;
+    activeSectionExpandedState = true;
+
+    // 标题与实时码率始终原地更新
     binding.activeSectionTitle.setText(getString(R.string.ui_active_sessions));
     binding.activeSectionMeta.setText(getString(R.string.ui_active_sessions_meta_fmt, ids.size()));
-
-    // 标题后紧跟全部活跃会话实时码率之和（每秒轮询更新，不重新投屏也能实时跳动）
     double totalMbps = 0.0;
     for (String id : ids) {
       top.saymzx.easycontrol.app.client.tools.ClientController cc = Client.getClientController(id);
@@ -422,53 +446,161 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     binding.activeTotalRate.setTextColor(UiTheme.primaryText(this));
     binding.activeTotalRate.setBackground(UiTheme.round(UiTheme.primarySoft(this), UiTheme.dp(this, 9f)));
 
-    boolean land = top.saymzx.easycontrol.app.ui.UiScreen.isLandscape(this);
-    String key = android.text.TextUtils.join(",", ids);
-    // 会话集合或横竖屏变化才重建结构；平时仅原地更新标题/实时码率，保留横向滑动位置、不闪烁
-    if (activeCardsRow == null || !key.equals(activeCardsKey) || land != activeCardsLand) {
-      binding.activeSessionsContainer.removeAllViews();
-      activeCardBindings.clear();
-      LinearLayout list = new LinearLayout(this);
-      list.setOrientation(LinearLayout.HORIZONTAL);
-      android.widget.HorizontalScrollView hsv = new android.widget.HorizontalScrollView(this);
-      hsv.setHorizontalScrollBarEnabled(false);
-      hsv.setOverScrollMode(View.OVER_SCROLL_NEVER);
-      hsv.setClipToPadding(false);
-      hsv.addView(list, new android.widget.FrameLayout.LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-      activeCardsRow = list;
+    // 会话集合或横竖屏变化才重建卡片结构（收起动画播放中若未结束仍复用已有卡片）
+    boolean rebuild = activeCardsRow == null || !key.equals(activeCardsKey)
+      || land != activeCardsLand || binding.activeSessionsContainer.getChildCount() == 0;
+    if (rebuild) rebuildActiveSessionCards(ids, land, key);
 
-      android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
-      int cardWidthPx = land
-        ? Math.min(UiTheme.dp(this, 324f), (int) (dm.widthPixels * 0.56f))
-        : Math.min(UiTheme.dp(this, 316f), (int) (dm.widthPixels * 0.88f));
-      for (int i = 0; i < ids.size(); i++) {
-        final String instanceUuid = ids.get(i);
-        ItemActiveSessionBinding sb = ItemActiveSessionBinding.inflate(getLayoutInflater(), list, false);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(cardWidthPx, ViewGroup.LayoutParams.WRAP_CONTENT);
-        // 原型 .lc-session-row gap:10px：每张卡之间固定 10dp 左右间距（最后一张也留右间距便于滑出余量）
-        lp.rightMargin = UiTheme.dp(this, 10f);
-        sb.getRoot().setLayoutParams(lp);
-
-        sb.sessionOpen.setOnClickListener(v -> Client.sendAction(instanceUuid, "changeToFull", null, 0));
-        sb.getRoot().setOnClickListener(v -> Client.sendAction(instanceUuid, "changeToFull", null, 0));
-        sb.sessionClose.setOnClickListener(v -> {
-          Client.sendAction(instanceUuid, "close", null, 0);
-          AppData.uiHandler.postDelayed(this::refreshAll, 600);
-        });
-        activeCardBindings.put(instanceUuid, sb);
-        list.addView(sb.getRoot());
-      }
-      binding.activeSessionsContainer.addView(hsv);
-      activeCardsKey = key;
-      activeCardsLand = land;
-    }
-
-    // 每次轮询原地刷新各会话卡文本与实时码率
     for (String instanceUuid : ids) {
       ItemActiveSessionBinding sb = activeCardBindings.get(instanceUuid);
       if (sb != null) bindActiveCardVisuals(sb, instanceUuid);
     }
+
+    if (needExpand || (activeSectionAnim != null && !activeSectionAnimatingIn)) {
+      startActiveSectionAnim(true);
+    } else if (activeSectionAnim == null) {
+      android.view.ViewGroup.LayoutParams lp = binding.activeSection.getLayoutParams();
+      if (lp.height != ViewGroup.LayoutParams.WRAP_CONTENT) {
+        lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+        binding.activeSection.setLayoutParams(lp);
+      }
+      binding.activeSection.setVisibility(View.VISIBLE);
+      binding.activeSection.setAlpha(1f);
+      binding.activeSection.setTranslationY(0f);
+    }
+  }
+
+  private void rebuildActiveSessionCards(List<String> ids, boolean land, String key) {
+    binding.activeSessionsContainer.removeAllViews();
+    activeCardBindings.clear();
+    LinearLayout list = new LinearLayout(this);
+    list.setOrientation(LinearLayout.HORIZONTAL);
+    android.widget.HorizontalScrollView hsv = new android.widget.HorizontalScrollView(this);
+    hsv.setHorizontalScrollBarEnabled(false);
+    hsv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+    hsv.setClipToPadding(false);
+    hsv.addView(list, new android.widget.FrameLayout.LayoutParams(
+      ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    activeCardsRow = list;
+
+    android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+    int cardWidthPx = land
+      ? Math.min(UiTheme.dp(this, 324f), (int) (dm.widthPixels * 0.56f))
+      : Math.min(UiTheme.dp(this, 316f), (int) (dm.widthPixels * 0.88f));
+    for (int i = 0; i < ids.size(); i++) {
+      final String instanceUuid = ids.get(i);
+      ItemActiveSessionBinding sb = ItemActiveSessionBinding.inflate(getLayoutInflater(), list, false);
+      LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(cardWidthPx, ViewGroup.LayoutParams.WRAP_CONTENT);
+      // 原型 .lc-session-row gap:10px：每张卡之间固定 10dp 左右间距（最后一张也留右间距便于滑出余量）
+      lp.rightMargin = UiTheme.dp(this, 10f);
+      sb.getRoot().setLayoutParams(lp);
+
+      sb.sessionOpen.setOnClickListener(v -> Client.sendAction(instanceUuid, "changeToFull", null, 0));
+      sb.getRoot().setOnClickListener(v -> Client.sendAction(instanceUuid, "changeToFull", null, 0));
+      sb.sessionClose.setOnClickListener(v -> {
+        Client.sendAction(instanceUuid, "close", null, 0);
+        AppData.uiHandler.postDelayed(this::refreshAll, 600);
+      });
+      activeCardBindings.put(instanceUuid, sb);
+      list.addView(sb.getRoot());
+    }
+    binding.activeSessionsContainer.addView(hsv);
+    activeCardsKey = key;
+    activeCardsLand = land;
+  }
+
+  private void clearActiveSectionContent() {
+    binding.activeSessionsContainer.removeAllViews();
+    activeCardsRow = null;
+    activeCardBindings.clear();
+    activeCardsKey = "";
+  }
+
+  /** 平滑展开/收起「正在投屏」区块：动画每帧调整高度并推动下方设备列表平滑位移，收起结束后才销毁内容。 */
+  private void startActiveSectionAnim(final boolean expand) {
+    if (activeSectionAnim != null) {
+      activeSectionAnim.cancel();
+      activeSectionAnim = null;
+    }
+    final android.view.View sec = binding.activeSection;
+    android.view.ViewGroup.LayoutParams rawLp = sec.getLayoutParams();
+    final android.view.ViewGroup.LayoutParams lp = rawLp;
+
+    int prevLaidOutH = sec.getVisibility() == View.VISIBLE ? sec.getHeight() : 0;
+    // 同一帧内先以 WRAP_CONTENT 测量目标高度，再立即设回起始高度，不会产生一帧全高闪烁
+    lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+    sec.setVisibility(View.VISIBLE);
+    int parentW = binding.mainScroll.getWidth() > 0 ? binding.mainScroll.getWidth()
+      : getResources().getDisplayMetrics().widthPixels;
+    sec.measure(
+      View.MeasureSpec.makeMeasureSpec(parentW, View.MeasureSpec.EXACTLY),
+      View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+    final int targetH = Math.max(sec.getMeasuredHeight(), UiTheme.dp(this, 60f));
+
+    // 首页尚未完成布局或后台恢复阶段直接落定，避免冷启动过度动画
+    if (!resumed && expand || parentW <= 0 || targetH <= 0) {
+      activeSectionAnimatingIn = expand;
+      lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+      sec.setLayoutParams(lp);
+      sec.setAlpha(1f);
+      sec.setTranslationY(0f);
+      if (!expand) {
+        sec.setVisibility(View.GONE);
+        clearActiveSectionContent();
+      } else {
+        sec.setVisibility(View.VISIBLE);
+      }
+      return;
+    }
+
+    final int startH = expand ? Math.max(0, Math.min(prevLaidOutH, targetH))
+      : (prevLaidOutH > 0 ? prevLaidOutH : targetH);
+    final int endH = expand ? targetH : 0;
+    final float startAlpha = startH == 0 && expand ? 0f : Math.max(0f, Math.min(1f, sec.getAlpha()));
+    final float endAlpha = expand ? 1f : 0f;
+    final float startTransY = expand && startH == 0 ? -UiTheme.dp(this, 6f) : sec.getTranslationY();
+    final float endTransY = expand ? 0f : -UiTheme.dp(this, 4f);
+    activeSectionAnimatingIn = expand;
+
+    lp.height = startH;
+    sec.setLayoutParams(lp);
+    sec.setAlpha(startAlpha);
+    sec.setTranslationY(startTransY);
+    sec.setVisibility(View.VISIBLE);
+
+    final android.animation.ValueAnimator anim = android.animation.ValueAnimator.ofFloat(0f, 1f);
+    activeSectionAnim = anim;
+    anim.setDuration(expand ? 280L : 240L);
+    anim.setInterpolator(new android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f));
+    anim.addUpdateListener(av -> {
+      float f = (float) av.getAnimatedValue();
+      int h = Math.round(startH + (endH - startH) * f);
+      lp.height = h;
+      sec.setLayoutParams(lp);
+      sec.setAlpha(startAlpha + (endAlpha - startAlpha) * f);
+      sec.setTranslationY(startTransY + (endTransY - startTransY) * f);
+    });
+    anim.addListener(new android.animation.AnimatorListenerAdapter() {
+      private boolean cancelled = false;
+      @Override public void onAnimationCancel(android.animation.Animator animation) {
+        cancelled = true;
+      }
+      @Override public void onAnimationEnd(android.animation.Animator animation) {
+        if (activeSectionAnim == anim) activeSectionAnim = null;
+        if (cancelled || isFinishing() || isDestroyed()) return;
+        lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+        sec.setLayoutParams(lp);
+        sec.setAlpha(1f);
+        sec.setTranslationY(0f);
+        if (expand) {
+          sec.setVisibility(View.VISIBLE);
+        } else {
+          sec.setVisibility(View.GONE);
+          clearActiveSectionContent();
+        }
+      }
+    });
+    anim.start();
   }
 
   private void bindActiveCardVisuals(ItemActiveSessionBinding sb, String instanceUuid) {

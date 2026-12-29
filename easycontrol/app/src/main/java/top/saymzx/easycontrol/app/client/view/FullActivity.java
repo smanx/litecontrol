@@ -165,10 +165,12 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
   private void refreshFloatingMoreVisibility() {
     if (navBarShown) {
       activityFullBinding.buttonMoreFixed.setVisibility(View.VISIBLE);
+      activityFullBinding.buttonHideNavFixed.setVisibility(View.VISIBLE);
       activityFullBinding.buttonMore.setVisibility(View.GONE);
       activityFullBinding.buttonMoreEdge.setVisibility(View.GONE);
     } else {
       activityFullBinding.buttonMoreFixed.setVisibility(View.GONE);
+      activityFullBinding.buttonHideNavFixed.setVisibility(View.GONE);
       activityFullBinding.buttonMore.setVisibility(moreCollapsed ? View.GONE : View.VISIBLE);
       activityFullBinding.buttonMoreEdge.setVisibility(moreCollapsed ? View.VISIBLE : View.GONE);
     }
@@ -908,6 +910,12 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
       lp.weight = spacer ? 1f : 0f;
       child.setLayoutParams(lp);
     }
+    // 右下角快捷隐藏导航按钮：横竖屏统一贴右下角，样式底色与左下角菜单键一致
+    android.widget.FrameLayout.LayoutParams hideLp = new android.widget.FrameLayout.LayoutParams(
+      UiTheme.dp(this, 40f), UiTheme.dp(this, 40f), android.view.Gravity.BOTTOM | android.view.Gravity.END);
+    activityFullBinding.buttonHideNavFixed.setLayoutParams(hideLp);
+    activityFullBinding.buttonHideNavFixed.setBackground(UiTheme.ripple(UiTheme.surface(this), 0f,
+      UiTheme.color(this, R.color.ui_ripple_neutral)));
   }
 
   // 设置导航栏与悬浮入口监听（菜单按钮统一在 buildControlPanel 中绑定）
@@ -968,6 +976,7 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
     });
     activityFullBinding.buttonMoreEdge.setOnClickListener(v -> expandMoreFromEdge(false));
     activityFullBinding.buttonMoreFixed.setOnClickListener(v -> toggleMenu(v));
+    activityFullBinding.buttonHideNavFixed.setOnClickListener(v -> { if (navBarShown) setNavBarHide(false); });
   }
 
   // 快速切换应用：与设备投屏页 APP 列表同一套展示逻辑（收藏 / 最近运行 / 所有应用 + 关键词筛选）
