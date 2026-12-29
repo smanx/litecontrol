@@ -168,6 +168,11 @@ public class ScrcpyPlayer {
       videoRenderedFrames.incrementAndGet();
       if (frameController != null) frameController.onVideoFrameRendered();
     });
+    // 按会话实例隔离上报实际编码格式与软/硬解标记（多实例并发时不与全局 VideoStats 串扰）
+    videoDecoder.setOnDecoderMetaListener((label, hw) -> {
+      ClientController cc = Client.getClientController(uuid);
+      if (cc != null) cc.setDecoderMeta(label, hw);
+    });
     // decoder 真实输出尺寸可能与 session meta 不同（旋转时尤其明显），只用它校正
     // textureView 的显示比例，保证画面长边完整、不裁切。
     // 关键：绝不能用 decoder 输出尺寸去更新 stream.videoWidth/videoHeight。
@@ -412,6 +417,7 @@ public class ScrcpyPlayer {
     surfaceLost = true;
     if (videoDecoder != null) videoDecoder.onSurfaceDestroyed();
   }
+
 
   // 创建并启动高优先级线程：串流线程对延迟敏感，系统繁忙时优先调度
   private static Thread startHighPriority(Runnable r, String name) {

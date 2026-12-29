@@ -24,7 +24,7 @@ import top.saymzx.easycontrol.app.helper.ViewTools;
 public class MiniView {
 
   private static final long IDLE_DELAY_MS = 3000L;
-  private static final float IDLE_ALPHA = 0.35f;
+  private static final float IDLE_ALPHA = 0.38f;
   private static final int EDGE_NONE = 0;
   private static final int EDGE_LEFT = 1;
   private static final int EDGE_RIGHT = 2;
@@ -179,8 +179,8 @@ public class MiniView {
     miniView.getRoot().measure(spec, spec);
     int w = miniView.getRoot().getMeasuredWidth();
     int h = miniView.getRoot().getMeasuredHeight();
-    if (w <= 0) w = PublicTools.dp2px(collapsed ? 16f : 71f);
-    if (h <= 0) h = PublicTools.dp2px(collapsed ? 44f : 116f);
+    if (w <= 0) w = PublicTools.dp2px(collapsed ? 16f : 122f);
+    if (h <= 0) h = PublicTools.dp2px(collapsed ? 44f : 66f);
     return new int[]{w, h};
   }
 

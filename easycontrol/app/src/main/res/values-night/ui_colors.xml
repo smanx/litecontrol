@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- 轻控 Soft UI 设计系统 Token（深色令牌） -->
+  <color name="ui_primary">#4F46E5</color>
+  <color name="ui_primary_dark">#4338CA</color>
+  <color name="ui_primary_text">#818CF8</color>
+  <color name="ui_primary_soft">#296366F1</color>
+  <color name="ui_primary_border">#61818CF8</color>
+  <color name="ui_primary_pressed">#3D6366F1</color>
+  <color name="ui_bg">#0B0F17</color>
+  <color name="ui_surface">#141A26</color>
+  <color name="ui_surface_subtle">#1C2433</color>
+  <color name="ui_surface_3">#263044</color>
+  <color name="ui_elevated">#182030</color>
+  <color name="ui_text">#F4F6FB</color>
+  <color name="ui_text_secondary">#A8B3C7</color>
+  <color name="ui_text_tertiary">#8E9BB2</color>
+  <color name="ui_divider">#252F42</color>
+  <color name="ui_control_border">#445066</color>
+  <color name="ui_success">#34D399</color>
+  <color name="ui_success_soft">#2134D399</color>
+  <color name="ui_warning">#FBBF24</color>
+  <color name="ui_warning_soft">#1FFBBF24</color>
+  <color name="ui_error">#F87171</color>
+  <color name="ui_error_soft">#1FF87171</color>
+  <color name="ui_on_primary">#FFFFFF</color>
+  <color name="ui_ripple">#286366F1</color>
+  <color name="ui_ripple_neutral">#1E818CF8</color>
+  <color name="ui_switch_track_on">#4F46E5</color>
+  <color name="ui_switch_track_off">#263044</color>
+  <color name="ui_sheet_drag">#475569</color>
+  <color name="ui_dark_panel">#E60E1420</color>
+  <color name="ui_scrim">#A303060C</color>
+</resources>

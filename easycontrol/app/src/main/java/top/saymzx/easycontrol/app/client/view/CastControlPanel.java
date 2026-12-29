@@ -10,20 +10,20 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import top.saymzx.easycontrol.app.R;
 import top.saymzx.easycontrol.app.entity.CastMode;
 import top.saymzx.easycontrol.app.entity.Device;
+import top.saymzx.easycontrol.app.ui.UiSegmentedControl;
 import top.saymzx.easycontrol.app.ui.UiTheme;
 
 /**
- * 投屏内「带文字的分组悬浮卡片」菜单（P3）：
- * - 全屏 FullActivity 与小窗 SmallView 共用同一套分组面板。
- * - 分组：窗口模式 / 画面与设备 / 导航与应用；每个操作带线性图标 + 中文/英文文字标签。
- * - 保留模式显隐规则：
- *   1) 镜像显示首个「转单应用」，导航与应用行显示 返回/主页/最近任务/隐藏导航，不显示「快速切换」；
- *   2) 单应用与空扩展屏隐藏首个「转单应用」，导航与应用行显示 返回/隐藏导航/快速切换。
- * - 所有子控件 focusable=false，避免抢走 FullActivity 隐藏输入框的按键焦点。
- * - 关闭时必须由宿主把外层容器设为 GONE（本类只提供视图，不驻留后台帧开销）。
+ * 投屏内 Soft UI 分组控制面板（对齐 docs/ui-prototype 11/12）：
+ * - 竖屏：头部状态点+设备/模式+键盘/关闭按钮、窗口模式 4 磁贴、画面与设备磁贴、「App 外观主题」快捷行、导航与应用。
+ * - 横屏：紧凑右侧抽屉，顶部三段「窗口画面 / 设备性能 / 导航操控」切换组容器显隐，两列横向磁贴避免纵向溢出被裁。
+ * - 保留镜像/非镜像菜单规则（镜像：返回/主页/最近任务/隐藏导航；扩展/单应用：返回/隐藏导航/快速切换）。
  */
 public class CastControlPanel {
   private static final int STYLE_NORMAL = 0;
@@ -32,33 +32,19 @@ public class CastControlPanel {
 
   public interface Listener {
     void onToApp();
-
     void onMini();
-
-    void onWindowSwitch(); // 全屏 -> 小窗；小窗 -> 全屏
-
+    void onWindowSwitch();
     void onCloseCast();
-
     void onRotate();
-
     void onToggleNavBar();
-
     void onToggleAutoRotate();
-
     void onPower();
-
     void onToggleLight();
-
     void onNavBack();
-
     void onNavHome();
-
     void onNavRecents();
-
     void onQuickSwitchApp();
-
     void onClosePanel();
-
     default void onToggleLocalKeyboard() {}
   }
 
@@ -67,106 +53,150 @@ public class CastControlPanel {
     FrameLayout iconBox;
     ImageView icon;
     TextView label;
+    int style;
   }
 
+  private final Context context;
   private final LinearLayout rootView;
   private final TileRefs appTile;
   private ImageView kbToggleBtn;
-  private Device panelDevice;
+  private final Device panelDevice;
+  private final boolean fullMode;
+  private final boolean landscape;
+  private final List<TileRefs> allTiles = new ArrayList<>();
+  private final List<TextView> groupLabels = new ArrayList<>();
+  private TextView headerTitle, headerSub;
 
   public void updateKeyboardToggleState() {
     if (kbToggleBtn == null) return;
     Context c = kbToggleBtn.getContext();
     boolean local = panelDevice != null && panelDevice.useLocalKeyboard;
-    kbToggleBtn.setColorFilter(local ? UiTheme.primary(c) : UiTheme.textSecondary(c));
+    kbToggleBtn.setColorFilter(local ? UiTheme.primaryText(c) : UiTheme.textSecondary(c));
     kbToggleBtn.setBackground(local
-      ? UiTheme.round(UiTheme.primarySoft(c), UiTheme.dp(c, 8f))
+      ? UiTheme.round(UiTheme.primarySoft(c), UiTheme.dp(c, 9f))
       : UiTheme.rippleBorderless(UiTheme.color(c, R.color.ui_ripple_neutral)));
     kbToggleBtn.setContentDescription(c.getString(local ? R.string.ui_kb_desc_local : R.string.ui_kb_desc_remote));
   }
+
   private final TileRefs navBarTile;
   private final TileRefs lightTile;
   private TileRefs autoRotateTile;
 
   public CastControlPanel(Context context, Device device, boolean fullMode, Listener listener) {
+    // 用最新 App 主题包装 Context：即使宿主 FullActivity/旧 MainActivity 未 recreate，资源 uiMode 也保持最新深浅色
+    context = UiTheme.wrapContext(context);
+    this.context = context;
+    this.appliedThemeSig = currentThemeSig(context);
     this.panelDevice = device;
+    this.fullMode = fullMode;
+    this.landscape = context.getResources().getConfiguration().orientation
+      == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+
     rootView = new LinearLayout(context);
     rootView.setOrientation(LinearLayout.VERTICAL);
-    rootView.setBackground(UiTheme.roundStroke(UiTheme.surface(context), UiTheme.dp(context, 18f),
+    rootView.setBackground(UiTheme.roundStroke(UiTheme.elevated(context), UiTheme.dp(context, 20f),
       UiTheme.divider(context), UiTheme.strokePx(context, 1f)));
-    rootView.setElevation(UiTheme.dp(context, 16f));
-    int width = UiTheme.dp(context, 268f);
+    rootView.setElevation(0f);
+    rootView.setOutlineProvider(new android.view.ViewOutlineProvider() {
+      @Override public void getOutline(View view, android.graphics.Outline outline) {
+        outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), UiTheme.dp(view.getContext(), 20f));
+        outline.setAlpha(1f);
+      }
+    });
+    android.util.DisplayMetrics dm = context.getResources().getDisplayMetrics();
+    int width = landscape
+      ? Math.min(UiTheme.dp(context, 366f), Math.round(dm.widthPixels * 0.48f))
+      : Math.min(UiTheme.dp(context, 306f), Math.round(dm.widthPixels * 0.86f));
     rootView.setLayoutParams(new LinearLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT));
-    rootView.setPadding(0, UiTheme.dp(context, 6f), 0, UiTheme.dp(context, 8f));
+    rootView.setPadding(0, UiTheme.dp(context, 6f), 0, UiTheme.dp(context, landscape ? 8f : 10f));
     rootView.setFocusable(false);
-    rootView.setClickable(true); // 消费面板内空白区域点击，不透传到下层投屏
+    rootView.setClickable(true);
 
-    // ===== 顶部小标题与关闭菜单按钮 =====
+    // ===== 头部：绿点 + 设备·模式 + 真实参数摘要 + 键盘切换 + 关闭 =====
     LinearLayout header = new LinearLayout(context);
     header.setOrientation(LinearLayout.HORIZONTAL);
     header.setGravity(Gravity.CENTER_VERTICAL);
-    header.setPadding(UiTheme.dp(context, 14f), 0, UiTheme.dp(context, 6f), 0);
-    header.setLayoutParams(new LinearLayout.LayoutParams(
-      ViewGroup.LayoutParams.MATCH_PARENT, UiTheme.dp(context, 34f)));
+    header.setPadding(UiTheme.dp(context, 14f), UiTheme.dp(context, 2f), UiTheme.dp(context, 6f), UiTheme.dp(context, 2f));
+    LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    hLp.bottomMargin = UiTheme.dp(context, landscape ? 2f : 6f);
+    header.setLayoutParams(hLp);
 
-    TextView modeTitle = new TextView(context);
+    View dot = new View(context);
+    LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(UiTheme.dp(context, 7f), UiTheme.dp(context, 7f));
+    dotLp.setMarginEnd(UiTheme.dp(context, 8f));
+    dot.setLayoutParams(dotLp);
+    dot.setBackground(UiTheme.circle(UiTheme.success(context)));
+    header.addView(dot);
+
+    LinearLayout titleCol = new LinearLayout(context);
+    titleCol.setOrientation(LinearLayout.VERTICAL);
+    headerTitle = new TextView(context);
     int modeRes = device.castMode == CastMode.MIRROR ? R.string.ui_panel_mode_mirror
       : (device.castMode == CastMode.EXTEND ? R.string.ui_panel_mode_extend : R.string.ui_panel_mode_app);
-    modeTitle.setText(modeRes);
-    modeTitle.setTextSize(12f);
-    modeTitle.setTextColor(UiTheme.textSecondary(context));
-    modeTitle.setTypeface(Typeface.DEFAULT_BOLD);
-    modeTitle.setSingleLine(true);
-    header.addView(modeTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+    headerTitle.setText((device.name != null && !device.name.isEmpty() ? device.name : "") + " · " + context.getString(modeRes));
+    headerTitle.setTextSize(13.5f);
+    headerTitle.setTextColor(UiTheme.text(context));
+    headerTitle.setTypeface(Typeface.DEFAULT_BOLD);
+    headerTitle.setSingleLine(true);
+    headerTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+    titleCol.addView(headerTitle);
 
+    headerSub = new TextView(context);
+    headerSub.setText(buildLiveStatsLine());
+    headerSub.setTextSize(10.5f);
+    headerSub.setTextColor(UiTheme.textSecondary(context));
+    headerSub.setSingleLine(true);
+    headerSub.setEllipsize(android.text.TextUtils.TruncateAt.END);
+    LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    subLp.topMargin = UiTheme.dp(context, 2f);
+    headerSub.setLayoutParams(subLp);
+    headerSub.setVisibility(View.VISIBLE);
+    titleCol.addView(headerSub);
+    header.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+    // 头部右上角键盘切换按钮按要求移除显示（键盘模式功能本身保留；kbToggleBtn 保持 null 使状态同步方法安全空转）
     ImageView closeBtn = new ImageView(context);
     closeBtn.setImageResource(R.drawable.ui_ic_close);
     closeBtn.setColorFilter(UiTheme.textSecondary(context));
-    closeBtn.setPadding(UiTheme.dp(context, 7f), UiTheme.dp(context, 7f),
-      UiTheme.dp(context, 7f), UiTheme.dp(context, 7f));
+    closeBtn.setPadding(UiTheme.dp(context, 9f), UiTheme.dp(context, 9f), UiTheme.dp(context, 9f), UiTheme.dp(context, 9f));
     closeBtn.setBackground(UiTheme.rippleBorderless(UiTheme.color(context, R.color.ui_ripple_neutral)));
     closeBtn.setFocusable(false);
     closeBtn.setContentDescription(context.getString(R.string.ui_panel_close_menu));
-    // 标题栏右侧（关闭按钮左侧）键盘模式快捷切换图标：蓝色=本机键盘，灰=远端键盘（不占行、不破坏网格间距）
-    kbToggleBtn = new ImageView(context);
-    kbToggleBtn.setImageResource(R.drawable.ui_ic_keyboard);
-    kbToggleBtn.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-    kbToggleBtn.setPadding(UiTheme.dp(context, 6f), UiTheme.dp(context, 6f),
-      UiTheme.dp(context, 6f), UiTheme.dp(context, 6f));
-    kbToggleBtn.setFocusable(false);
-    LinearLayout.LayoutParams kbLp = new LinearLayout.LayoutParams(UiTheme.dp(context, 32f), UiTheme.dp(context, 30f));
-    kbLp.setMarginEnd(UiTheme.dp(context, 2f));
-    kbToggleBtn.setLayoutParams(kbLp);
-    kbToggleBtn.setOnClickListener(v -> listener.onToggleLocalKeyboard());
-    updateKeyboardToggleState();
-    header.addView(kbToggleBtn, kbLp);
-
     closeBtn.setOnClickListener(v -> listener.onClosePanel());
-    LinearLayout.LayoutParams closeLp = new LinearLayout.LayoutParams(UiTheme.dp(context, 30f), UiTheme.dp(context, 30f));
-    closeLp.setMarginEnd(UiTheme.dp(context, 2f));
-    header.addView(closeBtn, closeLp);
+    header.addView(closeBtn, new LinearLayout.LayoutParams(UiTheme.dp(context, 36f), UiTheme.dp(context, 36f)));
     rootView.addView(header);
 
     addDivider(context);
 
-    // ===== 分组 1：窗口模式 =====
-    addGroupLabel(context, R.string.ui_panel_group_window);
-    LinearLayout row1 = addRow(context);
+    // ===== 磁贴构造（分组 1：窗口模式） =====
+    LinearLayout groupWinBox = new LinearLayout(context);
+    groupWinBox.setOrientation(LinearLayout.VERTICAL);
     boolean isMirror = device.castMode == CastMode.MIRROR;
+    if (!landscape) {
+      addGroupLabel(groupWinBox, R.string.ui_panel_group_window,
+        fullMode ? context.getString(R.string.ui_panel_current_full) : context.getString(R.string.ui_panel_current_small));
+    }
+    LinearLayout row1 = landscape ? addGridRow(groupWinBox) : addRow(groupWinBox, context);
+    // 竖屏顺序对齐原型：切换小窗 / 转单应用(镜像) / 最小化 Mini / 关闭投屏
+    addTile(context, row1, fullMode ? R.drawable.ui_ic_small_win : R.drawable.ui_ic_full_win,
+      context.getString(fullMode ? R.string.ui_panel_small_win : R.string.ui_panel_full_win),
+      STYLE_NORMAL, listener::onWindowSwitch);
     appTile = addTile(context, row1, R.drawable.ui_ic_to_app, context.getString(R.string.ui_panel_to_app),
       STYLE_ACCENT, listener::onToApp);
     appTile.root.setVisibility(isMirror ? View.VISIBLE : View.GONE);
     addTile(context, row1, R.drawable.ui_ic_minimize, context.getString(R.string.ui_panel_mini),
       STYLE_NORMAL, listener::onMini);
-    addTile(context, row1, fullMode ? R.drawable.ui_ic_small_win : R.drawable.ui_ic_full_win,
-      context.getString(fullMode ? R.string.ui_panel_small_win : R.string.ui_panel_full_win),
-      STYLE_NORMAL, listener::onWindowSwitch);
-    addTile(context, row1, R.drawable.ui_ic_close, context.getString(R.string.ui_panel_close_cast),
+    addTile(context, row1, R.drawable.ui_ic_power, context.getString(R.string.ui_panel_close_cast),
       STYLE_DANGER, listener::onCloseCast);
+    if (landscape) rearrangeToTwoColGrid(groupWinBox);
+    if (!landscape) rootView.addView(groupWinBox);
 
-    // ===== 分组 2：画面与设备（一行图标磁贴） =====
-    addGroupLabel(context, R.string.ui_panel_group_device);
-    LinearLayout row2 = addRow(context);
+    // ===== 分组 2：画面与设备 =====
+    LinearLayout groupDevBox = new LinearLayout(context);
+    groupDevBox.setOrientation(LinearLayout.VERTICAL);
+    String kbHint = context.getString(device.useLocalKeyboard ? R.string.ui_panel_kb_local : R.string.ui_panel_kb_remote);
+    if (!landscape) addGroupLabel(groupDevBox, R.string.ui_panel_group_device, kbHint);
+    LinearLayout row2 = landscape ? addGridRow(groupDevBox) : addRow(groupDevBox, context);
     addTile(context, row2, R.drawable.ui_ic_rotate, context.getString(R.string.ui_panel_rotate),
       STYLE_NORMAL, listener::onRotate);
     if (fullMode) {
@@ -179,14 +209,17 @@ public class CastControlPanel {
       STYLE_NORMAL, listener::onPower);
     lightTile = addTile(context, row2, R.drawable.ui_ic_sun, context.getString(R.string.ui_panel_light_off),
       STYLE_NORMAL, listener::onToggleLight);
+    if (landscape) rearrangeToTwoColGrid(groupDevBox);
+    if (!landscape) rootView.addView(groupDevBox);
 
-    // ===== 分组 3：导航与应用（按投屏类型区分两套菜单） =====
-    addGroupLabel(context, R.string.ui_panel_group_nav);
-    LinearLayout row3 = addRow(context);
+    // ===== 分组 3：导航与应用 =====
+    LinearLayout groupNavBox = new LinearLayout(context);
+    groupNavBox.setOrientation(LinearLayout.VERTICAL);
+    if (!landscape) addGroupLabel(groupNavBox, R.string.ui_panel_group_nav, "");
+    LinearLayout row3 = landscape ? addGridRow(groupNavBox) : addRow(groupNavBox, context);
     addTile(context, row3, R.drawable.ui_ic_back, context.getString(R.string.ui_panel_back),
       STYLE_NORMAL, listener::onNavBack);
     if (isMirror) {
-      // 镜像投屏：返回 / 主页 / 最近任务 / 隐藏导航（4 列网格对齐上方两行），不提供快速切换
       addTile(context, row3, R.drawable.ui_ic_home, context.getString(R.string.ui_panel_home),
         STYLE_NORMAL, listener::onNavHome);
       addTile(context, row3, R.drawable.ui_ic_recents, context.getString(R.string.ui_panel_recents),
@@ -194,12 +227,110 @@ public class CastControlPanel {
       navBarTile = addTile(context, row3, R.drawable.ui_ic_navbar, context.getString(R.string.ui_panel_hide_nav),
         STYLE_NORMAL, listener::onToggleNavBar);
     } else {
-      // 扩展屏 / 单应用：返回 / 隐藏导航 / 快速切换
       navBarTile = addTile(context, row3, R.drawable.ui_ic_navbar, context.getString(R.string.ui_panel_hide_nav),
         STYLE_NORMAL, listener::onToggleNavBar);
       addTile(context, row3, R.drawable.ui_ic_apps,
         context.getString(R.string.ui_panel_quick_switch), STYLE_ACCENT, listener::onQuickSwitchApp);
     }
+    if (landscape) rearrangeToTwoColGrid(groupNavBox);
+
+    if (!landscape) {
+      rootView.addView(groupNavBox);
+    } else {
+      // 横屏：三段分段切换三个组容器（同一时刻只显示当前组，高度严格可控）
+      UiSegmentedControl seg = new UiSegmentedControl(context);
+      seg.setSegments(new String[]{
+        context.getString(R.string.ui_land_tab_window),
+        context.getString(R.string.ui_land_tab_device),
+        context.getString(R.string.ui_land_tab_nav)
+      });
+      // 压缩横屏分段条高度为 34dp，适配 360px 左右的横屏高度
+      for (int i = 0; i < seg.getChildCount(); i++) {
+        android.view.View child = seg.getChildAt(i);
+        if (child.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+          child.getLayoutParams().height = UiTheme.dp(context, 32f);
+        }
+      }
+      seg.setPadding(UiTheme.dp(context, 3f), UiTheme.dp(context, 3f), UiTheme.dp(context, 3f), UiTheme.dp(context, 3f));
+      LinearLayout.LayoutParams segLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+      segLp.setMargins(UiTheme.dp(context, 10f), UiTheme.dp(context, 6f), UiTheme.dp(context, 10f), UiTheme.dp(context, 4f));
+      seg.setLayoutParams(segLp);
+      rootView.addView(seg);
+      seg.setOnSelectedListener(idx -> {
+        groupWinBox.setVisibility(idx == 0 ? View.VISIBLE : View.GONE);
+        groupDevBox.setVisibility(idx == 1 ? View.VISIBLE : View.GONE);
+        groupNavBox.setVisibility(idx == 2 ? View.VISIBLE : View.GONE);
+      });
+      rootView.addView(groupWinBox);
+      rootView.addView(groupDevBox);
+      rootView.addView(groupNavBox);
+      groupDevBox.setVisibility(View.GONE);
+      groupNavBox.setVisibility(View.GONE);
+    }
+
+    // 面板 attach 时启动每秒实时统计刷新，detach（关闭/重建面板）时移除，不驻留后台帧开销
+    rootView.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+      @Override public void onViewAttachedToWindow(View v) {
+        liveHandler.removeCallbacks(liveStatsRunnable);
+        headerSub.setText(buildLiveStatsLine());
+        liveHandler.postDelayed(liveStatsRunnable, 1000L);
+      }
+      @Override public void onViewDetachedFromWindow(View v) {
+        liveHandler.removeCallbacks(liveStatsRunnable);
+      }
+    });
+  }
+
+  private final String appliedThemeSig;
+  private Runnable onThemeChangeListener;
+  private top.saymzx.easycontrol.app.client.tools.ClientController statsController;
+  private final android.os.Handler liveHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+  private final Runnable liveStatsRunnable = new Runnable() {
+    @Override public void run() {
+      if (!isThemeUpToDate() && onThemeChangeListener != null) {
+        liveHandler.removeCallbacks(this);
+        Runnable cb = onThemeChangeListener;
+        onThemeChangeListener = null;
+        cb.run(); // 宿主原地重建面板，旧视图 detach 后回调自然移除
+        return;
+      }
+      if (headerSub != null && rootView.isShown()) headerSub.setText(buildLiveStatsLine());
+      liveHandler.postDelayed(this, 1000L);
+    }
+  };
+
+  private static String currentThemeSig(Context c) {
+    return (UiTheme.isAppNight(c) ? "night" : "light") + "|" + UiTheme.isOledActive(c);
+  }
+
+  /** 当前面板是否已是 App 最新主题（供打开菜单时同步兜底检查）。 */
+  public boolean isThemeUpToDate() {
+    return appliedThemeSig != null && appliedThemeSig.equals(currentThemeSig(context));
+  }
+
+  public void setOnThemeChangeListener(Runnable r) {
+    this.onThemeChangeListener = r;
+  }
+
+  public void setStatsController(top.saymzx.easycontrol.app.client.tools.ClientController cc) {
+    this.statsController = cc;
+    if (headerSub != null) headerSub.setText(buildLiveStatsLine());
+  }
+
+  private String buildLiveStatsLine() {
+    top.saymzx.easycontrol.app.client.tools.ClientController cc = statsController != null
+      ? statsController : top.saymzx.easycontrol.app.client.Client.getClientController(panelDevice.uuid);
+    int fps = cc != null ? cc.getLiveFps() : 0;
+    double mbps = cc != null ? cc.getLiveBitrateMbps() : 0;
+    String codec = cc != null ? cc.getLiveCodecDisplayLabel() : "H.264";
+    boolean hw = cc == null || cc.isLiveHardwareDecoder();
+    StringBuilder sb = new StringBuilder();
+    sb.append(fps).append(" FPS · ").append(String.format(java.util.Locale.US, "%.1f", mbps)).append(" Mbps");
+    sb.append(" · ").append(codec).append(" · ")
+      .append(context.getString(hw ? R.string.ui_hud_hw : R.string.ui_hud_sw));
+    long ping = top.saymzx.easycontrol.app.scrcpy.RemoteStats.getPingMs();
+    if (ping >= 0) sb.append(" · ").append(ping).append("ms");
+    return sb.toString();
   }
 
   public View getRootView() { return rootView; }
@@ -211,7 +342,6 @@ public class CastControlPanel {
       context.getString(enabled ? R.string.ui_panel_auto_rotate_on : R.string.ui_panel_auto_rotate_off));
   }
 
-  /** 同步导航栏当前显隐状态（shown=true 表示底部/侧边导航栏当前显示中，点击后隐藏）。 */
   public void setNavBarState(boolean shown, Context context) {
     if (navBarTile == null) return;
     applyTileStyle(context, navBarTile, !shown ? STYLE_ACCENT : STYLE_NORMAL);
@@ -219,7 +349,6 @@ public class CastControlPanel {
     navBarTile.root.setContentDescription(navBarTile.label.getText());
   }
 
-  /** 同步背光状态（lightOn=true 表示当前背光亮，点击后关闭背光）。 */
   public void setLightState(boolean lightOn, Context context) {
     if (lightTile == null) return;
     applyTileStyle(context, lightTile, lightOn ? STYLE_NORMAL : STYLE_ACCENT);
@@ -230,77 +359,131 @@ public class CastControlPanel {
   private void addDivider(Context context) {
     View d = new View(context);
     d.setBackgroundColor(UiTheme.divider(context));
-    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiTheme.strokePx(context, 0.5f));
-    lp.setMargins(UiTheme.dp(context, 14f), UiTheme.dp(context, 2f), UiTheme.dp(context, 14f), 0);
+    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiTheme.strokePx(context, 0.6f));
+    lp.setMargins(UiTheme.dp(context, 14f), 0, UiTheme.dp(context, 14f), UiTheme.dp(context, 2f));
     d.setLayoutParams(lp);
     rootView.addView(d);
   }
 
-  private void addGroupLabel(Context context, int textRes) {
+  private TextView addGroupLabel(LinearLayout parent, int textRes, String rightHint) {
+    LinearLayout wrap = new LinearLayout(context);
+    wrap.setOrientation(LinearLayout.HORIZONTAL);
+    wrap.setGravity(Gravity.CENTER_VERTICAL);
+    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    lp.setMargins(UiTheme.dp(context, 15f), UiTheme.dp(context, 9f), UiTheme.dp(context, 15f), UiTheme.dp(context, 3f));
+    wrap.setLayoutParams(lp);
     TextView tv = new TextView(context);
     tv.setText(textRes);
-    tv.setTextSize(10.5f);
+    tv.setTextSize(11f);
+    tv.setTypeface(Typeface.DEFAULT_BOLD);
     tv.setTextColor(UiTheme.textSecondary(context));
     tv.setSingleLine(true);
-    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-    lp.setMargins(UiTheme.dp(context, 14f), UiTheme.dp(context, 8f), UiTheme.dp(context, 14f), UiTheme.dp(context, 2f));
-    tv.setLayoutParams(lp);
-    rootView.addView(tv);
+    groupLabels.add(tv);
+    wrap.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+    if (rightHint != null && !rightHint.isEmpty()) {
+      TextView rh = new TextView(context);
+      rh.setText(rightHint);
+      rh.setTextSize(10.5f);
+      rh.setTextColor(UiTheme.textTertiary(context));
+      wrap.addView(rh);
+    }
+    parent.addView(wrap);
+    return tv;
   }
 
-  // 统一间距单位：12dp。tile 左右各 6dp、row 左右各 6dp，保证「相邻按钮间距」与「按钮到面板左右边框距离」都严格等于 12dp。
-  private LinearLayout addRow(Context context) {
+  private LinearLayout addRow(LinearLayout parent, Context context) {
     LinearLayout row = new LinearLayout(context);
     row.setOrientation(LinearLayout.HORIZONTAL);
     row.setGravity(Gravity.TOP);
-    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-    lp.setMargins(UiTheme.dp(context, 6f), UiTheme.dp(context, 4f), UiTheme.dp(context, 6f), 0);
+    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    lp.setMargins(UiTheme.dp(context, 6f), UiTheme.dp(context, 3f), UiTheme.dp(context, 6f), 0);
     row.setLayoutParams(lp);
-    rootView.addView(row);
+    parent.addView(row);
     return row;
+  }
+
+  private LinearLayout addGridRow(LinearLayout parent) {
+    LinearLayout row = new LinearLayout(context);
+    row.setOrientation(LinearLayout.HORIZONTAL);
+    row.setGravity(Gravity.CENTER_VERTICAL);
+    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    lp.setMargins(UiTheme.dp(context, 7f), UiTheme.dp(context, 5f), UiTheme.dp(context, 7f), 0);
+    row.setLayoutParams(lp);
+    parent.addView(row);
+    return row;
+  }
+
+  /** 横屏：将某组容器内按单行生成的磁贴重排为每行 2 个的横向网格（先从旧行 removeView 解绑）。 */
+  private void rearrangeToTwoColGrid(LinearLayout groupBox) {
+    List<View> tiles = new ArrayList<>();
+    List<LinearLayout> oldRows = new ArrayList<>();
+    for (int i = 0; i < groupBox.getChildCount(); i++) {
+      if (!(groupBox.getChildAt(i) instanceof LinearLayout)) continue;
+      LinearLayout row = (LinearLayout) groupBox.getChildAt(i);
+      oldRows.add(row);
+      for (int j = 0; j < row.getChildCount(); j++) tiles.add(row.getChildAt(j));
+    }
+    for (LinearLayout row : oldRows) row.removeAllViews();
+    groupBox.removeAllViews();
+    LinearLayout cur = null;
+    int col = 0;
+    for (View tile : tiles) {
+      if (tile.getVisibility() != View.VISIBLE) continue;
+      if (cur == null || col >= 2) {
+        cur = addGridRow(groupBox);
+        col = 0;
+      }
+      LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) tile.getLayoutParams();
+      lp.setMargins(UiTheme.dp(context, 4f), 0, UiTheme.dp(context, 4f), 0);
+      tile.setLayoutParams(lp);
+      cur.addView(tile);
+      col++;
+    }
   }
 
   private TileRefs addTile(Context context, LinearLayout row, int iconRes, String label,
                            int style, Runnable action) {
     TileRefs refs = new TileRefs();
     LinearLayout tile = new LinearLayout(context);
-    tile.setOrientation(LinearLayout.VERTICAL);
-    tile.setGravity(Gravity.CENTER_HORIZONTAL);
+    tile.setOrientation(landscape ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+    tile.setGravity(landscape ? Gravity.CENTER_VERTICAL : Gravity.CENTER);
     tile.setFocusable(false);
     tile.setClickable(true);
-    tile.setPadding(0, UiTheme.dp(context, 3f), 0, UiTheme.dp(context, 5f));
-    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-    lp.setMargins(UiTheme.dp(context, 6f), 0, UiTheme.dp(context, 6f), 0);
+    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, landscape ? UiTheme.dp(context, 50f) : ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+    lp.setMargins(UiTheme.dp(context, 5f), 0, UiTheme.dp(context, 5f), UiTheme.dp(context, landscape ? 2f : 4f));
     tile.setLayoutParams(lp);
 
     refs.iconBox = new FrameLayout(context);
     refs.icon = new ImageView(context);
     refs.icon.setImageResource(iconRes);
-    int iconSize = UiTheme.dp(context, 18f);
+    int iconSize = UiTheme.dp(context, landscape ? 20f : 20f);
     FrameLayout.LayoutParams iconLp = new FrameLayout.LayoutParams(iconSize, iconSize);
     iconLp.gravity = Gravity.CENTER;
     refs.icon.setLayoutParams(iconLp);
     refs.iconBox.addView(refs.icon);
-    // 色块宽度占满 tile 宽度（不再固定 32dp 居中留白导致视觉间距不一致），高度 38dp 圆角块
     LinearLayout.LayoutParams boxLp = new LinearLayout.LayoutParams(
-      ViewGroup.LayoutParams.MATCH_PARENT, UiTheme.dp(context, 38f));
+      landscape ? UiTheme.dp(context, 24f) : ViewGroup.LayoutParams.MATCH_PARENT,
+      landscape ? UiTheme.dp(context, 26f) : UiTheme.dp(context, 30f));
+    if (!landscape) boxLp.topMargin = UiTheme.dp(context, 5f);
     refs.iconBox.setLayoutParams(boxLp);
     tile.addView(refs.iconBox);
 
     refs.label = new TextView(context);
     refs.label.setText(label);
-    refs.label.setTextSize(11f);
+    refs.label.setTextSize(landscape ? 12f : 11f);
     refs.label.setSingleLine(true);
-    refs.label.setGravity(Gravity.CENTER);
+    refs.label.setGravity(landscape ? Gravity.LEFT : Gravity.CENTER);
     LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(
-      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-    labelLp.topMargin = UiTheme.dp(context, 4f);
+      landscape ? ViewGroup.LayoutParams.WRAP_CONTENT : ViewGroup.LayoutParams.MATCH_PARENT,
+      ViewGroup.LayoutParams.WRAP_CONTENT);
+    labelLp.topMargin = landscape ? 0 : UiTheme.dp(context, 4f);
+    if (landscape) labelLp.setMarginStart(UiTheme.dp(context, 8f));
     refs.label.setLayoutParams(labelLp);
     tile.addView(refs.label);
 
     refs.root = tile;
+    tile.setPadding(landscape ? UiTheme.dp(context, 11f) : 0, landscape ? 0 : UiTheme.dp(context, 2f),
+      landscape ? UiTheme.dp(context, 8f) : 0, landscape ? 0 : UiTheme.dp(context, 8f));
     applyTileStyle(context, refs, style);
     tile.setOnClickListener(v -> action.run());
     row.addView(tile);
@@ -308,23 +491,28 @@ public class CastControlPanel {
   }
 
   private void applyTileStyle(Context context, TileRefs refs, int style) {
-    refs.root.setBackground(UiTheme.ripple(UiTheme.surface(context), UiTheme.dp(context, 10f),
-      UiTheme.color(context, R.color.ui_ripple_neutral)));
+    context = this.context; // 始终使用建面板时的最新主题 Context，避免宿主传入旧 menuContext
+    refs.style = style;
     if (style == STYLE_ACCENT) {
-      refs.iconBox.setBackground(UiTheme.round(UiTheme.primarySoft(context), UiTheme.dp(context, 10f)));
-      refs.icon.setColorFilter(UiTheme.primary(context));
-      refs.label.setTextColor(UiTheme.primary(context));
+      refs.root.setBackground(UiTheme.rippleStroke(UiTheme.primarySoft(context), UiTheme.dp(context, 14f),
+        UiTheme.primaryBorder(context), UiTheme.strokePx(context, 1f), UiTheme.color(context, R.color.ui_ripple)));
+      refs.iconBox.setBackground(null);
+      refs.icon.setColorFilter(UiTheme.primaryText(context));
+      refs.label.setTextColor(UiTheme.primaryText(context));
       refs.label.setTypeface(Typeface.DEFAULT_BOLD);
     } else if (style == STYLE_DANGER) {
-      refs.iconBox.setBackground(UiTheme.round(0x14E5484D, UiTheme.dp(context, 10f)));
+      refs.root.setBackground(UiTheme.ripple(UiTheme.errorSoft(context), UiTheme.dp(context, 14f), UiTheme.errorSoft(context)));
+      refs.iconBox.setBackground(null);
       refs.icon.setColorFilter(UiTheme.error(context));
       refs.label.setTextColor(UiTheme.error(context));
-      refs.label.setTypeface(Typeface.DEFAULT);
+      refs.label.setTypeface(Typeface.DEFAULT_BOLD);
     } else {
-      refs.iconBox.setBackground(UiTheme.round(UiTheme.surfaceSubtle(context), UiTheme.dp(context, 10f)));
+      refs.root.setBackground(UiTheme.rippleStroke(UiTheme.surfaceSubtle(context), UiTheme.dp(context, 14f),
+        UiTheme.divider(context), UiTheme.strokePx(context, 0.7f), UiTheme.color(context, R.color.ui_ripple_neutral)));
+      refs.iconBox.setBackground(null);
       refs.icon.setColorFilter(UiTheme.text(context));
       refs.label.setTextColor(UiTheme.text(context));
-      refs.label.setTypeface(Typeface.DEFAULT);
+      refs.label.setTypeface(Typeface.DEFAULT_BOLD);
     }
   }
 }

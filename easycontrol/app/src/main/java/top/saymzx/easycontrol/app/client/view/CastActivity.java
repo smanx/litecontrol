@@ -66,7 +66,7 @@ import top.saymzx.easycontrol.app.ui.UiTopBar;
  * - 头部：镜像 / 空扩展屏并排大卡 + 搜索框 + 分段控件（全部 / 收藏 / 最近）。
  * - APP 行：统一浅蓝图标底、独立配置软蓝 pill、收藏星标、右侧 ⋮ 或长按弹底部抽屉菜单。
  */
-public class CastActivity extends Activity {
+public class CastActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
   private static final int REQUEST_EXPORT_APK = 1002;
   private static final int REQUEST_INSTALL_APK = 1003;
   private static final int TAB_ALL = 0, TAB_FAV = 1, TAB_RECENT = 2;
@@ -116,8 +116,6 @@ public class CastActivity extends Activity {
     topBar.setOnBackClickListener(v -> finish());
     topBar.setTitle(deviceName);
     topBar.setSubtitle(subtitleOf(device));
-    topBar.addAction(R.drawable.ui_ic_upload, getString(R.string.device_install_apk), v -> showInstallSourceSheet());
-    topBar.addAction(R.drawable.ui_ic_edit, getString(R.string.cast_edit_settings), v -> openDeviceDetail());
     b.topBarContainer.addView(topBar);
 
     setupHeaderAndRecycler();
@@ -230,8 +228,14 @@ public class CastActivity extends Activity {
     b.btnMirror.setOnClickListener(v -> startCast(CastMode.MIRROR, null, null));
     b.btnExtend.setOnClickListener(v -> startCast(CastMode.EXTEND, null, null));
 
+    // 卡片下方带文字双按钮：安装 APK / 参数配置（替代表面狭小的顶栏角标）
+    UiButtons.applyStyle(b.btnInstallApkCard, UiButtons.SECONDARY);
+    UiButtons.applyStyle(b.btnParamsConfig, UiButtons.SOFT);
+    b.btnInstallApkCard.setOnClickListener(v -> showInstallSourceSheet());
+    b.btnParamsConfig.setOnClickListener(v -> openDeviceDetail());
+
     // 刷新应用按钮
-    b.buttonRefreshApps.setColorFilter(UiTheme.primary(this));
+    b.buttonRefreshApps.setColorFilter(UiTheme.primaryText(this));
     b.buttonRefreshApps.setBackground(UiTheme.rippleBorderless(UiTheme.color(this, R.color.ui_ripple_neutral)));
     b.buttonRefreshApps.setOnClickListener(v -> loadApps());
 
@@ -472,11 +476,15 @@ public class CastActivity extends Activity {
     @Override
     public AppVH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
       ItemCastAppBinding row = ItemCastAppBinding.inflate(getLayoutInflater(), parent, false);
-      row.getRoot().setBackground(UiTheme.ripple(UiTheme.surface(CastActivity.this), UiTheme.dp(CastActivity.this, 12f),
+      // 原型：应用行直接在页面底色上，行之间无白框卡片，按压仅显示透明涟漪
+      row.getRoot().setBackground(UiTheme.ripple(android.graphics.Color.TRANSPARENT, UiTheme.dp(CastActivity.this, 12f),
         UiTheme.color(CastActivity.this, R.color.ui_ripple_neutral)));
-      row.appIconBg.setBackground(UiTheme.round(UiTheme.primarySoft(CastActivity.this), UiTheme.dp(CastActivity.this, 11f)));
-      row.appIcon.setColorFilter(UiTheme.primary(CastActivity.this));
+      row.appIconBg.setBackground(UiTheme.round(UiTheme.surfaceSubtle(CastActivity.this), UiTheme.dp(CastActivity.this, 12f)));
+      row.appIcon.setColorFilter(UiTheme.primaryText(CastActivity.this));
       row.appMore.setBackground(UiTheme.rippleBorderless(UiTheme.color(CastActivity.this, R.color.ui_ripple_neutral)));
+      row.appFavStar.setBackground(UiTheme.rippleBorderless(UiTheme.color(CastActivity.this, R.color.ui_ripple_neutral)));
+      row.appFavStar.setVisibility(View.VISIBLE);
+      row.appMore.setVisibility(View.VISIBLE);
       return new AppVH(row);
     }
 
@@ -489,11 +497,11 @@ public class CastActivity extends Activity {
       if (rlp instanceof android.view.ViewGroup.MarginLayoutParams) {
         android.view.ViewGroup.MarginLayoutParams mlp = (android.view.ViewGroup.MarginLayoutParams) rlp;
         boolean multiCol = UiScreen.isLandscape(CastActivity.this) && castSpanCount > 1;
-        int sideMargin = UiTheme.dp(CastActivity.this, multiCol ? 4f : 16f);
+        int sideMargin = UiTheme.dp(CastActivity.this, multiCol ? 6f : 12f);
         mlp.leftMargin = sideMargin;
         mlp.rightMargin = sideMargin;
-        mlp.topMargin = UiTheme.dp(CastActivity.this, 3f);
-        mlp.bottomMargin = UiTheme.dp(CastActivity.this, multiCol ? 3f : 3f);
+        mlp.topMargin = UiTheme.dp(CastActivity.this, 1f);
+        mlp.bottomMargin = UiTheme.dp(CastActivity.this, 1f);
         row.getRoot().setLayoutParams(mlp);
       }
       row.appName.setText(name);
@@ -503,13 +511,43 @@ public class CastActivity extends Activity {
       row.appCfgMark.setVisibility(hasCfg ? View.VISIBLE : View.GONE);
       if (hasCfg) {
         row.appCfgMark.setText(R.string.cast_cfg_mark);
+        row.appCfgMark.setTextColor(UiTheme.primaryText(CastActivity.this));
         row.appCfgMark.setBackground(UiTheme.round(UiTheme.primarySoft(CastActivity.this), UiTheme.dp(CastActivity.this, 7f)));
       }
-      row.appFavStar.setVisibility(cachedFavorites.contains(pkg) ? View.VISIBLE : View.GONE);
+      boolean fav = cachedFavorites.contains(pkg);
+      row.appFavStar.setVisibility(View.VISIBLE);
+      row.appFavStar.setColorFilter(fav ? 0xFFF59E0B : UiTheme.textTertiary(CastActivity.this));
+      row.appFavStar.setAlpha(fav ? 1f : 0.55f);
+      row.appFavStar.setContentDescription(getString(fav ? R.string.cast_unfavorite : R.string.cast_favorite));
+      row.appFavStar.setOnClickListener(v -> {
+        AppStore.toggleFavorite(device.uuid, pkg);
+        updateListCaches();
+        if (selectedTab == TAB_FAV) rebuildFilteredList();
+        else {
+          // 全量/最近页只刷新当前行与 Tab 数字，避免列表跳动
+          int p = holder.getBindingAdapterPosition();
+          if (p != RecyclerView.NO_POSITION) notifyItemChanged(p);
+          refreshTabCountsOnly();
+        }
+      });
       row.appMore.setVisibility(View.VISIBLE);
       row.appMore.setOnClickListener(v -> showAppMenu(pkg));
       row.getRoot().setOnClickListener(v -> startCast(CastMode.APP, pkg, name));
       row.getRoot().setOnLongClickListener(v -> { showAppMenu(pkg); return true; });
+    }
+
+    private void refreshTabCountsOnly() {
+      String favLabel = getString(R.string.ui_console_tab_fav);
+      String recLabel = getString(R.string.ui_console_tab_recent);
+      String allLabel = getString(R.string.ui_console_tab_all);
+      String l1 = cachedFavorites.isEmpty() ? favLabel : favLabel + " " + cachedFavorites.size();
+      String l2 = cachedRecents.isEmpty() ? recLabel : recLabel + " " + cachedRecents.size();
+      String key = allLabel + "|" + l1 + "|" + l2 + "|" + selectedTab;
+      if (!key.equals(lastTabLabelsKey) && tabs != null) {
+        lastTabLabelsKey = key;
+        tabs.setSegments(new String[]{allLabel, l1, l2});
+        tabs.setSelectedSilent(selectedTab);
+      }
     }
 
     @Override

@@ -38,14 +38,19 @@ import top.saymzx.easycontrol.app.ui.UiSegmentedControl;
 import top.saymzx.easycontrol.app.ui.UiTheme;
 import top.saymzx.easycontrol.app.ui.UiTopBar;
 
-public class MainActivity extends Activity {
+public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
 
   private ActivityMainBinding binding;
   public DeviceListAdapter deviceListAdapter;
   private final MyBroadcastReceiver myBroadcastReceiver = new MyBroadcastReceiver();
-  private UiTopBar topBar;
+  private LinearLayout homeHeaderRow;
+  private TextView sumPillTotal, sumPillOnline, sumPillCast;
+  private LinearLayout headerTitleCol;
+  private int lastPillTotal = -1, lastPillOnline = -1, lastPillCast = -1;
+  private Boolean lastPillCompact = null;
   private boolean sortMode = false;
   private boolean resumed = false;
+  private int filterMode = DeviceListAdapter.FILTER_ALL;
 
   private final Runnable sessionPollRunnable = new Runnable() {
     @Override
@@ -53,7 +58,7 @@ public class MainActivity extends Activity {
       if (!resumed) return;
       refreshHeaderSummary();
       refreshActiveSessions();
-      AppData.uiHandler.postDelayed(this, 2000);
+      AppData.uiHandler.postDelayed(this, 1000);
     }
   };
 
@@ -67,19 +72,17 @@ public class MainActivity extends Activity {
     binding = ActivityMainBinding.inflate(getLayoutInflater());
     setContentView(binding.getRoot());
 
-    // 顶部栏：摘要副标题 + 添加(+)/设置图标按钮（不单独放自动扫描入口，手动添加抽屉内可点“扫描”按需扫描）
-    topBar = new UiTopBar(this);
-    topBar.setBackVisible(false);
-    topBar.setTitle(getString(R.string.app_name_simple));
-    topBar.addAction(R.drawable.ui_ic_add, getString(R.string.ui_add_device), v -> showQuickAddSheet("", false));
-    topBar.addAction(R.drawable.ui_ic_settings, getString(R.string.set_title), v ->
-      startActivity(new Intent(this, SetActivity.class)));
-    binding.topBarContainer.addView(topBar);
+    // 顶部栏（原型 Soft UI 首页头部）：大号「轻控」+ 在线/投屏摘要 + 主题/设置描边按钮 + 主色「添加设备」胶囊
+    homeHeaderRow = buildHomeHeader();
+    binding.topBarContainer.addView(homeHeaderRow);
 
     deviceListAdapter = new DeviceListAdapter(this);
     binding.devicesList.setAdapter(deviceListAdapter);
+    // 设备列表高度 wrap_content 跟随整页 main_scroll 一起滚动，自身不再形成局部滚动小框（横屏有会话卡时尤其关键）
+    binding.devicesList.setNestedScrollingEnabled(false);
     deviceListAdapter.attachToRecyclerView(binding.devicesList);
     deviceListAdapter.setOnDataChangedListener(this::refreshAll);
+    deviceListAdapter.setFilterMode(DeviceListAdapter.FILTER_ALL);
     myBroadcastReceiver.setDeviceListAdapter(deviceListAdapter);
     myBroadcastReceiver.register(this);
     myBroadcastReceiver.resetUSB();
@@ -94,6 +97,12 @@ public class MainActivity extends Activity {
 
     refreshAll();
     applyResponsiveLayout();
+
+    // 启动时自动检测新版本：可在设置关闭；同一目标新版本只自动弹一次窗
+    AppData.uiHandler.postDelayed(() -> {
+      if (isFinishing() || isDestroyed()) return;
+      top.saymzx.easycontrol.app.helper.UpdateHelper.checkOnAppStart(this);
+    }, 1800L);
 
     // 自启动设备（保留原功能）
     AppData.uiHandler.postDelayed(() -> {
@@ -141,110 +150,395 @@ public class MainActivity extends Activity {
 
   private void setSortMode(boolean enabled) {
     sortMode = enabled;
+    filterMode = DeviceListAdapter.FILTER_ALL;
+    if (deviceListAdapter != null) deviceListAdapter.setFilterMode(DeviceListAdapter.FILTER_ALL);
     if (deviceListAdapter != null) deviceListAdapter.setSortMode(enabled);
     binding.sortActionButton.setText(enabled ? R.string.ui_sort_done : R.string.ui_sort);
     binding.sortHintText.setVisibility(enabled ? View.VISIBLE : View.GONE);
+    renderFilterChips();
   }
 
   private void refreshAll() {
+    renderFilterChips();
     refreshHeaderSummary();
     refreshActiveSessions();
     refreshEmptyState();
   }
 
+  private LinearLayout buildHomeHeader() {
+    LinearLayout row = new LinearLayout(this);
+    row.setOrientation(LinearLayout.HORIZONTAL);
+    row.setGravity(Gravity.CENTER_VERTICAL);
+    int pH = UiTheme.dp(this, 16f);
+    row.setPadding(pH, UiTheme.dp(this, 6f), UiTheme.dp(this, 10f), UiTheme.dp(this, 4f));
+
+    LinearLayout titleCol = new LinearLayout(this);
+    titleCol.setOrientation(LinearLayout.VERTICAL);
+    TextView title = new TextView(this);
+    title.setText(R.string.app_name_simple);
+    title.setTextSize(25f);
+    title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+    title.setTextColor(UiTheme.text(this));
+    titleCol.addView(title);
+
+    LinearLayout subRow = new LinearLayout(this);
+    subRow.setOrientation(LinearLayout.HORIZONTAL);
+    subRow.setGravity(Gravity.CENTER_VERTICAL);
+    subRow.setPadding(0, UiTheme.dp(this, 5f), 0, 0);
+    sumPillTotal = makeStatPill(6f);
+    sumPillOnline = makeStatPill(6f);
+    sumPillCast = makeStatPill(0f);
+    subRow.addView(sumPillTotal);
+    subRow.addView(sumPillOnline);
+    subRow.addView(sumPillCast);
+    titleCol.addView(subRow);
+    headerTitleCol = titleCol;
+    // 标题列宽度变化（横竖屏切换、分屏/窄屏宽度变化）时按实测可用宽度切换完整标签/纯数字模式
+    titleCol.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+      if (right - left != oldRight - oldLeft) applySummaryPills(false);
+    });
+    subRow.post(() -> applySummaryPills(true));
+    row.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+    // 主题快捷切换按钮（首页直接弹主题面板）
+    android.widget.ImageView themeBtn = new android.widget.ImageView(this);
+    themeBtn.setImageResource(R.drawable.ui_ic_theme_half);
+    themeBtn.setColorFilter(UiTheme.text(this));
+    int pad = UiTheme.dp(this, 12f);
+    themeBtn.setPadding(pad, pad, pad, pad);
+    themeBtn.setContentDescription(getString(R.string.ui_theme_picker_title));
+    LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(UiTheme.dp(this, 44f), UiTheme.dp(this, 44f));
+    tlp.setMarginEnd(UiTheme.dp(this, 8f));
+    themeBtn.setLayoutParams(tlp);
+    themeBtn.setBackground(UiTheme.rippleStroke(UiTheme.surface(this), UiTheme.dp(this, 13f),
+      UiTheme.divider(this), UiTheme.strokePx(this, 1f), UiTheme.color(this, R.color.ui_ripple_neutral)));
+    themeBtn.setOnClickListener(v -> top.saymzx.easycontrol.app.ui.ThemeHelper.showThemePicker(this, false, true, null));
+    row.addView(themeBtn);
+
+    // 设置按钮（描边圆角方块 44dp）
+    android.widget.ImageView settingsBtn = new android.widget.ImageView(this);
+    settingsBtn.setImageResource(R.drawable.ui_ic_settings);
+    settingsBtn.setColorFilter(UiTheme.text(this));
+    settingsBtn.setPadding(pad, pad, pad, pad);
+    settingsBtn.setContentDescription(getString(R.string.set_title));
+    LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(UiTheme.dp(this, 44f), UiTheme.dp(this, 44f));
+    slp.setMarginEnd(UiTheme.dp(this, 8f));
+    settingsBtn.setLayoutParams(slp);
+    settingsBtn.setBackground(UiTheme.rippleStroke(UiTheme.surface(this), UiTheme.dp(this, 13f),
+      UiTheme.divider(this), UiTheme.strokePx(this, 1f), UiTheme.color(this, R.color.ui_ripple_neutral)));
+    settingsBtn.setOnClickListener(v -> startActivity(new Intent(this, SetActivity.class)));
+    row.addView(settingsBtn);
+
+    // 主色「+ 添加设备」按钮：中文为图标+文字胶囊；英文为纯「+」图标方块按钮，避免英文文案过长挤压顶栏
+    boolean isEn = "en".equals(AppData.setting.getLocale());
+    LinearLayout addBtn = new LinearLayout(this);
+    addBtn.setOrientation(LinearLayout.HORIZONTAL);
+    addBtn.setGravity(Gravity.CENTER);
+    addBtn.setPadding(UiTheme.dp(this, isEn ? 0f : 13f), 0, UiTheme.dp(this, isEn ? 0f : 14f), 0);
+    addBtn.setContentDescription(getString(R.string.ui_add_device));
+    LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
+      isEn ? UiTheme.dp(this, 44f) : ViewGroup.LayoutParams.WRAP_CONTENT, UiTheme.dp(this, 44f));
+    addBtn.setLayoutParams(alp);
+    addBtn.setBackground(UiTheme.ripple(UiTheme.primary(this), UiTheme.dp(this, 13f), UiTheme.color(this, R.color.ui_primary_pressed)));
+    android.widget.ImageView plusIv = new android.widget.ImageView(this);
+    plusIv.setImageResource(R.drawable.ui_ic_add);
+    plusIv.setColorFilter(UiTheme.color(this, R.color.ui_on_primary));
+    LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
+      UiTheme.dp(this, isEn ? 20f : 16f), UiTheme.dp(this, isEn ? 20f : 16f));
+    plp.setMarginEnd(UiTheme.dp(this, isEn ? 0f : 5f));
+    plusIv.setLayoutParams(plp);
+    addBtn.addView(plusIv);
+    TextView addTxt = new TextView(this);
+    addTxt.setText(R.string.ui_add_device);
+    addTxt.setTextSize(13.5f);
+    addTxt.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+    addTxt.setTextColor(UiTheme.color(this, R.color.ui_on_primary));
+    addTxt.setVisibility(isEn ? View.GONE : View.VISIBLE);
+    addBtn.addView(addTxt);
+    addBtn.setOnClickListener(v -> showQuickAddSheet("", false));
+    row.addView(addBtn);
+    return row;
+  }
+
+  // 筛选 Chips 行已隐藏：保留空实现并确保容器 GONE，数量汇总到标题下方精简副标题
+  private void renderFilterChips() {
+    if (binding == null || binding.filterChipsContainer == null) return;
+    binding.filterChipsContainer.removeAllViews();
+    binding.filterChipsContainer.setVisibility(View.GONE);
+  }
+
+  private TextView makeStatPill(float marginEndDp) {
+    TextView tv = new TextView(this);
+    tv.setTextSize(11f);
+    tv.setGravity(Gravity.CENTER);
+    tv.setSingleLine(true);
+    tv.setIncludeFontPadding(false);
+    int padH = UiTheme.dp(this, 9f), padV = UiTheme.dp(this, 4f);
+    tv.setPadding(padH, padV, padH, padV);
+    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    lp.setMarginEnd(UiTheme.dp(this, marginEndDp));
+    tv.setLayoutParams(lp);
+    return tv;
+  }
+
+  private void bindStatPill(TextView tv, String label, int count, int bgColor, int labelColor, int numColor, int strokeColor) {
+    String numStr = String.valueOf(count);
+    String full = label + " " + numStr;
+    android.text.SpannableString sp = new android.text.SpannableString(full);
+    int numStart = label.length() + 1;
+    sp.setSpan(new android.text.style.ForegroundColorSpan(labelColor), 0, label.length(), 0);
+    sp.setSpan(new android.text.style.ForegroundColorSpan(numColor), numStart, full.length(), 0);
+    sp.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), numStart, full.length(), 0);
+    sp.setSpan(new android.text.style.AbsoluteSizeSpan(12, true), numStart, full.length(), 0);
+    tv.setPadding(UiTheme.dp(this, 9f), UiTheme.dp(this, 4f), UiTheme.dp(this, 9f), UiTheme.dp(this, 4f));
+    tv.setText(sp);
+    tv.setContentDescription(full);
+    tv.setTooltipText(full);
+    tv.setBackground(UiTheme.roundStroke(bgColor, UiTheme.dp(this, 8f), strokeColor, UiTheme.strokePx(this, 1f)));
+  }
+
+  // 紧凑退化模式：三枚同色系加粗彩色数字（全部深灰、在线绿、投屏靛蓝），无胶囊外框与内边距，宽度极小永不裁切
+  private void bindCompactNumberSummary(int total, int online, int casting) {
+    String t = String.valueOf(total), o = String.valueOf(online), c = String.valueOf(casting);
+    String full = t + " · " + o + " · " + c;
+    android.text.SpannableString sp = new android.text.SpannableString(full);
+    int p1 = t.length();
+    int p2 = p1 + 3;
+    int p3 = p2 + o.length();
+    int colTotal = UiTheme.text(this), colOnline = UiTheme.success(this), colCast = UiTheme.primaryText(this);
+    int colSep = UiTheme.textTertiary(this);
+    sp.setSpan(new android.text.style.ForegroundColorSpan(colTotal), 0, p1, 0);
+    sp.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, p1, 0);
+    sp.setSpan(new android.text.style.ForegroundColorSpan(colSep), p1, p2, 0);
+    sp.setSpan(new android.text.style.ForegroundColorSpan(colOnline), p2, p3, 0);
+    sp.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), p2, p3, 0);
+    sp.setSpan(new android.text.style.ForegroundColorSpan(colSep), p3, p3 + 3, 0);
+    sp.setSpan(new android.text.style.ForegroundColorSpan(colCast), p3 + 3, full.length(), 0);
+    sp.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), p3 + 3, full.length(), 0);
+    sp.setSpan(new android.text.style.AbsoluteSizeSpan(12, true), 0, p1, 0);
+    sp.setSpan(new android.text.style.AbsoluteSizeSpan(12, true), p2, p3, 0);
+    sp.setSpan(new android.text.style.AbsoluteSizeSpan(12, true), p3 + 3, full.length(), 0);
+    sumPillTotal.setPadding(0, UiTheme.dp(this, 3f), 0, UiTheme.dp(this, 3f));
+    sumPillTotal.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+    sumPillTotal.setText(sp);
+    String desc = getString(R.string.ui_filter_all) + " " + t + ", " + getString(R.string.ui_filter_online) + " " + o + ", " + getString(R.string.ui_short_cast) + " " + c;
+    sumPillTotal.setContentDescription(desc);
+    sumPillTotal.setTooltipText(desc);
+    sumPillTotal.setVisibility(View.VISIBLE);
+    sumPillOnline.setVisibility(View.GONE);
+    sumPillCast.setVisibility(View.GONE);
+  }
+
+  // 按标题列实际可用宽度判断能否完整放下三枚「标签+数字」胶囊：放不下则只显示数量数字，避免文字被挤断
+  private void applySummaryPills(boolean force) {
+    if (sumPillTotal == null || deviceListAdapter == null) return;
+    int totalCount = deviceListAdapter.getCountForFilter(DeviceListAdapter.FILTER_ALL);
+    int onlineCount = deviceListAdapter.getCountForFilter(DeviceListAdapter.FILTER_ONLINE);
+    int castingCount = deviceListAdapter.getCountForFilter(DeviceListAdapter.FILTER_CASTING);
+
+    android.text.TextPaint pl = new android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+    pl.setTextSize(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 11f, getResources().getDisplayMetrics()));
+    android.text.TextPaint pn = new android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+    pn.setTextSize(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 12f, getResources().getDisplayMetrics()));
+    pn.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+
+    String[] labels = { getString(R.string.ui_filter_all), getString(R.string.ui_filter_online), getString(R.string.ui_short_cast) };
+    int[] counts = { totalCount, onlineCount, castingCount };
+    float neededFullPx = 0;
+    for (int i = 0; i < 3; i++) {
+      neededFullPx += pl.measureText(labels[i]) + pl.measureText(" ") + pn.measureText(String.valueOf(counts[i]))
+        + UiTheme.dp(this, 18f);
+    }
+    neededFullPx += UiTheme.dp(this, 6f * 2) + getResources().getDisplayMetrics().density * 8f;
+
+    int availPx = headerTitleCol != null ? headerTitleCol.getWidth() : 0;
+    boolean compact = availPx > 0 && neededFullPx > availPx;
+    if (!force && lastPillCompact != null && lastPillCompact == compact
+        && lastPillTotal == totalCount && lastPillOnline == onlineCount && lastPillCast == castingCount) {
+      return;
+    }
+    lastPillCompact = compact;
+    lastPillTotal = totalCount;
+    lastPillOnline = onlineCount;
+    lastPillCast = castingCount;
+
+    if (compact) {
+      bindCompactNumberSummary(totalCount, onlineCount, castingCount);
+    } else {
+      sumPillOnline.setVisibility(View.VISIBLE);
+      sumPillCast.setVisibility(View.VISIBLE);
+      int okColor = UiTheme.success(this);
+      int okBorder = android.graphics.Color.argb(52, android.graphics.Color.red(okColor), android.graphics.Color.green(okColor), android.graphics.Color.blue(okColor));
+      bindStatPill(sumPillTotal, labels[0], totalCount,
+        UiTheme.surfaceSubtle(this), UiTheme.textSecondary(this), UiTheme.text(this), UiTheme.divider(this));
+      bindStatPill(sumPillOnline, labels[1], onlineCount,
+        UiTheme.successSoft(this), okColor, okColor, okBorder);
+      bindStatPill(sumPillCast, labels[2], castingCount,
+        UiTheme.primarySoft(this), UiTheme.primaryText(this), UiTheme.primaryText(this), UiTheme.primaryBorder(this));
+    }
+    deviceListAdapter.refreshReachability(false);
+  }
+
   private void refreshHeaderSummary() {
-    int total = AdbTools.devicesList.size();
-    int castingCount = Client.getActiveInstanceUuids().size();
-    topBar.setSubtitle(castingCount > 0 ? getResources().getQuantityString(R.plurals.ui_summary_casting, total, total, castingCount)
-      : getResources().getQuantityString(R.plurals.ui_summary_devices, total, total));
+    applySummaryPills(false);
   }
 
   private void refreshEmptyState() {
-    boolean empty = AdbTools.devicesList.isEmpty();
+    // 筛选模式（如「投屏中」为 0）下同样给出空态提示，避免下方一片留白
+    boolean empty = AdbTools.devicesList.isEmpty()
+      || (deviceListAdapter != null && deviceListAdapter.getItemCount() == 0);
     binding.emptyView.setVisibility(empty ? View.VISIBLE : View.GONE);
     binding.devicesList.setVisibility(empty ? View.GONE : View.VISIBLE);
   }
 
+  private LinearLayout activeCardsRow = null;
+  private final java.util.Map<String, ItemActiveSessionBinding> activeCardBindings = new java.util.HashMap<>();
+  private String activeCardsKey = "";
+  private boolean activeCardsLand = false;
+
   private void refreshActiveSessions() {
     List<String> ids = Client.getActiveInstanceUuids();
-    binding.activeSessionsContainer.removeAllViews();
     if (ids.isEmpty()) {
       binding.activeSection.setVisibility(View.GONE);
+      binding.activeSessionsContainer.removeAllViews();
+      activeCardsRow = null;
+      activeCardBindings.clear();
+      activeCardsKey = "";
       return;
     }
     binding.activeSection.setVisibility(View.VISIBLE);
-    binding.activeSectionTitle.setText(getString(R.string.ui_active_sessions, ids.size()));
+    binding.activeSectionTitle.setText(getString(R.string.ui_active_sessions));
+    binding.activeSectionMeta.setText(getString(R.string.ui_active_sessions_meta_fmt, ids.size()));
+
+    // 标题后紧跟全部活跃会话实时码率之和（每秒轮询更新，不重新投屏也能实时跳动）
+    double totalMbps = 0.0;
+    for (String id : ids) {
+      top.saymzx.easycontrol.app.client.tools.ClientController cc = Client.getClientController(id);
+      if (cc != null) totalMbps += Math.max(0.0, cc.getLiveBitrateMbps());
+    }
+    binding.activeTotalRate.setText(getString(R.string.ui_total_bitrate_fmt,
+      String.format(java.util.Locale.US, "%.1f Mbps", totalMbps)));
+    binding.activeTotalRate.setTextColor(UiTheme.primaryText(this));
+    binding.activeTotalRate.setBackground(UiTheme.round(UiTheme.primarySoft(this), UiTheme.dp(this, 9f)));
 
     boolean land = top.saymzx.easycontrol.app.ui.UiScreen.isLandscape(this);
-    LinearLayout list = new LinearLayout(this);
-    list.setOrientation(land ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
-    android.view.View outerContainer;
-    if (land) {
-      // 横屏：会话卡片横向一排可左右滑动，只占一行高度，不再纵向挤压下方设备列表
+    String key = android.text.TextUtils.join(",", ids);
+    // 会话集合或横竖屏变化才重建结构；平时仅原地更新标题/实时码率，保留横向滑动位置、不闪烁
+    if (activeCardsRow == null || !key.equals(activeCardsKey) || land != activeCardsLand) {
+      binding.activeSessionsContainer.removeAllViews();
+      activeCardBindings.clear();
+      LinearLayout list = new LinearLayout(this);
+      list.setOrientation(LinearLayout.HORIZONTAL);
       android.widget.HorizontalScrollView hsv = new android.widget.HorizontalScrollView(this);
       hsv.setHorizontalScrollBarEnabled(false);
       hsv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+      hsv.setClipToPadding(false);
       hsv.addView(list, new android.widget.FrameLayout.LayoutParams(
         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-      outerContainer = hsv;
-    } else {
-      MaxHeightScrollView scroll = new MaxHeightScrollView(this);
-      scroll.setMaxHeightPx(UiTheme.dp(this, 190f));
-      scroll.addView(list, new android.widget.ScrollView.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-      outerContainer = scroll;
-    }
+      activeCardsRow = list;
 
-    int cardWidthPx = Math.min(UiTheme.dp(this, 285f),
-      (int) (getResources().getDisplayMetrics().widthPixels * (land ? 0.56f : 1f)));
+      android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+      int cardWidthPx = land
+        ? Math.min(UiTheme.dp(this, 324f), (int) (dm.widthPixels * 0.56f))
+        : Math.min(UiTheme.dp(this, 316f), (int) (dm.widthPixels * 0.88f));
+      for (int i = 0; i < ids.size(); i++) {
+        final String instanceUuid = ids.get(i);
+        ItemActiveSessionBinding sb = ItemActiveSessionBinding.inflate(getLayoutInflater(), list, false);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(cardWidthPx, ViewGroup.LayoutParams.WRAP_CONTENT);
+        // 原型 .lc-session-row gap:10px：每张卡之间固定 10dp 左右间距（最后一张也留右间距便于滑出余量）
+        lp.rightMargin = UiTheme.dp(this, 10f);
+        sb.getRoot().setLayoutParams(lp);
 
-    for (int i = 0; i < ids.size(); i++) {
-      final String instanceUuid = ids.get(i);
-      Device inst = Client.getDevice(instanceUuid);
-      String name = inst != null ? inst.name : getString(R.string.ui_mode_unknown);
-      int mode = Client.getCastMode(instanceUuid);
-      String modeLabel = mode == top.saymzx.easycontrol.app.entity.CastMode.MIRROR ? getString(R.string.cast_mirror)
-        : mode == top.saymzx.easycontrol.app.entity.CastMode.EXTEND ? getString(R.string.cast_extend)
-        : getString(R.string.cast_app);
-      String currentApp = Client.getCurrentApp(instanceUuid);
-      String appLabel = resolveAppLabel(currentApp);
-      String detail = (appLabel != null && !appLabel.isEmpty()) ? modeLabel + " · " + appLabel : modeLabel;
-
-      ItemActiveSessionBinding sb = ItemActiveSessionBinding.inflate(getLayoutInflater(), list, false);
-      sb.sessionTitle.setText(name);
-      sb.sessionSubtitle.setText(detail);
-      sb.sessionIconBox.setBackground(UiTheme.round(UiTheme.primarySoft(this), UiTheme.dp(this, 11f)));
-      sb.sessionIcon.setColorFilter(UiTheme.primary(this));
-      sb.getRoot().setBackground(UiTheme.cardRipple(this, UiTheme.primary(this), UiTheme.strokePx(this, 1f)));
-      sb.sessionOpen.setText(R.string.ui_session_open);
-      UiButtons.applyStyle(sb.sessionOpen, UiButtons.SOFT);
-      sb.sessionClose.setColorFilter(UiTheme.textSecondary(this));
-      sb.sessionClose.setBackground(UiTheme.rippleBorderless(UiTheme.color(this, R.color.ui_ripple_neutral)));
-      sb.sessionOpen.setOnClickListener(v -> {
-        Client.sendAction(instanceUuid, "changeToFull", null, 0);
-      });
-      sb.getRoot().setOnClickListener(v -> Client.sendAction(instanceUuid, "changeToFull", null, 0));
-      sb.sessionClose.setOnClickListener(v -> {
-        Client.sendAction(instanceUuid, "close", null, 0);
-        AppData.uiHandler.postDelayed(this::refreshAll, 600);
-      });
-      LinearLayout.LayoutParams lp = land
-        ? new LinearLayout.LayoutParams(cardWidthPx, ViewGroup.LayoutParams.WRAP_CONTENT)
-        : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-      if (i < ids.size() - 1) {
-        if (land) lp.rightMargin = UiTheme.dp(this, 8f);
-        else lp.bottomMargin = UiTheme.dp(this, 8f);
+        sb.sessionOpen.setOnClickListener(v -> Client.sendAction(instanceUuid, "changeToFull", null, 0));
+        sb.getRoot().setOnClickListener(v -> Client.sendAction(instanceUuid, "changeToFull", null, 0));
+        sb.sessionClose.setOnClickListener(v -> {
+          Client.sendAction(instanceUuid, "close", null, 0);
+          AppData.uiHandler.postDelayed(this::refreshAll, 600);
+        });
+        activeCardBindings.put(instanceUuid, sb);
+        list.addView(sb.getRoot());
       }
-      sb.getRoot().setLayoutParams(lp);
-      list.addView(sb.getRoot());
+      binding.activeSessionsContainer.addView(hsv);
+      activeCardsKey = key;
+      activeCardsLand = land;
     }
-    binding.activeSessionsContainer.addView(outerContainer);
+
+    // 每次轮询原地刷新各会话卡文本与实时码率
+    for (String instanceUuid : ids) {
+      ItemActiveSessionBinding sb = activeCardBindings.get(instanceUuid);
+      if (sb != null) bindActiveCardVisuals(sb, instanceUuid);
+    }
+  }
+
+  private void bindActiveCardVisuals(ItemActiveSessionBinding sb, String instanceUuid) {
+    Device inst = Client.getDevice(instanceUuid);
+    String name = inst != null ? inst.name : getString(R.string.ui_mode_unknown);
+    int mode = Client.getCastMode(instanceUuid);
+    boolean isMirror = mode == top.saymzx.easycontrol.app.entity.CastMode.MIRROR;
+    String modeShort = isMirror ? getString(R.string.ui_quick_mirror)
+      : mode == top.saymzx.easycontrol.app.entity.CastMode.EXTEND ? getString(R.string.ui_quick_extend)
+      : getString(R.string.cast_app);
+    String currentApp = Client.getCurrentApp(instanceUuid);
+    String appLabel = resolveAppLabel(currentApp);
+
+    // 实时码率、实际分辨率、编码格式与软硬解标记：均来自该会话自己的 ClientController（多实例互不串数据）
+    top.saymzx.easycontrol.app.client.tools.ClientController cc = Client.getClientController(instanceUuid);
+    double mbps = cc != null ? cc.getLiveBitrateMbps() : 0.0;
+    String brText = String.format(java.util.Locale.US, "%.1f", mbps) + " Mbps";
+
+    sb.sessionTitle.setText(!isMirror && mode != top.saymzx.easycontrol.app.entity.CastMode.EXTEND
+      && appLabel != null && !appLabel.isEmpty() ? appLabel : name);
+    sb.sessionMode.setText(modeShort);
+
+    String resText = "…";
+    if (cc != null && cc.getVideoSize() != null && cc.getVideoSize().first > 0 && cc.getVideoSize().second > 0) {
+      resText = cc.getVideoSize().first + "×" + cc.getVideoSize().second;
+    }
+    sb.chipResolution.setText(resText);
+    sb.chipResolution.setTypeface(android.graphics.Typeface.MONOSPACE);
+    sb.chipResolution.setTextColor(UiTheme.text(this));
+    sb.chipResolution.setBackground(UiTheme.round(UiTheme.surfaceSubtle(this), UiTheme.dp(this, 7f)));
+
+    String codecLabel = cc != null ? cc.getLiveCodecDisplayLabel()
+      : (inst != null && "h265".equals(inst.getVideoCodec()) ? "H.265" : "H.264");
+    sb.chipCodec.setText(codecLabel);
+    sb.chipCodec.setTextColor(UiTheme.primaryText(this));
+    sb.chipCodec.setBackground(UiTheme.round(UiTheme.primarySoft(this), UiTheme.dp(this, 7f)));
+
+    boolean hwDec = cc == null || cc.isLiveHardwareDecoder();
+    sb.chipHw.setText(hwDec ? R.string.ui_hud_hw : R.string.ui_hud_sw);
+    sb.chipHw.setTextColor(UiTheme.textSecondary(this));
+    sb.chipHw.setBackground(UiTheme.round(UiTheme.surfaceSubtle(this), UiTheme.dp(this, 7f)));
+
+    sb.sessionRate.setText(getString(R.string.ui_session_rate_fmt, brText));
+    sb.sessionRate.setTextColor(UiTheme.primaryText(this));
+    android.graphics.drawable.GradientDrawable thumbBg = new android.graphics.drawable.GradientDrawable(
+      android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+      isMirror ? new int[]{0xFF2D4A8A, 0xFF6B6FD6, 0xFFE07A6A} : new int[]{0xFF0F172A, 0xFF334155});
+    thumbBg.setCornerRadius(UiTheme.dp(this, 10f));
+    sb.sessionIconBox.setBackground(thumbBg);
+    sb.sessionIcon.setImageResource(isMirror ? R.drawable.ui_ic_mirror
+      : (mode == top.saymzx.easycontrol.app.entity.CastMode.EXTEND ? R.drawable.ui_ic_extend : R.drawable.ui_ic_apps));
+    sb.sessionIcon.setColorFilter(0xFFFFFFFF);
+    sb.getRoot().setBackground(UiTheme.cardRipple(this,
+      isMirror ? UiTheme.primaryBorder(this) : UiTheme.divider(this), UiTheme.strokePx(this, 1f)));
+    sb.sessionOpen.setText(R.string.ui_session_return);
+    UiButtons.applyStyle(sb.sessionOpen, UiButtons.SOFT);
+    sb.sessionOpen.setMinimumHeight(0);
+    sb.sessionClose.setColorFilter(UiTheme.textSecondary(this));
+    sb.sessionClose.setBackground(UiTheme.ripple(UiTheme.surfaceSubtle(this), UiTheme.dp(this, 11f),
+      UiTheme.color(this, R.color.ui_ripple_neutral)));
   }
 
   private void applyResponsiveLayout() {
     if (binding == null) return;
     boolean land = top.saymzx.easycontrol.app.ui.UiScreen.isLandscape(this);
-    if (topBar != null) topBar.setCompact(land);
+    if (homeHeaderRow != null) {
+      android.view.ViewGroup.LayoutParams lp = homeHeaderRow.getLayoutParams();
+      // 横屏不写死 50dp 高以免裁掉标题下方「全部/在线/投屏」副标题；WRAP_CONTENT 自适应高度
+      if (lp != null) { lp.height = ViewGroup.LayoutParams.WRAP_CONTENT; homeHeaderRow.setLayoutParams(lp); }
+    }
     if (deviceListAdapter != null) deviceListAdapter.applyGridLayout(binding.devicesList);
     refreshActiveSessions();
   }
@@ -276,23 +570,26 @@ public class MainActivity extends Activity {
   // ===== 快速添加设备底部抽屉（无线 ADB / 本机 USB + 局域网扫描） =====
 
   private void showQuickAddSheet(String prefillAddress, boolean autoStartScan) {
-    UiBottomSheetDialog sheet = new UiBottomSheetDialog(this, false).setTitle(getString(R.string.ui_add_device));
+    UiBottomSheetDialog sheet = new UiBottomSheetDialog(this, false)
+      .setTitle(getString(R.string.ui_add_device))
+      .setSubtitle(getString(R.string.ui_add_sheet_subtitle))
+      .setCloseVisible(true);
     LinearLayout root = new LinearLayout(this);
     root.setOrientation(LinearLayout.VERTICAL);
 
-    // 顺序：0=无线调试（原生 TLS 配对码随机端口） 1=端口直连（传统 TCP 5555） 2=本机 USB
+    // 原型顺序：0=端口直连（传统 TCP 5555） 1=无线调试（原生 TLS 配对码） 2=本机 USB
     UiSegmentedControl segments = new UiSegmentedControl(this)
-      .setSegments(new String[]{getString(R.string.ui_add_tab_pair), getString(R.string.ui_add_tab_wifi), getString(R.string.ui_add_tab_usb)});
+      .setSegments(new String[]{getString(R.string.ui_add_tab_wifi), getString(R.string.ui_add_tab_pair), getString(R.string.ui_add_tab_usb)});
     LinearLayout.LayoutParams segLp = new LinearLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-    segLp.bottomMargin = UiTheme.dp(this, 12f);
+    segLp.bottomMargin = UiTheme.dp(this, 14f);
     segments.setLayoutParams(segLp);
     root.addView(segments);
 
     // ===== 无线容器 =====
     LinearLayout wifiBox = new LinearLayout(this);
     wifiBox.setOrientation(LinearLayout.VERTICAL);
-    wifiBox.setVisibility(View.GONE);
+    wifiBox.setVisibility(View.VISIBLE);
     SettingInputRow nameInput = new SettingInputRow(this).setTitle(getString(R.string.ui_name_optional));
     nameInput.setHint(getString(R.string.ui_name_default_hint));
     SettingInputRow addressInput = new SettingInputRow(this).setTitle(getString(R.string.ui_address_required))
@@ -353,12 +650,26 @@ public class MainActivity extends Activity {
     final boolean pairSupported = top.saymzx.easycontrol.app.adb.AdbWirelessPair.isSystemSupported();
     LinearLayout pairBox = new LinearLayout(this);
     pairBox.setOrientation(LinearLayout.VERTICAL);
-    pairBox.setVisibility(View.VISIBLE);
+    pairBox.setVisibility(View.GONE);
 
     // 支持时展示的表单容器；不支持时整体隐藏，避免用户填完后才被告知不支持
     LinearLayout pairFormBox = new LinearLayout(this);
     pairFormBox.setOrientation(LinearLayout.VERTICAL);
     pairFormBox.setVisibility(pairSupported ? View.VISIBLE : View.GONE);
+
+    // 原型：信息提示条（蓝色 Soft 底）
+    TextView pairCallout = new TextView(this);
+    pairCallout.setText(R.string.ui_pair_info_callout);
+    pairCallout.setTextSize(12.5f);
+    pairCallout.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+    pairCallout.setTextColor(UiTheme.primaryText(this));
+    int cPadH = UiTheme.dp(this, 12f);
+    pairCallout.setPadding(cPadH, UiTheme.dp(this, 10f), cPadH, UiTheme.dp(this, 10f));
+    pairCallout.setBackground(UiTheme.round(UiTheme.primarySoft(this), UiTheme.dp(this, 12f)));
+    LinearLayout.LayoutParams pcLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    pcLp.bottomMargin = UiTheme.dp(this, 12f);
+    pairCallout.setLayoutParams(pcLp);
+    pairFormBox.addView(pairCallout);
 
     TextView pairTip = new TextView(this);
     pairTip.setText(R.string.ui_pair_tip);
@@ -377,7 +688,35 @@ public class MainActivity extends Activity {
       .setHint(getString(R.string.ui_pair_target_hint));
     pairTargetInput.inputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
     SettingInputRow pairCodeInput = new SettingInputRow(this).setTitle(getString(R.string.ui_pair_code_title))
-      .setHint(getString(R.string.ui_pair_code_hint)).numeric(false);
+      .setHint(getString(R.string.ui_pair_code_hint)).numeric(false).setMonospace(true);
+    // 配对码右侧「粘贴」小按钮：从剪贴板提取 4~8 位数字填入
+    TextView pasteBtn = UiButtons.create(this, getString(R.string.ui_paste), UiButtons.SOFT, null);
+    pasteBtn.setTextSize(12f);
+    pasteBtn.setPadding(UiTheme.dp(this, 10f), 0, UiTheme.dp(this, 10f), 0);
+    LinearLayout.LayoutParams pasteLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, UiTheme.dp(this, 34f));
+    pasteBtn.setLayoutParams(pasteLp);
+    pasteBtn.setOnClickListener(v -> {
+      try {
+        android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        CharSequence clip = (cm != null && cm.getPrimaryClip() != null && cm.getPrimaryClip().getItemCount() > 0)
+          ? cm.getPrimaryClip().getItemAt(0).coerceToText(this) : null;
+        String code = null;
+        if (clip != null) {
+          java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\b(\\d{4,8})\\b").matcher(clip.toString());
+          if (m.find()) code = m.group(1);
+        }
+        if (code != null) {
+          pairCodeInput.setText(code);
+          pairCodeInput.setError(null);
+          Toast.makeText(this, R.string.ui_pair_paste_done, Toast.LENGTH_SHORT).show();
+        } else {
+          Toast.makeText(this, R.string.ui_pair_paste_empty, Toast.LENGTH_SHORT).show();
+        }
+      } catch (Exception e) {
+        Toast.makeText(this, R.string.ui_pair_paste_empty, Toast.LENGTH_SHORT).show();
+      }
+    });
+    pairCodeInput.addRightWidget(pasteBtn);
     // 连接端口默认由后台自动发现，普通用户无需填写；收进默认收起的高级选项中用于极端网络兜底
     SettingInputRow pairConnPortInput = new SettingInputRow(this).setTitle(getString(R.string.ui_pair_conn_port_title))
       .setHint(getString(R.string.ui_pair_manual_port_hint)).numeric(false);
@@ -436,6 +775,73 @@ public class MainActivity extends Activity {
     pairFormBox.addView(pairNameInput);
     pairFormBox.addView(pairTargetInput);
     pairFormBox.addView(pairCodeInput);
+
+    // mDNS 自动发现卡片（原型：圆角浅灰卡片 + 说明 + 右侧「自动搜索」按钮）
+    LinearLayout mdnsCard = new LinearLayout(this);
+    mdnsCard.setOrientation(LinearLayout.HORIZONTAL);
+    mdnsCard.setGravity(Gravity.CENTER_VERTICAL);
+    mdnsCard.setPadding(UiTheme.dp(this, 13f), UiTheme.dp(this, 11f), UiTheme.dp(this, 12f), UiTheme.dp(this, 11f));
+    mdnsCard.setBackground(UiTheme.roundStroke(UiTheme.surfaceSubtle(this), UiTheme.dp(this, 13f),
+      UiTheme.divider(this), UiTheme.strokePx(this, 1f)));
+    LinearLayout.LayoutParams mCardLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    mCardLp.setMargins(0, UiTheme.dp(this, 4f), 0, UiTheme.dp(this, 10f));
+    mdnsCard.setLayoutParams(mCardLp);
+    LinearLayout mdnsTextCol = new LinearLayout(this);
+    mdnsTextCol.setOrientation(LinearLayout.VERTICAL);
+    TextView mdnsTitle = new TextView(this);
+    mdnsTitle.setText(R.string.ui_mdns_title);
+    mdnsTitle.setTextSize(13.5f);
+    mdnsTitle.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+    mdnsTitle.setTextColor(UiTheme.text(this));
+    mdnsTextCol.addView(mdnsTitle);
+    TextView mdnsSub = new TextView(this);
+    mdnsSub.setText(R.string.ui_mdns_sub);
+    mdnsSub.setTextSize(11.5f);
+    mdnsSub.setTextColor(UiTheme.textSecondary(this));
+    mdnsSub.setPadding(0, UiTheme.dp(this, 3f), 0, 0);
+    mdnsTextCol.addView(mdnsSub);
+    mdnsCard.addView(mdnsTextCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+    final top.saymzx.easycontrol.app.adb.AdbMdns[] autoMdnsRef = new top.saymzx.easycontrol.app.adb.AdbMdns[1];
+    TextView mdnsBtn = UiButtons.create(this, getString(R.string.ui_mdns_search), UiButtons.SOFT, null);
+    mdnsBtn.setTextSize(12f);
+    mdnsBtn.setPadding(UiTheme.dp(this, 11f), 0, UiTheme.dp(this, 11f), 0);
+    mdnsBtn.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, UiTheme.dp(this, 38f)));
+    mdnsBtn.setOnClickListener(v -> {
+      if (autoMdnsRef[0] != null) { autoMdnsRef[0].stop(); autoMdnsRef[0] = null; }
+      mdnsSub.setText(R.string.ui_scanning);
+      top.saymzx.easycontrol.app.adb.AdbMdns m = new top.saymzx.easycontrol.app.adb.AdbMdns(
+        AppData.applicationContext, 6000, new top.saymzx.easycontrol.app.adb.AdbMdns.Callback() {
+        @Override public void onFound(String connectIp, Integer connectPort, String pairIp, Integer pairPort) {
+          AppData.uiHandler.post(() -> {
+            if (!sheet.isShowing()) return;
+            String ip = pairIp != null ? pairIp : connectIp;
+            Integer port = pairPort != null ? pairPort : connectPort;
+            if (ip != null && port != null && pairIp != null) {
+              pairTargetInput.setText(ip + ":" + port);
+              pairTargetInput.setError(null);
+              mdnsSub.setText(getString(R.string.ui_mdns_found_fmt, ip, port));
+            }
+          });
+        }
+        @Override public void onDone(boolean foundAny) {
+          AppData.uiHandler.post(() -> {
+            if (!sheet.isShowing()) return;
+            autoMdnsRef[0] = null;
+            mdnsBtn.setText(R.string.ui_mdns_search);
+            if (!foundAny || pairTargetInput.getText().trim().isEmpty()) {
+              mdnsSub.setText(R.string.ui_mdns_auto_not_found);
+              Toast.makeText(MainActivity.this, R.string.ui_mdns_auto_not_found, Toast.LENGTH_SHORT).show();
+            }
+          });
+        }
+      });
+      autoMdnsRef[0] = m;
+      mdnsBtn.setText(R.string.loading_text);
+      m.start();
+    });
+    mdnsCard.addView(mdnsBtn);
+    pairFormBox.addView(mdnsCard);
+
     pairFormBox.addView(manualToggleBar);
     pairFormBox.addView(pairConnPortInput);
 
@@ -624,12 +1030,12 @@ public class MainActivity extends Activity {
     root.addView(usbBox);
     sheet.setScrollContent(root, 455f);
 
-    // 固定底部按钮：端口直连页显示两个添加按钮，无线调试页显示配对并添加，USB 页显示关闭按钮，键盘弹出时也保持可见
-    TextView btnDone = sheet.addButtonView(getString(R.string.ui_pair_and_add), UiBottomSheetDialog.BUTTON_PRIMARY,
+    // 固定底部按钮：0=端口直连 1=无线调试配对 2=USB
+    TextView btnDone = sheet.addButtonView(getString(R.string.ui_direct_btn_submit), UiBottomSheetDialog.BUTTON_PRIMARY,
       dialog -> {
-        if (segments.getSelectedIndex() == 0) {
+        if (segments.getSelectedIndex() == 1) {
           if (!pairSupported) {
-            segments.select(1, true); // 引导一键切到端口直连，不关闭弹窗
+            segments.select(0, true); // 引导一键切到端口直连，不关闭弹窗
             return false;
           }
           startPairAndAdd(sheet, pairNameInput, pairTargetInput, pairCodeInput, pairConnPortInput, pairProgress, pairStatus);
@@ -655,22 +1061,23 @@ public class MainActivity extends Activity {
     btnCloseUsb.setVisibility(View.GONE);
 
     segments.setOnSelectedListener(index -> {
-      boolean isPair = index == 0;
-      boolean isWifi = index == 1;
+      boolean isWifi = index == 0;
+      boolean isPair = index == 1;
       pairBox.setVisibility(isPair ? View.VISIBLE : View.GONE);
       wifiBox.setVisibility(isWifi ? View.VISIBLE : View.GONE);
       usbBox.setVisibility(index == 2 ? View.VISIBLE : View.GONE);
       btnDone.setVisibility(isPair || isWifi ? View.VISIBLE : View.GONE);
-      btnDone.setText(isPair ? (pairSupported ? R.string.ui_pair_and_add : R.string.ui_pair_switch_direct) : R.string.ui_add_and_done);
+      btnDone.setText(isPair ? (pairSupported ? R.string.ui_pair_btn_submit : R.string.ui_pair_switch_direct) : R.string.ui_direct_btn_submit);
       btnSaveConfig.setVisibility(isWifi ? View.VISIBLE : View.GONE);
       btnCloseUsb.setVisibility(index == 2 ? View.VISIBLE : View.GONE);
       if (index == 2) refreshUsbList.run();
       if (!isPair && mdnsRef[0] != null) mdnsRef[0].stop();
       if (!isPair) mdnsRef[0] = null;
+      if (!isPair && autoMdnsRef[0] != null) { autoMdnsRef[0].stop(); autoMdnsRef[0] = null; mdnsBtn.setText(R.string.ui_mdns_search); }
     });
 
-    // 默认打开「无线调试」；若主控低于 Android 10 不支持配对码、或外部带预填地址/自动扫描，则默认落到「端口直连」
-    segments.select(!pairSupported || autoStartScan || (prefillAddress != null && !prefillAddress.isEmpty()) ? 1 : 0, true);
+    // 默认打开原型首屏「端口直连」（外部预填/自动扫描同样落端口直连）
+    segments.select(0, true);
 
     // 扫描逻辑：点击按钮或外部入口自动触发
     scanBtn.setOnClickListener(v -> runLanScan(scanResults, progress, scanStatus, addressInput, sheet));

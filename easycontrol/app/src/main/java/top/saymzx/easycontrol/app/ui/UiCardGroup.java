@@ -16,7 +16,7 @@ public class UiCardGroup extends LinearLayout {
   public UiCardGroup(Context context) {
     super(context);
     setOrientation(VERTICAL);
-    setBackground(UiTheme.roundStroke(UiTheme.surface(context), UiTheme.dp(context, 16f),
+    setBackground(UiTheme.roundStroke(UiTheme.surface(context), UiTheme.dp(context, 18f),
       UiTheme.divider(context), UiTheme.strokePx(context, 1f)));
     setClipToOutline(true);
   }

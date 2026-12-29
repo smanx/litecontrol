@@ -7,9 +7,9 @@
   android:focusable="true"
   android:orientation="vertical"
   android:paddingStart="14dp"
-  android:paddingTop="12dp"
+  android:paddingTop="14dp"
   android:paddingEnd="12dp"
-  android:paddingBottom="12dp">
+  android:paddingBottom="14dp">
 
   <LinearLayout
     android:id="@+id/card_header"
@@ -20,14 +20,14 @@
 
     <FrameLayout
       android:id="@+id/device_icon_background"
-      android:layout_width="42dp"
-      android:layout_height="42dp"
+      android:layout_width="48dp"
+      android:layout_height="48dp"
       android:layout_marginEnd="12dp">
 
       <ImageView
         android:id="@+id/device_icon"
-        android:layout_width="22dp"
-        android:layout_height="22dp"
+        android:layout_width="23dp"
+        android:layout_height="23dp"
         android:layout_gravity="center"
         tools:src="@drawable/ui_ic_wifi" />
     </FrameLayout>
@@ -38,65 +38,128 @@
       android:layout_weight="1"
       android:orientation="vertical">
 
+      <TextView
+        android:id="@+id/device_name"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:textColor="@color/ui_text"
+        android:textSize="16sp"
+        android:textStyle="bold"
+        tools:text="OPPO 手机" />
+
       <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginTop="3dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
         <TextView
-          android:id="@+id/device_name"
-          android:layout_width="wrap_content"
+          android:id="@+id/device_subtitle"
+          android:layout_width="0dp"
           android:layout_height="wrap_content"
+          android:layout_weight="1"
           android:ellipsize="end"
           android:maxLines="1"
-          android:textColor="@color/ui_text"
-          android:textSize="15sp"
+          android:textColor="@color/ui_text_secondary"
+          android:textSize="13sp"
+          tools:text="10.0.0.102:5555" />
+
+        <TextView
+          android:id="@+id/ping_text"
+          android:layout_width="wrap_content"
+          android:layout_height="wrap_content"
+          android:layout_marginStart="6dp"
+          android:textColor="@color/ui_success"
+          android:textSize="12sp"
           android:textStyle="bold"
-          tools:text="OPPO 手机" />
+          android:visibility="gone"
+          tools:text="8 ms" />
+      </LinearLayout>
+
+      <LinearLayout
+        android:id="@+id/status_badges_row"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="7dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
 
         <TextView
           android:id="@+id/casting_badge"
           android:layout_width="wrap_content"
           android:layout_height="wrap_content"
-          android:layout_marginStart="8dp"
-          android:paddingStart="7dp"
+          android:layout_marginEnd="6dp"
+          android:paddingStart="8dp"
           android:paddingTop="2dp"
-          android:paddingEnd="7dp"
+          android:paddingEnd="8dp"
           android:paddingBottom="2dp"
           android:text="@string/ui_casting_badge"
-          android:textColor="@color/ui_primary"
           android:textSize="11sp"
+          android:textStyle="bold"
           android:visibility="gone" />
-      </LinearLayout>
 
-      <TextView
-        android:id="@+id/device_subtitle"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:ellipsize="end"
-        android:maxLines="1"
-        android:textColor="@color/ui_text_secondary"
-        android:textSize="13sp"
-        tools:text="无线 ADB · 10.0.0.102:5555" />
+        <TextView
+          android:id="@+id/online_badge"
+          android:layout_width="wrap_content"
+          android:layout_height="wrap_content"
+          android:paddingStart="8dp"
+          android:paddingTop="2dp"
+          android:paddingEnd="8dp"
+          android:paddingBottom="2dp"
+          android:text="@string/ui_online_status"
+          android:textSize="11sp"
+          android:textStyle="bold"
+          android:visibility="gone" />
+
+        <TextView
+          android:id="@+id/meta_text"
+          android:layout_width="wrap_content"
+          android:layout_height="wrap_content"
+          android:layout_marginStart="8dp"
+          android:textColor="@color/ui_text_secondary"
+          android:textSize="11.5sp"
+          android:visibility="visible"
+          tools:text="H.265 · 60 fps" />
+      </LinearLayout>
     </LinearLayout>
 
     <ImageView
       android:id="@+id/more_button"
-      android:layout_width="40dp"
-      android:layout_height="40dp"
-      android:layout_marginStart="4dp"
-      android:padding="9dp"
+      android:layout_width="48dp"
+      android:layout_height="48dp"
+      android:layout_marginStart="2dp"
+      android:padding="12dp"
       android:src="@drawable/ui_ic_more"
       tools:ignore="ContentDescription" />
 
+    <TextView
+      android:id="@+id/move_up_btn"
+      android:layout_width="40dp"
+      android:layout_height="44dp"
+      android:gravity="center"
+      android:text="↑"
+      android:textSize="18sp"
+      android:textStyle="bold"
+      android:visibility="gone" />
+
+    <TextView
+      android:id="@+id/move_down_btn"
+      android:layout_width="40dp"
+      android:layout_height="44dp"
+      android:gravity="center"
+      android:text="↓"
+      android:textSize="18sp"
+      android:textStyle="bold"
+      android:visibility="gone" />
+
     <ImageView
       android:id="@+id/drag_handle"
-      android:layout_width="36dp"
-      android:layout_height="40dp"
-      android:layout_marginStart="2dp"
-      android:padding="9dp"
+      android:layout_width="34dp"
+      android:layout_height="44dp"
+      android:padding="8dp"
       android:src="@drawable/ui_ic_drag"
       android:visibility="gone"
       tools:ignore="ContentDescription" />
@@ -106,8 +169,8 @@
     android:id="@+id/card_divider"
     android:layout_width="match_parent"
     android:layout_height="1dp"
-    android:layout_marginTop="10dp"
-    android:layout_marginBottom="10dp"
+    android:layout_marginTop="12dp"
+    android:layout_marginBottom="12dp"
     android:background="@color/ui_divider" />
 
   <LinearLayout
@@ -116,35 +179,80 @@
     android:layout_height="wrap_content"
     android:orientation="horizontal">
 
-    <TextView
+    <LinearLayout
       android:id="@+id/btn_mirror"
       android:layout_width="0dp"
-      android:layout_height="36dp"
-      android:layout_marginEnd="4dp"
+      android:layout_height="48dp"
+      android:layout_marginEnd="5dp"
       android:layout_weight="1"
       android:gravity="center"
-      android:text="@string/ui_quick_mirror"
-      android:textSize="13sp" />
+      android:orientation="horizontal">
 
-    <TextView
+      <ImageView
+        android:id="@+id/btn_mirror_icon"
+        android:layout_width="16dp"
+        android:layout_height="16dp"
+        android:layout_marginEnd="6dp"
+        android:src="@drawable/ui_ic_mirror" />
+
+      <TextView
+        android:id="@+id/btn_mirror_label"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/ui_quick_mirror"
+        android:textSize="13sp"
+        android:textStyle="bold" />
+    </LinearLayout>
+
+    <LinearLayout
       android:id="@+id/btn_extend"
       android:layout_width="0dp"
-      android:layout_height="36dp"
-      android:layout_marginStart="4dp"
-      android:layout_marginEnd="4dp"
+      android:layout_height="48dp"
+      android:layout_marginStart="5dp"
+      android:layout_marginEnd="5dp"
       android:layout_weight="1"
       android:gravity="center"
-      android:text="@string/ui_quick_extend"
-      android:textSize="13sp" />
+      android:orientation="horizontal">
 
-    <TextView
+      <ImageView
+        android:id="@+id/btn_extend_icon"
+        android:layout_width="16dp"
+        android:layout_height="16dp"
+        android:layout_marginEnd="6dp"
+        android:src="@drawable/ui_ic_extend" />
+
+      <TextView
+        android:id="@+id/btn_extend_label"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/ui_quick_extend"
+        android:textSize="13sp"
+        android:textStyle="bold" />
+    </LinearLayout>
+
+    <LinearLayout
       android:id="@+id/btn_app"
       android:layout_width="0dp"
-      android:layout_height="36dp"
-      android:layout_marginStart="4dp"
+      android:layout_height="48dp"
+      android:layout_marginStart="5dp"
       android:layout_weight="1"
       android:gravity="center"
-      android:text="@string/cast_app"
-      android:textSize="13sp" />
+      android:orientation="horizontal">
+
+      <ImageView
+        android:id="@+id/btn_app_icon"
+        android:layout_width="15dp"
+        android:layout_height="15dp"
+        android:layout_marginEnd="6dp"
+        android:src="@drawable/ui_ic_apps" />
+
+      <TextView
+        android:id="@+id/btn_app_label"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/cast_app"
+        android:textSize="13sp"
+        android:textStyle="bold" />
+    </LinearLayout>
   </LinearLayout>
 </LinearLayout>

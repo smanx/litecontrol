@@ -9,6 +9,7 @@ import android.view.LayoutInflater;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
 
+import top.saymzx.easycontrol.app.R;
 import top.saymzx.easycontrol.app.databinding.UiInputRowBinding;
 
 /** 文本/数值输入配置行，支持后缀、辅助说明、错误提示。 */
@@ -23,8 +24,9 @@ public class SettingInputRow extends LinearLayout {
     super(context);
     b = UiInputRowBinding.inflate(LayoutInflater.from(context), this, true);
     innerRoot = (LinearLayout) b.title.getParent();
-    b.inputContainer.setBackground(UiTheme.round(UiTheme.surfaceSubtle(context),
-      UiTheme.dp(context, 10f)));
+    b.inputContainer.setBackground(UiTheme.roundStroke(UiTheme.surface(context),
+      UiTheme.dp(context, 13f), UiTheme.color(context, R.color.ui_control_border), UiTheme.strokePx(context, 1f)));
+    b.input.setOnFocusChangeListener((v, hasFocus) -> refreshInputBorder());
     // 用户继续输入时先清除旧错误提示（外部校验监听在构造之后注册，仍会覆盖此结果）
     b.input.addTextChangedListener(new TextWatcher() {
       @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
@@ -99,6 +101,25 @@ public class SettingInputRow extends LinearLayout {
 
   public SettingInputRow setHint(CharSequence hint) { b.input.setHint(hint); return this; }
 
+  public SettingInputRow setMonospace(boolean mono) {
+    b.input.setTypeface(mono ? android.graphics.Typeface.MONOSPACE : android.graphics.Typeface.DEFAULT);
+    b.input.setLetterSpacing(mono ? 0.03f : 0f);
+    return this;
+  }
+
+  public SettingInputRow setMonoSpacing(float letterSpacing) {
+    b.input.setTypeface(android.graphics.Typeface.MONOSPACE);
+    b.input.setLetterSpacing(letterSpacing);
+    return this;
+  }
+
+  public SettingInputRow setInputPaddingEndExtra(int extraDp) {
+    int base = UiTheme.dp(getContext(), 14f);
+    b.inputContainer.setPadding(base, b.inputContainer.getPaddingTop(),
+      base + UiTheme.dp(getContext(), extraDp), b.inputContainer.getPaddingBottom());
+    return this;
+  }
+
   public SettingInputRow setText(CharSequence text) { b.input.setText(text); return this; }
   public String getText() { return b.input.getText() == null ? "" : b.input.getText().toString(); }
 
@@ -117,14 +138,32 @@ public class SettingInputRow extends LinearLayout {
   public SettingInputRow setError(CharSequence error) {
     if (error == null || error.length() == 0) {
       b.error.setVisibility(GONE);
-      b.inputContainer.setBackground(UiTheme.round(UiTheme.surfaceSubtle(getContext()),
-        UiTheme.dp(getContext(), 10f)));
+      refreshInputBorder();
     } else {
       b.error.setText(error);
       b.error.setVisibility(VISIBLE);
-      b.inputContainer.setBackground(UiTheme.roundStroke(UiTheme.surfaceSubtle(getContext()),
-        UiTheme.dp(getContext(), 10f), UiTheme.error(getContext()), UiTheme.strokePx(getContext(), 1f)));
+      b.inputContainer.setBackground(UiTheme.roundStroke(UiTheme.surface(getContext()),
+        UiTheme.dp(getContext(), 13f), UiTheme.error(getContext()), UiTheme.strokePx(getContext(), 1.2f)));
     }
+    return this;
+  }
+
+  private void refreshInputBorder() {
+    if (b.error.getVisibility() == VISIBLE) return;
+    boolean focus = b.input.hasFocus();
+    b.inputContainer.setBackground(UiTheme.roundStroke(UiTheme.surface(getContext()),
+      UiTheme.dp(getContext(), 13f), focus ? UiTheme.primaryText(getContext()) : UiTheme.color(getContext(), R.color.ui_control_border),
+      UiTheme.strokePx(getContext(), focus ? 1.3f : 1f)));
+  }
+
+  /** 在输入框右侧内嵌一个挂件（例如「粘贴」小按钮），与输入框同行排布。 */
+  public SettingInputRow addRightWidget(android.view.View widget) {
+    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    lp.setMarginStart(UiTheme.dp(getContext(), 6f));
+    lp.gravity = Gravity.CENTER_VERTICAL;
+    widget.setLayoutParams(lp);
+    b.inputContainer.addView(widget);
     return this;
   }
 

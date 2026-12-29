@@ -18,9 +18,13 @@ public class SettingSwitchRow extends LinearLayout {
   public SettingSwitchRow(Context context) {
     super(context);
     b = UiSwitchRowBinding.inflate(LayoutInflater.from(context), this, true);
-    setBackground(UiTheme.ripple(UiTheme.surface(context), UiTheme.dp(context, 12f),
+    setBackground(UiTheme.ripple(android.graphics.Color.TRANSPARENT, UiTheme.dp(context, 4f),
       UiTheme.color(context, R.color.ui_ripple_neutral)));
     UiTheme.styleSwitch(b.switchView);
+    // 行内 Switch 共用同一 XML id（switch_view），禁止系统按 id 做自动状态恢复，
+    // 否则 recreate()/旋转后会把其他开关的勾选态回灌进来并触发监听器写脏设置。
+    b.switchView.setSaveEnabled(false);
+    b.switchView.setSaveFromParentEnabled(false);
   }
 
   public SettingSwitchRow setTitle(CharSequence text) { b.title.setText(text); return this; }

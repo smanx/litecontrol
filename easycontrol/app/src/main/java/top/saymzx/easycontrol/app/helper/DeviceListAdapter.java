@@ -1,9 +1,13 @@
 package top.saymzx.easycontrol.app.helper;
 
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
+import android.graphics.PorterDuff;
 import android.graphics.Rect;
+import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.provider.OpenableColumns;
 import android.view.LayoutInflater;
@@ -16,12 +20,16 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.ItemTouchHelper;
-import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import java.io.InputStream;
+import java.net.InetSocketAddress;
+import java.net.Socket;
 import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 import top.saymzx.easycontrol.app.DeviceDetailActivity;
 import top.saymzx.easycontrol.app.R;
@@ -40,17 +48,33 @@ import top.saymzx.easycontrol.app.ui.UiMenuRows;
 import top.saymzx.easycontrol.app.ui.UiProgressDialog;
 import top.saymzx.easycontrol.app.ui.UiTheme;
 
-/** 新版首页设备卡片适配器：快捷直投按钮 + 单击进入控制台 + 底部抽屉操作菜单 + 排序模式。 */
+/**
+ * 首页设备卡片适配器（Soft UI 重设计）：
+ * - 会话状态/在线状态与实测延迟分层展示，三投按钮热区提升至 48dp；
+ * - 支持全部/在线/投屏中筛选（保持公开 update 接口不变）；
+ * - 排序模式除拖拽外提供明确的 ↑ / ↓ 上移下移按钮（无障碍替代方案）。
+ */
 public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.ViewHolder> {
 
   public static final int REQUEST_PUSH_FILE = 4101;
+  public static final int FILTER_ALL = 0;
+  public static final int FILTER_ONLINE = 1;
+  public static final int FILTER_CASTING = 2;
 
   private final Activity activity;
   private Device sendFileDevice;
   private UiProgressDialog pushProgress;
   private ItemTouchHelper itemTouchHelper;
   private boolean sortMode = false;
+  private int filterMode = FILTER_ALL;
   private MyInterface.MyFunction onDataChangedListener;
+  private MyInterface.MyFunction onReachabilityChangedListener;
+
+  private final List<Device> displayList = new ArrayList<>();
+  // address:port -> 实测往返 ms（-1 表示连接失败不可达）
+  private final Map<String, Long> rttCache = new ConcurrentHashMap<>();
+  private volatile long lastProbeStamp = 0L;
+  private volatile boolean probing = false;
 
   public static class ViewHolder extends RecyclerView.ViewHolder {
     final ItemDevicesItemBinding binding;
@@ -69,12 +93,114 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
     this.onDataChangedListener = listener;
   }
 
+  public void setOnReachabilityChangedListener(MyInterface.MyFunction l) {
+    this.onReachabilityChangedListener = l;
+  }
+
+  public void setFilterMode(int mode) {
+    if (sortMode && mode != FILTER_ALL) return;
+    this.filterMode = mode;
+    notifyDataSetChanged();
+  }
+
+  public int getFilterMode() { return filterMode; }
+
   public void setSortMode(boolean sortMode) {
     this.sortMode = sortMode;
+    if (sortMode) filterMode = FILTER_ALL;
     notifyDataSetChanged();
   }
 
   public boolean isSortMode() { return sortMode; }
+
+  public int getCountForFilter(int mode) {
+    int n = 0;
+    for (Device d : AdbTools.devicesList) {
+      if (mode == FILTER_ALL || matchesFilter(d, mode)) n++;
+    }
+    return n;
+  }
+
+  public int getOnlineCount() {
+    int n = 0;
+    for (Device d : AdbTools.devicesList) if (isDeviceOnline(d)) n++;
+    return n;
+  }
+
+  private boolean matchesFilter(Device d, int mode) {
+    if (mode == FILTER_ONLINE) return isDeviceOnline(d);
+    if (mode == FILTER_CASTING) return countSessionsFor(d) > 0;
+    return true;
+  }
+
+  private boolean isDeviceOnline(Device d) {
+    if (d.isLinkDevice()) return AdbTools.usbDevicesList.containsKey(d.address);
+    String key = d.address + ":" + d.adbPort;
+    Long rtt = rttCache.get(key);
+    if (rtt == null) return true; // 首轮未探测完成前默认按在线展示，探测后立即校准
+    return rtt >= 0L;
+  }
+
+  /** 轻量真实 TCP 连接探测获取在线状态与往返毫秒（仅 800ms 超时，不在主线程执行）。 */
+  public void refreshReachability(boolean force) {
+    long now = System.currentTimeMillis();
+    if (probing || (!force && now - lastProbeStamp < 12000L)) return;
+    probing = true;
+    lastProbeStamp = now;
+    final List<Device> snapshot = new ArrayList<>(AdbTools.devicesList);
+    Thread t = new Thread(() -> {
+      final Map<String, Long> result = new ConcurrentHashMap<>();
+      java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(Math.min(6, Math.max(1, snapshot.size())), r -> {
+        Thread th = new Thread(r, "lc-dev-ping");
+        th.setDaemon(true);
+        return th;
+      });
+      java.util.List<java.util.concurrent.Future<?>> futures = new ArrayList<>();
+      for (Device d : snapshot) {
+        if (!d.isNetworkDevice()) continue;
+        futures.add(pool.submit(() -> {
+          String key = d.address + ":" + d.adbPort;
+          long t0 = System.currentTimeMillis();
+          try (Socket s = new Socket()) {
+            s.connect(new InetSocketAddress(d.address, d.adbPort), 750);
+            result.put(key, Math.max(1L, System.currentTimeMillis() - t0));
+          } catch (Exception e) {
+            result.put(key, -1L);
+          }
+        }));
+      }
+      for (java.util.concurrent.Future<?> f : futures) {
+        try { f.get(1200, java.util.concurrent.TimeUnit.MILLISECONDS); } catch (Exception ignored) {}
+      }
+      pool.shutdownNow();
+      rttCache.putAll(result);
+      probing = false;
+      AppData.uiHandler.post(() -> {
+        notifyDataSetChanged();
+        if (onReachabilityChangedListener != null) onReachabilityChangedListener.run();
+      });
+    }, "lc-reachability-probe");
+    t.setDaemon(true);
+    t.start();
+  }
+
+  public int countSessionsFor(Device d) {
+    int n = 0;
+    try {
+      for (String id : Client.getActiveInstanceUuids()) {
+        Device inst = Client.getDevice(id);
+        if (inst != null && inst.getOriginUuid().equals(d.getOriginUuid())) n++;
+      }
+    } catch (Exception ignored) {}
+    return n;
+  }
+
+  private void rebuildDisplayList() {
+    displayList.clear();
+    for (Device d : AdbTools.devicesList) {
+      if (sortMode || matchesFilter(d, filterMode)) displayList.add(d);
+    }
+  }
 
   @NonNull
   @Override
@@ -85,32 +211,72 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
 
   @Override
   public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
-    Device device = AdbTools.devicesList.get(position);
+    if (position < 0 || position >= displayList.size()) return;
+    Device device = displayList.get(position);
     bindDevice(device, holder.binding, holder);
   }
 
   private void bindDevice(Device device, ItemDevicesItemBinding b, ViewHolder holder) {
-    android.content.Context ctx = activity;
+    Context ctx = activity;
     boolean network = device.isNetworkDevice();
-    boolean casting = Client.isCasting(device.uuid);
+    boolean online = isDeviceOnline(device);
+    int sessions = countSessionsFor(device);
+    boolean casting = sessions > 0;
 
-    // 固定语义色图标（不再随机换色）
     if (network) {
-      b.deviceIconBackground.setBackground(UiTheme.round(UiTheme.primarySoft(ctx), UiTheme.dp(ctx, 12f)));
+      b.deviceIconBackground.setBackground(UiTheme.round(UiTheme.primarySoft(ctx), UiTheme.dp(ctx, 14f)));
       b.deviceIcon.setImageResource(R.drawable.ui_ic_wifi);
-      b.deviceIcon.setColorFilter(UiTheme.primary(ctx));
-      b.deviceSubtitle.setText(ctx.getString(R.string.main_device_type_network) + " · " + device.address + ":" + device.adbPort);
+      b.deviceIcon.setColorFilter(UiTheme.primaryText(ctx));
+      b.deviceSubtitle.setText(device.address + ":" + device.adbPort);
     } else {
-      b.deviceIconBackground.setBackground(UiTheme.round(UiTheme.surfaceSubtle(ctx), UiTheme.dp(ctx, 12f)));
+      b.deviceIconBackground.setBackground(UiTheme.round(UiTheme.surface3(ctx), UiTheme.dp(ctx, 14f)));
       b.deviceIcon.setImageResource(R.drawable.ui_ic_link);
       b.deviceIcon.setColorFilter(UiTheme.textSecondary(ctx));
-      b.deviceSubtitle.setText(ctx.getString(R.string.main_device_type_link) + " · " + device.address);
+      b.deviceSubtitle.setText(device.address);
+    }
+    b.deviceSubtitle.setTypeface(Typeface.MONOSPACE);
+
+    Long rtt = network ? rttCache.get(device.address + ":" + device.adbPort) : null;
+    if (rtt != null && rtt >= 0L) {
+      b.pingText.setVisibility(View.VISIBLE);
+      b.pingText.setText(rtt + " ms");
+      b.pingText.setTextColor(UiTheme.success(ctx));
+    } else {
+      b.pingText.setVisibility(View.GONE);
     }
 
     b.deviceName.setText(device.name);
-    b.castingBadge.setVisibility(casting ? View.VISIBLE : View.GONE);
-    b.castingBadge.setBackground(UiTheme.round(UiTheme.primarySoft(ctx), UiTheme.dp(ctx, 8f)));
-    b.castingBadge.setTextColor(UiTheme.primary(ctx));
+    if (sessions > 0) {
+      b.castingBadge.setVisibility(View.VISIBLE);
+      b.castingBadge.setText(ctx.getString(R.string.ui_sessions_badge_fmt, sessions));
+      b.castingBadge.setBackground(UiTheme.round(UiTheme.primarySoft(ctx), UiTheme.dp(ctx, 8f)));
+      b.castingBadge.setTextColor(UiTheme.primaryText(ctx));
+    } else {
+      b.castingBadge.setVisibility(View.GONE);
+    }
+
+    b.onlineBadge.setVisibility(View.VISIBLE);
+    if (!network) {
+      b.onlineBadge.setText("USB");
+      b.onlineBadge.setBackground(UiTheme.round(UiTheme.surfaceSubtle(ctx), UiTheme.dp(ctx, 8f)));
+      b.onlineBadge.setTextColor(UiTheme.textSecondary(ctx));
+    } else if (online) {
+      b.onlineBadge.setText("● " + ctx.getString(R.string.ui_online_status));
+      b.onlineBadge.setBackground(UiTheme.round(UiTheme.successSoft(ctx), UiTheme.dp(ctx, 8f)));
+      b.onlineBadge.setTextColor(UiTheme.success(ctx));
+    } else {
+      b.onlineBadge.setText("● " + ctx.getString(R.string.ui_offline_status));
+      b.onlineBadge.setBackground(UiTheme.round(UiTheme.errorSoft(ctx), UiTheme.dp(ctx, 8f)));
+      b.onlineBadge.setTextColor(UiTheme.error(ctx));
+    }
+
+    // 编码与配置帧率（真实配置值，不虚构数据）
+    String codecRaw = device.getVideoCodec();
+    String codecLabel = "h265".equals(codecRaw) ? "H.265" : ("av1".equals(codecRaw) ? "AV1" : "H.264");
+    String meta = codecLabel + (device.maxFps > 0 ? " · " + device.maxFps + "fps" : "");
+    b.metaText.setText(meta);
+    b.metaText.setVisibility(View.VISIBLE);
+    b.metaText.setTextColor(UiTheme.textSecondary(ctx));
 
     int borderColor = casting ? UiTheme.primary(ctx) : UiTheme.divider(ctx);
     int borderWidth = UiTheme.strokePx(ctx, casting ? 1.4f : 1f);
@@ -141,23 +307,56 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
       }
       return true;
     });
+    b.moveUpBtn.setVisibility(sortMode ? View.VISIBLE : View.GONE);
+    b.moveDownBtn.setVisibility(sortMode ? View.VISIBLE : View.GONE);
+    if (sortMode) {
+      b.moveUpBtn.setTextColor(UiTheme.primaryText(ctx));
+      b.moveDownBtn.setTextColor(UiTheme.primaryText(ctx));
+      b.moveUpBtn.setBackground(UiTheme.rippleBorderless(UiTheme.color(ctx, R.color.ui_ripple_neutral)));
+      b.moveDownBtn.setBackground(UiTheme.rippleBorderless(UiTheme.color(ctx, R.color.ui_ripple_neutral)));
+      b.moveUpBtn.setContentDescription(ctx.getString(R.string.ui_sort_move_up));
+      b.moveDownBtn.setContentDescription(ctx.getString(R.string.ui_sort_move_down));
+      b.moveUpBtn.setOnClickListener(v -> moveDevice(device, -1));
+      b.moveDownBtn.setOnClickListener(v -> moveDevice(device, 1));
+    }
 
     b.cardDivider.setVisibility(sortMode ? View.GONE : View.VISIBLE);
     b.quickActions.setVisibility(sortMode ? View.GONE : View.VISIBLE);
-    UiButtons.applyStyle(b.btnMirror, UiButtons.SOFT);
-    UiButtons.applyStyle(b.btnExtend, UiButtons.SOFT);
-    UiButtons.applyStyle(b.btnApp, UiButtons.SOFT);
+    UiButtons.applyContainerStyle(b.btnMirror, UiButtons.QUICK_PRIMARY);
+    UiButtons.applyContainerStyle(b.btnExtend, UiButtons.QUICK);
+    UiButtons.applyContainerStyle(b.btnApp, UiButtons.QUICK);
+    b.btnMirrorLabel.setTextColor(UiTheme.primaryText(ctx));
+    b.btnExtendLabel.setTextColor(UiTheme.text(ctx));
+    b.btnAppLabel.setTextColor(UiTheme.text(ctx));
+    b.btnMirrorIcon.setColorFilter(UiTheme.primaryText(ctx));
+    b.btnExtendIcon.setColorFilter(UiTheme.textSecondary(ctx));
+    b.btnAppIcon.setColorFilter(UiTheme.textSecondary(ctx));
+
     b.btnMirror.setOnClickListener(v -> launchMode(device, CastMode.MIRROR));
     b.btnExtend.setOnClickListener(v -> launchMode(device, CastMode.EXTEND));
     b.btnApp.setOnClickListener(v -> {
-      // 单应用快捷入口：弹出应用选择抽屉，选定后直接投屏
       QuickSwitchAppDialog.show(activity, device, false, (pkg, name) -> launchApp(device, pkg, name));
     });
   }
 
+  private void moveDevice(Device target, int delta) {
+    int idx = -1;
+    for (int i = 0; i < AdbTools.devicesList.size(); i++) {
+      if (AdbTools.devicesList.get(i).uuid.equals(target.uuid)) { idx = i; break; }
+    }
+    int next = idx + delta;
+    if (idx < 0 || next < 0 || next >= AdbTools.devicesList.size()) return;
+    Device other = AdbTools.devicesList.get(next);
+    AdbTools.devicesList.set(next, target);
+    AdbTools.devicesList.set(idx, other);
+    AppData.dbHelper.updateSortOrder(AdbTools.devicesList);
+    notifyDataSetChanged();
+  }
+
   @Override
   public int getItemCount() {
-    return AdbTools.devicesList.size();
+    rebuildDisplayList();
+    return displayList.size();
   }
 
   private RecyclerView attachedRecyclerView;
@@ -214,19 +413,16 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
     itemTouchHelper.attachToRecyclerView(recyclerView);
   }
 
-  /** 按可用宽度自适应网格列数（竖屏手机 1 列、手机横屏约 2 列、大宽屏最多 3~4 列），并安全替换旧 ItemDecoration。 */
   public void applyGridLayout(RecyclerView recyclerView) {
     if (recyclerView == null) return;
     attachedRecyclerView = recyclerView;
     computeAndApply(recyclerView);
-    // onConfigurationChanged 触发瞬间 View 宽度可能还是旋转前的旧值，下一帧再按真实宽度校准一次
     recyclerView.post(() -> computeAndApply(recyclerView));
   }
 
   private void computeAndApply(RecyclerView rv) {
     android.util.DisplayMetrics dm = activity.getResources().getDisplayMetrics();
     int availPx = rv.getWidth() - rv.getPaddingLeft() - rv.getPaddingRight();
-    // 若 View 宽度明显小于当前窗口配置宽度（旋转回调尚未 layout），优先用 configuration 宽度换算像素
     int cfgWidthPx = (int) (activity.getResources().getConfiguration().screenWidthDp * dm.density);
     if (availPx <= 0 || cfgWidthPx - availPx > dm.density * 40) {
       availPx = cfgWidthPx - UiTheme.dp(activity, 32f);
@@ -235,11 +431,11 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
     int spanCount = Math.max(1, Math.min(4, availPx / Math.max(1, cardMinPx)));
 
     androidx.recyclerview.widget.RecyclerView.LayoutManager lm = rv.getLayoutManager();
-    if (!(lm instanceof androidx.recyclerview.widget.GridLayoutManager) || currentSpanCount != spanCount) {
-      rv.setLayoutManager(new androidx.recyclerview.widget.GridLayoutManager(activity, spanCount));
+    if (!(lm instanceof GridLayoutManager) || currentSpanCount != spanCount) {
+      rv.setLayoutManager(new GridLayoutManager(activity, spanCount));
       currentSpanCount = spanCount;
       if (currentItemDecoration != null) rv.removeItemDecoration(currentItemDecoration);
-      final int gapPx = UiTheme.dp(activity, 10f);
+      final int gapPx = UiTheme.dp(activity, 12f);
       currentItemDecoration = new RecyclerView.ItemDecoration() {
         @Override
         public void getItemOffsets(@NonNull Rect outRect, @NonNull View view, @NonNull RecyclerView parent, @NonNull RecyclerView.State state) {
@@ -258,7 +454,7 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
     }
   }
 
-  // ===== 直投启动（复用 CastActivity 克隆临时实例逻辑） =====
+  // ===== 直投启动 =====
 
   public void launchMode(Device source, int mode) {
     Device base = AppData.dbHelper.getByUUID(source.uuid);
@@ -284,7 +480,7 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
     Client.startDevice(d, null, activity);
   }
 
-  // ===== 长按/更多菜单：底部抽屉 =====
+  // ===== 长按/更多菜单 =====
 
   public void showDeviceMenu(Device device) {
     UiBottomSheetDialog sheet = new UiBottomSheetDialog(activity, false)
@@ -328,8 +524,6 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
     });
     confirm.show();
   }
-
-  // ===== 发送文件到设备 =====
 
   public void launchFilePicker(Device device) {
     sendFileDevice = device;
@@ -381,8 +575,6 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
       }));
   }
 
-  // ===== 其他设备动作 =====
-
   private void restartWireless(Device device) {
     UiProgressDialog loading = new UiProgressDialog(activity, activity.getString(R.string.ui_action_enable_wireless));
     loading.setIndeterminate(activity.getString(R.string.loading_text)).show();
@@ -427,6 +619,7 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
 
   public void update() {
     queryDevices();
+    refreshReachability(false);
     notifyDataSetChanged();
     if (onDataChangedListener != null) onDataChangedListener.run();
   }

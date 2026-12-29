@@ -89,6 +89,19 @@ public class ScrcpyVideoDecoder {
   }
   private OnOutputSizeChanged sizeListener;
 
+  /** 解码器创建/重建成功时回调该实例实际编码格式（H264/H265/AV1）与是否硬解（按实际解码器名判断）。 */
+  public interface OnDecoderMetaListener {
+    void onDecoderMeta(String codecLabel, boolean hardware);
+  }
+  private volatile OnDecoderMetaListener metaListener;
+  private volatile String cachedCodecMeta;
+  private volatile boolean cachedHwMeta = true;
+
+  public void setOnDecoderMetaListener(OnDecoderMetaListener l) {
+    this.metaListener = l;
+    if (l != null && cachedCodecMeta != null) l.onDecoderMeta(cachedCodecMeta, cachedHwMeta);
+  }
+
   public void setOnOutputSizeChanged(OnOutputSizeChanged listener) {
     this.sizeListener = listener;
   }
@@ -326,6 +339,10 @@ public class ScrcpyVideoDecoder {
       }
       VideoStats.setDecoder(actualName == null || actualName.isEmpty() ? mime : actualName,
         hw, codecLabel());
+      cachedCodecMeta = codecLabel();
+      cachedHwMeta = hw;
+      OnDecoderMetaListener ml = metaListener;
+      if (ml != null) ml.onDecoderMeta(cachedCodecMeta, cachedHwMeta);
       android.util.Log.i("Easycontrol_stream", "video decoder=" + (actualName == null || actualName.isEmpty() ? mime : actualName)
         + " decodeMode=" + decodeMode + " lowLatencyFormat=" + built.lowLatency + " maxInFlight=" + maxInFlightFrames);
       return;

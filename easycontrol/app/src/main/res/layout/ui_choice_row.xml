@@ -2,15 +2,15 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
   android:layout_width="match_parent"
   android:layout_height="wrap_content"
-  android:minHeight="58dp"
+  android:minHeight="64dp"
   android:clickable="false"
   android:focusable="false"
   android:gravity="center_vertical"
   android:orientation="horizontal"
   android:paddingStart="16dp"
-  android:paddingTop="11dp"
+  android:paddingTop="13dp"
   android:paddingEnd="14dp"
-  android:paddingBottom="11dp">
+  android:paddingBottom="13dp">
 
   <LinearLayout
     android:layout_width="0dp"
@@ -24,7 +24,8 @@
       android:layout_width="match_parent"
       android:layout_height="wrap_content"
       android:textColor="@color/ui_text"
-      android:textSize="15sp" />
+      android:textSize="14.5sp"
+      android:textStyle="bold" />
 
     <TextView
       android:id="@+id/detail"
@@ -33,7 +34,7 @@
       android:layout_marginTop="3dp"
       android:lineSpacingExtra="1dp"
       android:textColor="@color/ui_text_secondary"
-      android:textSize="13sp"
+      android:textSize="12.5sp"
       android:visibility="gone" />
   </LinearLayout>
 
@@ -43,9 +44,10 @@
     android:layout_height="wrap_content"
     android:ellipsize="end"
     android:maxLines="1"
-    android:maxWidth="150dp"
-    android:textColor="@color/ui_primary"
-    android:textSize="14sp" />
+    android:maxWidth="160dp"
+    android:textColor="@color/ui_primary_text"
+    android:textSize="12.5sp"
+    android:textStyle="bold" />
 
   <ImageView
     android:id="@+id/arrow"

@@ -24,7 +24,7 @@ import top.saymzx.easycontrol.app.ui.UiTheme;
 import top.saymzx.easycontrol.app.ui.UiTopBar;
 
 /** 本机 IP 地址页（P4 重设计：统一 UiTopBar + 分组白卡片 + 点击复制）。 */
-public class IpActivity extends Activity {
+public class IpActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
   private ActivityIpBinding b;
   private UiTopBar topBar;
 

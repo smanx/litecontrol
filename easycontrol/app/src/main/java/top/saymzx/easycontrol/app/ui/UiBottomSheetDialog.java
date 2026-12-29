@@ -52,6 +52,61 @@ public class UiBottomSheetDialog {
     b.closeButton.setBackground(UiTheme.rippleBorderless(UiTheme.color(context, R.color.ui_ripple_neutral)));
     b.closeButton.setColorFilter(UiTheme.textSecondary(context));
     b.closeButton.setOnClickListener(v -> dismiss());
+    setupDragHandleToDismiss();
+  }
+
+  private float dragStartRawY, dragLastRawY;
+  private long dragStartTime;
+  private boolean sheetDragging = false;
+
+  /** 顶部横条把手真实可拖：向下拉跟手移动，松手超过位移阈值或快速下甩则滑出并关闭，否则回弹原位。 */
+  @android.annotation.SuppressLint("ClickableViewAccessibility")
+  private void setupDragHandleToDismiss() {
+    b.dragHandleArea.setOnTouchListener((v, event) -> {
+      Window window = dialog.getWindow();
+      switch (event.getActionMasked()) {
+        case android.view.MotionEvent.ACTION_DOWN:
+          b.getRoot().animate().cancel();
+          dragStartRawY = event.getRawY();
+          dragLastRawY = dragStartRawY;
+          dragStartTime = event.getEventTime();
+          sheetDragging = true;
+          return true;
+        case android.view.MotionEvent.ACTION_MOVE:
+          if (!sheetDragging) return true;
+          dragLastRawY = event.getRawY();
+          float dy = Math.max(0f, dragLastRawY - dragStartRawY);
+          b.getRoot().setTranslationY(dy);
+          if (window != null) {
+            float h = Math.max(1f, b.getRoot().getHeight());
+            float ratio = Math.min(1f, dy / (h * 0.6f));
+            window.setDimAmount(Math.max(0.10f, 0.32f * (1f - ratio)));
+          }
+          return true;
+        case android.view.MotionEvent.ACTION_UP:
+        case android.view.MotionEvent.ACTION_CANCEL:
+          if (!sheetDragging) return true;
+          sheetDragging = false;
+          float totalDy = Math.max(0f, dragLastRawY - dragStartRawY);
+          long dt = Math.max(1L, event.getEventTime() - dragStartTime);
+          float velocity = totalDy / (float) dt;
+          int sheetH = Math.max(b.getRoot().getHeight(), 200);
+          boolean cancel = event.getActionMasked() == android.view.MotionEvent.ACTION_CANCEL;
+          if (!cancel && (totalDy > sheetH * 0.25f || (totalDy > 40 && velocity > 0.9f))) {
+            b.getRoot().animate().translationY(sheetH + 200).setDuration(150).withEndAction(() -> {
+              dismiss();
+              b.getRoot().setTranslationY(0f);
+              Window w = dialog.getWindow();
+              if (w != null) w.setDimAmount(0.32f);
+            }).start();
+          } else {
+            b.getRoot().animate().translationY(0f).setDuration(180).start();
+            if (window != null) window.setDimAmount(0.32f);
+          }
+          return true;
+      }
+      return true;
+    });
   }
 
   public UiBottomSheetDialog setTitle(CharSequence title) { b.title.setText(title); return this; }
@@ -119,12 +174,13 @@ public class UiBottomSheetDialog {
   public TextView addButtonView(String text, int style, ButtonHandler handler) {
     TextView btn = new TextView(context);
     btn.setText(text);
-    btn.setTextSize(15f);
+    btn.setTextSize(14.5f);
     btn.setGravity(Gravity.CENTER);
     btn.setSingleLine(true);
     btn.setMinWidth(UiTheme.dp(context, 96f));
-    btn.setMinHeight(UiTheme.dp(context, 46f));
+    btn.setMinHeight(UiTheme.dp(context, 48f));
     btn.setPadding(UiTheme.dp(context, 16f), 0, UiTheme.dp(context, 16f), 0);
+    btn.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
       0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
     lp.setMargins(UiTheme.dp(context, 4f), 0, UiTheme.dp(context, 4f), 0);
@@ -137,8 +193,8 @@ public class UiBottomSheetDialog {
       btn.setBackground(UiTheme.ripple(0x16E5484D, UiTheme.dp(context, 12f), 0x22E5484D));
       btn.setTextColor(UiTheme.error(context));
     } else {
-      btn.setBackground(UiTheme.ripple(UiTheme.surfaceSubtle(context), UiTheme.dp(context, 12f),
-        UiTheme.color(context, R.color.ui_ripple_neutral)));
+      btn.setBackground(UiTheme.rippleStroke(UiTheme.surfaceSubtle(context), UiTheme.dp(context, 13f),
+        UiTheme.divider(context), UiTheme.strokePx(context, 0.8f), UiTheme.color(context, R.color.ui_ripple_neutral)));
       btn.setTextColor(UiTheme.text(context));
     }
     btn.setOnClickListener(v -> {
@@ -178,6 +234,7 @@ public class UiBottomSheetDialog {
         else window.setType(WindowManager.LayoutParams.TYPE_PHONE);
       }
     }
+    b.getRoot().setTranslationY(0f);
     dialog.show();
     applyWindowSize();
   }

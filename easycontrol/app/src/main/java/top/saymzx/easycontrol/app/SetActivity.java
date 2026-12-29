@@ -44,7 +44,7 @@ import top.saymzx.easycontrol.app.ui.UiSections;
 import top.saymzx.easycontrol.app.ui.UiTheme;
 import top.saymzx.easycontrol.app.ui.UiTopBar;
 
-public class SetActivity extends Activity {
+public class SetActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
   private static final int REQUEST_IMPORT_FILE = 1;
   private static final int REQUEST_EXPORT_FILE = 2;
 
@@ -80,6 +80,7 @@ public class SetActivity extends Activity {
     topBar = new UiTopBar(this);
     topBar.setBackVisible(true);
     topBar.setTitle(getString(R.string.set_title));
+    topBar.setSubtitle(getString(R.string.ui_settings_toolbox_sub));
     topBar.setOnBackClickListener(v -> finish());
     b.topBarContainer.addView(topBar);
 
@@ -252,17 +253,34 @@ public class SetActivity extends Activity {
   protected void onResume() {
     super.onResume();
     ViewTools.recreateIfLocaleChanged(this);
+    if (hudPreviewContent != null) refreshHudPreview();
+    // 从「外观与主题」二级页返回时同步外观行右侧当前模式文本
+    if (appearanceRow != null) appearanceRow.setValue(
+      top.saymzx.easycontrol.app.ui.ThemeHelper.modeLabel(this, AppData.setting.getThemeMode()));
   }
+
+  private SettingChoiceRow appearanceRow;
+  private TextView hudPreviewLabel;
+  private LinearLayout hudPreviewContent;
 
   private void drawUi() {
     LinearLayout container = b.settingsContainer;
     container.removeAllViews();
 
-    // ===== 通用与备份 =====
-    UiCardGroup general = new UiCardGroup(this);
-    general.addRow(choiceRow(getString(R.string.set_backup_title), getString(R.string.ui_backup_row_sub), "", v -> showBackupSheet()));
-    general.addRow(choiceRow(getString(R.string.set_other_ip), null, "", v -> startActivity(new Intent(this, IpActivity.class))));
+    // ===== 1. 外观（原型全局设置首组） =====
+    UiCardGroup appearanceCard = new UiCardGroup(this);
+    appearanceRow = choiceRow(getString(R.string.ui_appearance_title), getString(R.string.ui_appearance_row_sub),
+      top.saymzx.easycontrol.app.ui.ThemeHelper.modeLabel(this, AppData.setting.getThemeMode()),
+      v -> startActivity(new Intent(this, AppearanceActivity.class)));
+    appearanceCard.addRow(appearanceRow);
+    UiSections.addSection(container, appearanceCard, R.drawable.ui_ic_settings, getString(R.string.ui_section_global_appearance));
 
+    // ===== 2. 音画与体验（音画开关 + 语言） =====
+    UiCardGroup avCard = new UiCardGroup(this);
+    avCard.addRow(new SettingSwitchRow(this)
+      .setTitle(getString(R.string.set_av_sync))
+      .setDetail(getString(R.string.set_av_sync_detail))
+      .init(AppData.setting.getAvSyncEnabled(), val -> AppData.setting.setAvSyncEnabled(val)));
     boolean isZh = !"en".equals(AppData.setting.getLocale());
     SettingChoiceRow langRow = new SettingChoiceRow(this)
       .setTitle(getString(R.string.set_other_locale))
@@ -274,20 +292,10 @@ public class SetActivity extends Activity {
         ViewTools.setLocale(this);
         recreate();
       }));
-    general.addRow(langRow);
+    avCard.addRow(langRow);
+    UiSections.addSection(container, avCard, R.drawable.ui_ic_chart, getString(R.string.ui_section_av_experience));
 
-    general.addRow(choiceRow(getString(R.string.set_cache_title), getString(R.string.set_cache_detail), "", v -> showCacheDialog()));
-    UiSections.addSection(container, general, R.drawable.ui_ic_backup, getString(R.string.set_backup_title));
-
-    // ===== 音画同步 =====
-    UiCardGroup avCard = new UiCardGroup(this);
-    avCard.addRow(new SettingSwitchRow(this)
-      .setTitle(getString(R.string.set_av_sync))
-      .setDetail(getString(R.string.set_av_sync_detail))
-      .init(AppData.setting.getAvSyncEnabled(), val -> AppData.setting.setAvSyncEnabled(val)));
-    UiSections.addSection(container, avCard, R.drawable.ui_ic_chart, getString(R.string.ui_section_av_sync));
-
-    // ===== 性能信息 HUD =====
+    // ===== 3. 性能信息 HUD（内嵌实时预览） =====
     UiCardGroup hud = new UiCardGroup(this);
     hudMasterRow = new SettingSwitchRow(this)
       .setTitle(getString(R.string.set_perf_hud))
@@ -295,13 +303,17 @@ public class SetActivity extends Activity {
       .init(AppData.setting.getPerfHudEnabled(), val -> {
         AppData.setting.setPerfHudEnabled(val);
         updateHudRowsEnabled();
+        refreshHudPreview();
       });
     hud.addRow(hudMasterRow);
 
     hudShowTitleRow = new SettingSwitchRow(this)
       .setTitle(getString(R.string.set_perf_hud_show_title))
       .setDetail(getString(R.string.set_perf_hud_show_title_detail))
-      .init(AppData.setting.getPerfHudShowTitle(), val -> AppData.setting.setPerfHudShowTitle(val));
+      .init(AppData.setting.getPerfHudShowTitle(), val -> {
+        AppData.setting.setPerfHudShowTitle(val);
+        refreshHudPreview();
+      });
     hud.addRow(hudShowTitleRow);
 
     String[] hudStyles = {getString(R.string.set_perf_hud_vertical), getString(R.string.set_perf_hud_horizontal)};
@@ -313,6 +325,7 @@ public class SetActivity extends Activity {
       index -> {
         AppData.setting.setPerfHudVertical(index == 0);
         hudStyleRow.setValue(index == 0 ? hudStyles[0] : hudStyles[1]);
+        refreshHudPreview();
       }));
     hud.addRow(hudStyleRow);
 
@@ -321,8 +334,42 @@ public class SetActivity extends Activity {
       .setValue("");
     hudItemsRow.setOnClickListener(v -> showHudItemsSheet());
     hud.addRow(hudItemsRow);
-    updateHudRowsEnabled();
 
+    // HUD 实时预览深色卡（原型预览区）
+    LinearLayout previewWrap = new LinearLayout(this);
+    previewWrap.setOrientation(LinearLayout.VERTICAL);
+    previewWrap.setPadding(UiTheme.dp(this, 14f), UiTheme.dp(this, 10f), UiTheme.dp(this, 14f), UiTheme.dp(this, 14f));
+    LinearLayout darkBox = new LinearLayout(this);
+    darkBox.setOrientation(LinearLayout.VERTICAL);
+    int bp = UiTheme.dp(this, 12f);
+    darkBox.setPadding(bp, bp, bp, bp);
+    darkBox.setBackground(UiTheme.round(0xFF141A26, UiTheme.dp(this, 14f)));
+    LinearLayout labelRow = new LinearLayout(this);
+    labelRow.setOrientation(LinearLayout.HORIZONTAL);
+    labelRow.setGravity(Gravity.CENTER_VERTICAL);
+    android.view.View pdot = new android.view.View(this);
+    LinearLayout.LayoutParams pdl = new LinearLayout.LayoutParams(UiTheme.dp(this, 7f), UiTheme.dp(this, 7f));
+    pdl.setMarginEnd(UiTheme.dp(this, 7f));
+    pdot.setLayoutParams(pdl);
+    pdot.setBackground(UiTheme.circle(0xFF34D399));
+    labelRow.addView(pdot);
+    hudPreviewLabel = new TextView(this);
+    hudPreviewLabel.setText(R.string.ui_hud_preview_label);
+    hudPreviewLabel.setTextSize(11f);
+    hudPreviewLabel.setTextColor(0xFF34D399);
+    hudPreviewLabel.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+    labelRow.addView(hudPreviewLabel);
+    darkBox.addView(labelRow);
+
+    hudPreviewContent = new LinearLayout(this);
+    hudPreviewContent.setPadding(0, UiTheme.dp(this, 8f), 0, 0);
+    darkBox.addView(hudPreviewContent);
+    previewWrap.addView(darkBox);
+    hud.addRow(previewWrap);
+
+    updateHudRowsEnabled();
+    refreshHudItemsValue();
+    refreshHudPreview();
     UiSections.addSection(container, hud, R.drawable.ui_ic_chart, getString(R.string.set_hud_title));
 
     // ===== 本机屏幕常亮：三种模式合并为一张分组卡片（模式之间细分割线分隔，开关与同模式超时输入成组） =====
@@ -374,8 +421,22 @@ public class SetActivity extends Activity {
     }
     UiSections.addSection(container, screenOnCard, R.drawable.ui_ic_sun, getString(R.string.set_screen_on_title));
 
+    // ===== 备份维护（导入导出 / 外部 IP / 缓存） =====
+    UiCardGroup general = new UiCardGroup(this);
+    general.addRow(choiceRow(getString(R.string.set_backup_title), getString(R.string.ui_backup_row_sub), "", v -> showBackupSheet()));
+    general.addRow(choiceRow(getString(R.string.set_other_ip), null, "", v -> startActivity(new Intent(this, IpActivity.class))));
+    general.addRow(choiceRow(getString(R.string.set_cache_title), getString(R.string.set_cache_detail), "", v -> showCacheDialog()));
+    UiSections.addSection(container, general, R.drawable.ui_ic_backup, getString(R.string.set_backup_title));
+
     // ===== 关于 =====
     UiCardGroup about = new UiCardGroup(this);
+    about.addRow(choiceRow(getString(R.string.ui_perm_entry_title), getString(R.string.ui_perm_entry_sub), "",
+      v -> startActivity(new Intent(this, PermissionsActivity.class))));
+    about.addRow(new SettingSwitchRow(this)
+      .setTitle(getString(R.string.ui_auto_check_update))
+      .setDetail(getString(R.string.ui_auto_check_update_sub))
+      .init(top.saymzx.easycontrol.app.helper.UpdateHelper.isAutoCheckEnabled(),
+        val -> top.saymzx.easycontrol.app.helper.UpdateHelper.setAutoCheckEnabled(val)));
     about.addRow(choiceRow(getString(R.string.set_about_website), null, "", v ->
       PublicTools.startUrl(this, "https://github.com/smanx/litecontrol")));
     about.addRow(choiceRow(getString(R.string.set_about_version) + BuildConfig.VERSION_NAME, null, "", v -> checkForUpdate()));
@@ -393,58 +454,53 @@ public class SetActivity extends Activity {
     if (hudShowTitleRow != null) { hudShowTitleRow.setRowEnabled(on); hudShowTitleRow.setEnabled(on); }
     if (hudStyleRow != null) { hudStyleRow.setRowEnabled(on); hudStyleRow.setEnabled(on); }
     if (hudItemsRow != null) { hudItemsRow.setRowEnabled(on); hudItemsRow.setEnabled(on); }
+    if (hudPreviewContent != null) hudPreviewContent.setAlpha(on ? 1f : 0.45f);
   }
 
+  private void refreshHudItemsValue() {
+    if (hudItemsRow == null) return;
+    boolean[] checked = top.saymzx.easycontrol.app.helper.PerfHudItems.checked(AppData.setting.getPerfHudItems());
+    int n = 0;
+    for (boolean c : checked) if (c) n++;
+    hudItemsRow.setValue(n + " / " + checked.length);
+  }
+
+  private void refreshHudPreview() {
+    if (hudPreviewContent == null || hudPreviewLabel == null) return;
+    boolean vertical = AppData.setting.getPerfHudVertical();
+    hudPreviewLabel.setVisibility(AppData.setting.getPerfHudShowTitle() ? android.view.View.VISIBLE : android.view.View.GONE);
+    hudPreviewContent.removeAllViews();
+    hudPreviewContent.setOrientation(vertical ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+    String csv = AppData.setting.getPerfHudItems();
+    String[][] sample = {
+      {"fps", "60 FPS"}, {"bitrate", "8.6 Mbps"}, {"resolution", "1080×2400"}, {"codec", "H.265"},
+      {"hwdec", "HW"}, {"decode", "4.2 ms"}, {"dropped", "0"}, {"errors", "0"}, {"name", "Pixel 8 Pro"},
+      {"cpu", "18%"}, {"mem", "5.2G"}, {"battery", "86%"}, {"temp", "31°C"}, {"charging", "⚡"}, {"wifi", "-48dBm"}, {"ping", "9 ms"}
+    };
+    LinearLayout flow = new LinearLayout(this);
+    flow.setOrientation(vertical ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+    int count = 0;
+    for (int i = 0; i < sample.length && count < 7; i++) {
+      if (!top.saymzx.easycontrol.app.helper.PerfHudItems.has(csv, sample[i][0])) continue;
+      TextView tv = new TextView(this);
+      tv.setText(sample[i][1]);
+      tv.setTextSize(11f);
+      tv.setTypeface(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD);
+      tv.setTextColor(count % 3 == 0 ? 0xFF818CF8 : (count % 3 == 1 ? 0xFFFFFFFF : 0xFF34D399));
+      LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+        vertical ? ViewGroup.LayoutParams.WRAP_CONTENT : ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+      if (vertical) lp.topMargin = count == 0 ? 0 : UiTheme.dp(this, 4f);
+      else lp.setMarginEnd(UiTheme.dp(this, 12f));
+      tv.setLayoutParams(lp);
+      flow.addView(tv);
+      count++;
+    }
+    hudPreviewContent.addView(flow);
+  }
+
+  // 手动检查更新：与启动自动检测共用同一套版本弹窗、镜像测速与自动下载安装逻辑
   private void checkForUpdate() {
-    Toast.makeText(this, R.string.update_checking, Toast.LENGTH_SHORT).show();
-    new Thread(() -> {
-      String latest = null;
-      try {
-        java.net.HttpURLConnection conn = (java.net.HttpURLConnection) new java.net.URL(
-          "https://api.github.com/repos/smanx/litecontrol/releases/latest").openConnection();
-        conn.setRequestMethod("GET");
-        conn.setConnectTimeout(10000);
-        conn.setReadTimeout(10000);
-        conn.setRequestProperty("Accept", "application/vnd.github+json");
-        conn.setRequestProperty("User-Agent", "LiteControl");
-        if (conn.getResponseCode() == 200) {
-          InputStream is = conn.getInputStream();
-          java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
-          byte[] buf = new byte[4096];
-          int n;
-          while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
-          is.close();
-          String json = new String(bos.toByteArray(), "UTF-8");
-          int idx = json.indexOf("\"tag_name\"");
-          if (idx >= 0) {
-            int colon = json.indexOf(':', idx + "\"tag_name\"".length());
-            if (colon >= 0) {
-              int q1 = json.indexOf('"', colon + 1);
-              int q2 = q1 < 0 ? -1 : json.indexOf('"', q1 + 1);
-              if (q2 > q1) latest = json.substring(q1 + 1, q2);
-            }
-          }
-        }
-        conn.disconnect();
-      } catch (Exception ignored) {}
-      final String latestTag = latest;
-      runOnUiThread(() -> {
-        if (isFinishing() || isDestroyed()) return;
-        if (latestTag == null) { Toast.makeText(this, R.string.update_fail, Toast.LENGTH_SHORT).show(); return; }
-        String newest = latestTag.startsWith("v") ? latestTag.substring(1) : latestTag;
-        if (newest.equals(BuildConfig.VERSION_NAME)) {
-          Toast.makeText(this, R.string.update_latest, Toast.LENGTH_SHORT).show();
-          return;
-        }
-        UiBottomSheetDialog sheet = new UiBottomSheetDialog(this, false)
-          .setTitle(getString(R.string.update_found_title))
-          .setSubtitle(getString(R.string.update_found_message, BuildConfig.VERSION_NAME, newest));
-        sheet.addButton(getString(android.R.string.cancel), UiBottomSheetDialog.BUTTON_SECONDARY, (Runnable) null);
-        sheet.addButton(getString(R.string.update_download), UiBottomSheetDialog.BUTTON_PRIMARY,
-          (Runnable) () -> PublicTools.startUrl(this, "https://github.com/smanx/litecontrol/releases/latest"));
-        sheet.show();
-      });
-    }, "check-update").start();
+    top.saymzx.easycontrol.app.helper.UpdateHelper.checkManually(this);
   }
 
   // HUD 显示信息项多选底部抽屉（底部按钮固定在外）
@@ -467,7 +523,11 @@ public class SetActivity extends Activity {
     }
     sheet.setContentView(scroll);
     sheet.addButton(getString(R.string.ui_done), UiBottomSheetDialog.BUTTON_PRIMARY,
-      (Runnable) () -> AppData.setting.setPerfHudItems(PerfHudItems.toCsv(checked)));
+      (Runnable) () -> {
+        AppData.setting.setPerfHudItems(PerfHudItems.toCsv(checked));
+        refreshHudItemsValue();
+        refreshHudPreview();
+      });
     sheet.show();
   }
 

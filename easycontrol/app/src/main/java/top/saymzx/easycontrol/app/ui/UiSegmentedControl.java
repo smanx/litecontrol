@@ -22,9 +22,10 @@ public class UiSegmentedControl extends LinearLayout {
   public UiSegmentedControl(Context context) {
     super(context);
     setOrientation(HORIZONTAL);
-    setPadding(UiTheme.dp(context, 3f), UiTheme.dp(context, 3f),
-      UiTheme.dp(context, 3f), UiTheme.dp(context, 3f));
-    setBackground(UiTheme.round(UiTheme.surfaceSubtle(context), UiTheme.dp(context, 12f)));
+    setPadding(UiTheme.dp(context, 4f), UiTheme.dp(context, 4f),
+      UiTheme.dp(context, 4f), UiTheme.dp(context, 4f));
+    setBackground(UiTheme.roundStroke(UiTheme.surfaceSubtle(context), UiTheme.dp(context, 14f),
+      UiTheme.divider(context), UiTheme.strokePx(context, 0.6f)));
   }
 
   public UiSegmentedControl setSegments(String[] labels) {
@@ -37,7 +38,7 @@ public class UiSegmentedControl extends LinearLayout {
       tv.setTextSize(14f);
       tv.setGravity(Gravity.CENTER);
       tv.setSingleLine(true);
-      LayoutParams lp = new LayoutParams(0, UiTheme.dp(getContext(), 34f), 1f);
+      LayoutParams lp = new LayoutParams(0, UiTheme.dp(getContext(), 40f), 1f);
       int gap = UiTheme.dp(getContext(), 2f);
       lp.setMargins(gap, 0, gap, 0);
       tv.setLayoutParams(lp);
@@ -70,12 +71,12 @@ public class UiSegmentedControl extends LinearLayout {
       TextView tv = segments.get(i);
       boolean sel = i == selectedIndex;
       if (sel) {
-        tv.setBackground(UiTheme.roundStroke(UiTheme.surface(context), UiTheme.dp(context, 9f),
-          UiTheme.divider(context), UiTheme.strokePx(context, 0.5f)));
-        tv.setTextColor(UiTheme.primary(context));
+        tv.setBackground(UiTheme.rippleStroke(UiTheme.elevated(context), UiTheme.dp(context, 10f),
+          UiTheme.divider(context), UiTheme.strokePx(context, 1f), UiTheme.color(context, R.color.ui_ripple_neutral)));
+        tv.setTextColor(UiTheme.text(context));
         tv.setTypeface(Typeface.DEFAULT_BOLD);
       } else {
-        tv.setBackground(UiTheme.ripple(UiTheme.surfaceSubtle(context), UiTheme.dp(context, 9f),
+        tv.setBackground(UiTheme.ripple(UiTheme.surfaceSubtle(context), UiTheme.dp(context, 10f),
           UiTheme.color(context, R.color.ui_ripple_neutral)));
         tv.setTextColor(UiTheme.textSecondary(context));
         tv.setTypeface(Typeface.DEFAULT);

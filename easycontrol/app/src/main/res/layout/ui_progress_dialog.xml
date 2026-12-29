@@ -2,29 +2,38 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
   android:layout_width="wrap_content"
   android:layout_height="wrap_content"
-  android:background="@drawable/ui_progress_card_bg"
   android:gravity="center_horizontal"
-  android:minWidth="244dp"
+  android:minWidth="264dp"
   android:orientation="vertical"
   android:paddingStart="24dp"
-  android:paddingTop="24dp"
+  android:paddingTop="22dp"
   android:paddingEnd="24dp"
-  android:paddingBottom="22dp">
+  android:paddingBottom="20dp">
 
-  <ProgressBar
-    android:id="@+id/progress_ring"
-    style="?android:attr/progressBarStyle"
-    android:layout_width="40dp"
-    android:layout_height="40dp"
-    android:indeterminate="true"
-    android:indeterminateTint="@color/ui_primary" />
+  <!-- 主色浅底圆形光环托底 Spinner：颜色在 UiProgressDialog 内按主题动态设置 -->
+  <FrameLayout
+    android:id="@+id/progress_ring_well"
+    android:layout_width="64dp"
+    android:layout_height="64dp">
+
+    <ProgressBar
+      android:id="@+id/progress_ring"
+      style="?android:attr/progressBarStyle"
+      android:layout_width="32dp"
+      android:layout_height="32dp"
+      android:layout_gravity="center"
+      android:indeterminate="true"
+      android:indeterminateTint="@color/ui_primary" />
+  </FrameLayout>
 
   <TextView
     android:id="@+id/title"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginTop="14dp"
+    android:layout_marginTop="12dp"
+    android:ellipsize="end"
     android:gravity="center"
+    android:maxLines="2"
     android:textColor="@color/ui_text"
     android:textSize="16sp"
     android:textStyle="bold" />
@@ -34,7 +43,7 @@
     style="@android:style/Widget.ProgressBar.Horizontal"
     android:layout_width="match_parent"
     android:layout_height="6dp"
-    android:layout_marginTop="16dp"
+    android:layout_marginTop="14dp"
     android:max="100"
     android:progress="0"
     android:visibility="gone" />
@@ -48,6 +57,6 @@
     android:gravity="center"
     android:maxLines="2"
     android:textColor="@color/ui_text_secondary"
-    android:textSize="13sp"
+    android:textSize="12.5sp"
     android:lineSpacingExtra="2dp" />
 </LinearLayout>

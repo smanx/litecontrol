@@ -14,10 +14,10 @@ public class SettingChoiceRow extends LinearLayout {
   public SettingChoiceRow(Context context) {
     super(context);
     b = UiChoiceRowBinding.inflate(LayoutInflater.from(context), this, true);
-    setBackground(UiTheme.ripple(UiTheme.surface(context), UiTheme.dp(context, 12f),
+    setBackground(UiTheme.ripple(android.graphics.Color.TRANSPARENT, UiTheme.dp(context, 4f),
       UiTheme.color(context, R.color.ui_ripple_neutral)));
-    b.value.setTextColor(UiTheme.primary(context));
-    b.arrow.setColorFilter(UiTheme.textSecondary(context));
+    b.value.setTextColor(UiTheme.primaryText(context));
+    b.arrow.setColorFilter(UiTheme.textTertiary(context));
   }
 
   public SettingChoiceRow setTitle(CharSequence text) { b.title.setText(text); return this; }
@@ -27,7 +27,15 @@ public class SettingChoiceRow extends LinearLayout {
     return this;
   }
 
-  public SettingChoiceRow setValue(CharSequence value) { b.value.setText(value); return this; }
+  public SettingChoiceRow setValue(CharSequence value) {
+    b.value.setText(value);
+    boolean has = value != null && value.length() > 0;
+    int hPad = has ? UiTheme.dp(getContext(), 8f) : 0;
+    int vPad = has ? UiTheme.dp(getContext(), 3f) : 0;
+    b.value.setPadding(hPad, vPad, hPad, vPad);
+    b.value.setBackground(has ? UiTheme.round(UiTheme.primarySoft(getContext()), UiTheme.dp(getContext(), 9f)) : null);
+    return this;
+  }
 
   public SettingChoiceRow setRowEnabled(boolean enabled) {
     setAlpha(enabled ? 1f : 0.42f);

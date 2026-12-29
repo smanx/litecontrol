@@ -148,6 +148,37 @@ public final class Setting {
     this.avSyncEnabled = sharedPreferences.getBoolean("avSyncEnabled", true);
   }
 
+  // ===== App 外观与主题（仅作用于轻控主控界面，不影响被控投屏画面）=====
+  // themeMode: "auto"（跟随系统，默认）/ "light"（浅色 Soft UI）/ "dark"（深色）
+  public String getThemeMode() {
+    String m = sharedPreferences.getString("themeMode", "auto");
+    return ("light".equals(m) || "dark".equals(m)) ? m : "auto";
+  }
+
+  public void setThemeMode(String mode) {
+    if (!"light".equals(mode) && !"dark".equals(mode)) mode = "auto";
+    editor.putString("themeMode", mode);
+    editor.commit();
+  }
+
+  public boolean getOledBlack() {
+    return sharedPreferences.getBoolean("oledBlack", false);
+  }
+
+  public void setOledBlack(boolean value) {
+    editor.putBoolean("oledBlack", value);
+    editor.commit();
+  }
+
+  public boolean getThemeAnim() {
+    return sharedPreferences.getBoolean("themeAnim", true);
+  }
+
+  public void setThemeAnim(boolean value) {
+    editor.putBoolean("themeAnim", value);
+    editor.commit();
+  }
+
   public boolean getAvSyncEnabled() {
     return avSyncEnabled;
   }

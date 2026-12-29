@@ -31,7 +31,9 @@ import top.saymzx.easycontrol.app.helper.PublicTools;
 import top.saymzx.easycontrol.app.helper.ViewTools;
 import top.saymzx.easycontrol.app.ui.UiTheme;
 
-public class FullActivity extends Activity implements SensorEventListener {
+public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity implements SensorEventListener {
+  @Override protected boolean useSoftUiSystemBars() { return false; }
+  @Override protected boolean recreateOnThemeChange() { return false; }
   private boolean isClose = false;
   private Device device;
   private ClientController clientController;
@@ -66,7 +68,7 @@ public class FullActivity extends Activity implements SensorEventListener {
 
   // 悬浮按钮空闲处理：在中间时淡化，靠近边缘时缩小吸附到边缘
   private static final long MORE_FADE_DELAY = 3000L;
-  private static final float MORE_FADE_ALPHA = 0.3f;
+  private static final float MORE_FADE_ALPHA = 0.42f;
   private final Runnable fadeMoreRunnable = this::onMoreIdle;
 
   private static int clampInt(int value, int min, int max) {
@@ -75,9 +77,46 @@ public class FullActivity extends Activity implements SensorEventListener {
   }
 
   private int[] getFullScreenSize() {
+    // 优先用悬浮按钮所在的根容器实测宽高（与 margin 坐标系一致），旋转回调早期窗口尚未重排时再回退 DisplayMetrics
+    if (activityFullBinding != null && activityFullBinding.getRoot() != null
+        && activityFullBinding.getRoot().getWidth() > 0 && activityFullBinding.getRoot().getHeight() > 0) {
+      return new int[]{activityFullBinding.getRoot().getWidth(), activityFullBinding.getRoot().getHeight()};
+    }
     android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
     getWindowManager().getDefaultDisplay().getMetrics(dm);
     return new int[]{dm.widthPixels, dm.heightPixels};
+  }
+
+  /** 横竖屏/窗口尺寸变化后：把圆球按钮或贴边胶囊重新钳制/吸附在当前屏幕内并保证可见。 */
+  private void clampMoreButtonToScreen() {
+    if (activityFullBinding == null || activityFullBinding.buttonMore == null) return;
+    int[] screen = getFullScreenSize();
+    int btn = PublicTools.dp2px(MORE_BTN_SIZE_DP);
+    if (moreCollapsed) {
+      int side = moreCollapsedSide != EDGE_NONE ? moreCollapsedSide : EDGE_LEFT;
+      collapseMoreToEdge(side); // 内部按新宽高重算贴边 leftMargin/topMargin 并设为 VISIBLE + alpha=1
+      saveMorePos();
+      return;
+    }
+    android.view.ViewGroup.MarginLayoutParams lp =
+      (android.view.ViewGroup.MarginLayoutParams) activityFullBinding.buttonMore.getLayoutParams();
+    int nx = clampInt(lp.leftMargin, 0, Math.max(0, screen[0] - btn));
+    int ny = clampInt(lp.topMargin, 0, Math.max(0, screen[1] - btn));
+    if (nx != lp.leftMargin || ny != lp.topMargin) {
+      lp.leftMargin = nx;
+      lp.topMargin = ny;
+      activityFullBinding.buttonMore.setLayoutParams(lp);
+      saveMorePos();
+    }
+    refreshFloatingMoreVisibility();
+    // 若旋转前面板开着，重新按当前按钮位置摆放菜单，避免菜单跑出屏幕
+    if (activityFullBinding.barView.getVisibility() == View.VISIBLE && !moreCollapsed) {
+      activityFullBinding.barView.post(() -> {
+        View anchor = activityFullBinding.buttonMoreFixed.getVisibility() == View.VISIBLE
+          ? activityFullBinding.buttonMoreFixed : activityFullBinding.buttonMore;
+        if (activityFullBinding.barView.getVisibility() == View.VISIBLE) showMenuBeside(anchor);
+      });
+    }
   }
 
   // 当前普通悬浮按钮距屏幕边缘是否在吸附阈值内，返回最近边缘
@@ -195,6 +234,8 @@ public class FullActivity extends Activity implements SensorEventListener {
       edgeLp.topMargin = Math.max(0, screen[1] - thick);
     }
     activityFullBinding.buttonMoreEdge.setLayoutParams(edgeLp);
+    // 贴边胶囊外侧直角贴合屏幕边缘、内侧 8dp 圆角 + 磨砂墨蓝灰玻璃底，避免外凸圆角悬空感
+    applyEdgePillBackground(side);
     // 小按钮内的 3 个连续小点方向随贴边方向切换（左右边竖向排列，上下边横向排列）
     activityFullBinding.buttonMoreEdgeHandle.setRotation(horizontal ? 90f : 0f);
     moreCollapsed = true;
@@ -205,6 +246,36 @@ public class FullActivity extends Activity implements SensorEventListener {
     refreshFloatingMoreVisibility();
     // 贴边小按钮出现后同样 3 秒无操作变半透明
     wakeMore();
+  }
+
+  private void applyEdgePillBackground(int side) {
+    android.graphics.drawable.GradientDrawable gd = new android.graphics.drawable.GradientDrawable();
+    gd.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+    gd.setColor(0xB81F2433);
+    float r = PublicTools.dp2px(8f);
+    // cornerRadii 顺序：左上x,y 右上x,y 右下x,y 左下x,y；靠屏幕外缘的角置 0
+    switch (side) {
+      case EDGE_LEFT: // 贴左屏边：左角为 0，右侧（屏幕内）圆角
+        gd.setCornerRadii(new float[]{0, 0, r, r, r, r, 0, 0});
+        break;
+      case EDGE_RIGHT: // 贴右屏边：右角为 0，左侧圆角
+        gd.setCornerRadii(new float[]{r, r, 0, 0, 0, 0, r, r});
+        break;
+      case EDGE_TOP: // 贴上屏边：上角为 0，下侧圆角
+        gd.setCornerRadii(new float[]{0, 0, 0, 0, r, r, r, r});
+        break;
+      case EDGE_BOTTOM:
+      default:
+        gd.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
+        break;
+    }
+    gd.setStroke(Math.max(1, PublicTools.dp2px(0.8f)), 0x2EFFFFFF);
+    android.graphics.drawable.GradientDrawable mask = new android.graphics.drawable.GradientDrawable();
+    mask.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+    mask.setCornerRadii(gd.getCornerRadii());
+    mask.setColor(android.graphics.Color.WHITE);
+    activityFullBinding.buttonMoreEdge.setBackground(new android.graphics.drawable.RippleDrawable(
+      android.content.res.ColorStateList.valueOf(0x26FFFFFF), gd, mask));
   }
 
   // 点击贴边小按钮：恢复普通悬浮按钮，并按需直接展开控制条
@@ -253,6 +324,8 @@ public class FullActivity extends Activity implements SensorEventListener {
     bar.setAlpha(1f);
     bar.setTranslationX(0f);
     bar.setTranslationY(0f);
+    // 换肤后未重开投屏也要立即用最新主题：展开菜单前同步检查主题签名，不一致则原地重建面板
+    if (controlPanel != null && !controlPanel.isThemeUpToDate()) buildControlPanel();
     // 同步测量后再定位再显示，避免 1 帧默认位置闪烁；展开时才 VISIBLE
     int spec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
     bar.measure(spec, spec);
@@ -370,6 +443,14 @@ public class FullActivity extends Activity implements SensorEventListener {
       return false;
     });
     restoreMorePos(); // 恢复悬浮按钮上次位置
+    // 监听根容器尺寸变化（横竖屏旋转、键盘/分屏导致窗口缩放）：尺寸一变立即把悬浮按钮拉回屏幕内
+    activityFullBinding.getRoot().addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+      if ((r - l) != (or - ol) || (b - t) != (ob - ot)) {
+        activityFullBinding.getRoot().post(this::clampMoreButtonToScreen);
+        activityFullBinding.getRoot().postDelayed(this::clampMoreButtonToScreen, 200L);
+      }
+    });
+    activityFullBinding.getRoot().post(this::clampMoreButtonToScreen);
     setKeyEvent();
     // 更新textureView
     activityFullBinding.textureViewLayout.addView(clientController.getTextureView(), 0);
@@ -588,8 +669,12 @@ public class FullActivity extends Activity implements SensorEventListener {
       if (pm != null) interactive = pm.isInteractive();
     } catch (Exception ignored) {}
     boolean byScreenOff = screenOffPause || !interactive;
+    // 缺悬浮窗权限或正在权限引导/跳系统设置页时，Home/onPause 不自动触发切小窗弹窗（避免设置页上连环弹框）
+    boolean canFloat = top.saymzx.easycontrol.app.ui.FloatPermissionHelper.hasFloatPermission(this);
     if (isChangingConfigurations()) activityFullBinding.textureViewLayout.removeView(clientController.getTextureView());
-    else if (!isClose && !byScreenOff) clientController.handleAction(device.fullToMiniOnRunning ? "changeToMini" : "changeToSmall", ByteBuffer.wrap("changeToFull".getBytes()), 0);
+    else if (!isClose && !byScreenOff && canFloat
+        && !top.saymzx.easycontrol.app.ui.FloatPermissionHelper.isPromptOrAwaiting())
+      clientController.handleAction(device.fullToMiniOnRunning ? "changeToMini" : "changeToSmall", ByteBuffer.wrap("changeToFull".getBytes()), 0);
     super.onPause();
   }
 
@@ -601,7 +686,27 @@ public class FullActivity extends Activity implements SensorEventListener {
     ViewTools.setFullScreen(this);
     applyWindowFlagsForKeyboardMode();
     applyNavBarOrientation();
-    if (activityFullBinding != null) activityFullBinding.textureViewLayout.post(this::updateMaxSize);
+    // 旋转后立即及布局完成后多次钳制悬浮按钮，防止旧方向的 margin 落在横屏新宽高之外导致看不见
+    clampMoreButtonToScreen();
+    activityFullBinding.getRoot().post(this::clampMoreButtonToScreen);
+    activityFullBinding.getRoot().postDelayed(this::clampMoreButtonToScreen, 150L);
+    // 横竖屏切换后重建控制面板，确保横屏紧凑三段抽屉与竖屏完整面板形态正确
+    buildControlPanel();
+    if (controlPanel != null && activityFullBinding.navBar != null) {
+      controlPanel.setNavBarState(activityFullBinding.navBar.getVisibility() != View.GONE, menuContext);
+    }
+    if (activityFullBinding != null) {
+      activityFullBinding.textureViewLayout.post(this::updateMaxSize);
+      // 旋转前面板处于打开态时，尺寸形态已切换，必须重新按当前横竖屏测量定位，避免沿用竖屏 topMargin 溢出底部
+      if (activityFullBinding.barView.getVisibility() == View.VISIBLE) {
+        View anchor = activityFullBinding.buttonMoreFixed.getVisibility() == View.VISIBLE
+          ? activityFullBinding.buttonMoreFixed
+          : (activityFullBinding.buttonMore.getVisibility() == View.VISIBLE ? activityFullBinding.buttonMore : activityFullBinding.buttonMoreEdge);
+        activityFullBinding.barView.post(() -> {
+          if (activityFullBinding.barView.getVisibility() == View.VISIBLE) showMenuBeside(anchor);
+        });
+      }
+    }
   }
 
   @Override
@@ -738,6 +843,19 @@ public class FullActivity extends Activity implements SensorEventListener {
     });
     controlPanel.setLightState(light, menuContext);
     controlPanel.setAutoRotateState(autoRotate, menuContext);
+    controlPanel.setStatsController(clientController);
+    controlPanel.setOnThemeChangeListener(() -> {
+      // 换肤时面板若正在展示（或后续常驻），原地重建为新主题，不重启 FullActivity / 投屏会话
+      boolean wasOpen = activityFullBinding.barView.getVisibility() == View.VISIBLE;
+      buildControlPanel();
+      if (wasOpen) {
+        View anchor = activityFullBinding.buttonMoreFixed.getVisibility() == View.VISIBLE
+          ? activityFullBinding.buttonMoreFixed
+          : (activityFullBinding.buttonMore.getVisibility() == View.VISIBLE ? activityFullBinding.buttonMore : activityFullBinding.buttonMoreEdge);
+        showMenuBeside(anchor);
+      }
+    });
+    UiTheme.disableShadowOutline(activityFullBinding.barView);
     activityFullBinding.barView.removeAllViews();
     activityFullBinding.barView.addView(controlPanel.getRootView());
   }

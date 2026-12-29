@@ -40,7 +40,7 @@ public class UiTopBar extends LinearLayout {
     for (int i = 0; i < b.actions.getChildCount(); i++) {
       android.view.View child = b.actions.getChildAt(i);
       android.view.ViewGroup.LayoutParams lp = child.getLayoutParams();
-      if (lp != null) {
+      if (lp != null && child instanceof ImageView) {
         lp.width = btnSize;
         lp.height = btnSize;
         child.setLayoutParams(lp);
@@ -66,11 +66,12 @@ public class UiTopBar extends LinearLayout {
   public ImageView addAction(int iconRes, CharSequence contentDesc, OnClickListener listener) {
     ImageView iv = new ImageView(getContext());
     iv.setImageResource(iconRes);
-    iv.setColorFilter(UiTheme.text(getContext()));
+    iv.setColorFilter(UiTheme.textSecondary(getContext()));
     int pad = UiTheme.dp(getContext(), compact ? 10f : 13f);
     iv.setPadding(pad, pad, pad, pad);
     int size = UiTheme.dp(getContext(), compact ? 40f : 48f);
     LayoutParams lp = new LayoutParams(size, size);
+    if (!compact) lp.setMarginStart(UiTheme.dp(getContext(), 2f));
     iv.setLayoutParams(lp);
     iv.setBackground(UiTheme.rippleBorderless(UiTheme.color(getContext(), R.color.ui_ripple_neutral)));
     if (contentDesc != null) iv.setContentDescription(contentDesc);
@@ -78,4 +79,35 @@ public class UiTopBar extends LinearLayout {
     b.actions.addView(iv);
     return iv;
   }
+
+  /** 浅色/深色描边圆角图标按钮（原型 lc-icon-btn.tinted：首页顶栏齿轮/主题图标用）。 */
+  public ImageView addTintedAction(int iconRes, CharSequence contentDesc, OnClickListener listener) {
+    ImageView iv = addAction(iconRes, contentDesc, listener);
+    iv.setColorFilter(UiTheme.text(getContext()));
+    iv.setBackground(UiTheme.rippleStroke(UiTheme.surface(getContext()), UiTheme.dp(getContext(), 13f),
+      UiTheme.divider(getContext()), UiTheme.strokePx(getContext(), 1f), UiTheme.color(getContext(), R.color.ui_ripple_neutral)));
+    return iv;
+  }
+
+  /** 带文字的顶部动作按钮（原型「恢复默认」「参数配置」）：48dp 热区、Soft 浅底可选。 */
+  public android.widget.TextView addTextAction(CharSequence text, boolean soft, OnClickListener listener) {
+    android.widget.TextView tv = new android.widget.TextView(getContext());
+    tv.setText(text);
+    tv.setGravity(android.view.Gravity.CENTER);
+    tv.setSingleLine(true);
+    int padH = UiTheme.dp(getContext(), 12f);
+    tv.setPadding(padH, 0, padH, 0);
+    LayoutParams lp = new LayoutParams(LayoutParams.WRAP_CONTENT, UiTheme.dp(getContext(), compact ? 40f : 42f));
+    lp.setMarginStart(UiTheme.dp(getContext(), 4f));
+    tv.setLayoutParams(lp);
+    UiButtons.applyStyle(tv, soft ? UiButtons.SOFT : UiButtons.TEXT);
+    tv.setMinimumHeight(0);
+    tv.getLayoutParams().height = UiTheme.dp(getContext(), compact ? 38f : 42f);
+    if (contentDescNonNull(text)) tv.setContentDescription(text);
+    tv.setOnClickListener(listener);
+    b.actions.addView(tv);
+    return tv;
+  }
+
+  private boolean contentDescNonNull(CharSequence t) { return t != null && t.length() > 0; }
 }

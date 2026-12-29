@@ -4,23 +4,23 @@
   android:id="@+id/app_row_root"
   android:layout_width="match_parent"
   android:layout_height="wrap_content"
-  android:layout_marginStart="16dp"
-  android:layout_marginTop="3dp"
-  android:layout_marginEnd="16dp"
-  android:layout_marginBottom="3dp"
-  android:background="@drawable/ui_card_bg"
+  android:layout_marginStart="12dp"
+  android:layout_marginTop="1dp"
+  android:layout_marginEnd="12dp"
+  android:layout_marginBottom="1dp"
+  android:background="@android:color/transparent"
   android:gravity="center_vertical"
-  android:minHeight="62dp"
+  android:minHeight="68dp"
   android:orientation="horizontal"
-  android:paddingStart="12dp"
-  android:paddingTop="10dp"
-  android:paddingEnd="6dp"
-  android:paddingBottom="10dp">
+  android:paddingStart="8dp"
+  android:paddingTop="8dp"
+  android:paddingEnd="4dp"
+  android:paddingBottom="8dp">
 
   <FrameLayout
     android:id="@+id/app_icon_bg"
-    android:layout_width="40dp"
-    android:layout_height="40dp"
+    android:layout_width="42dp"
+    android:layout_height="42dp"
     android:background="@drawable/ui_soft_box_bg">
 
     <ImageView
@@ -29,7 +29,7 @@
       android:layout_height="22dp"
       android:layout_gravity="center"
       android:src="@drawable/ui_ic_apps"
-      android:tint="@color/ui_primary" />
+      android:tint="@color/ui_primary_text" />
   </FrameLayout>
 
   <LinearLayout
@@ -46,7 +46,8 @@
       android:ellipsize="end"
       android:maxLines="1"
       android:textColor="@color/ui_text"
-      android:textSize="15sp"
+      android:textSize="14.5sp"
+      android:textStyle="bold"
       tools:text="设置" />
 
     <TextView
@@ -72,28 +73,26 @@
     android:paddingEnd="7dp"
     android:paddingBottom="3dp"
     android:text="@string/cast_cfg_mark"
-    android:textColor="@color/ui_primary"
+    android:textColor="@color/ui_primary_text"
     android:textSize="11sp"
     android:visibility="gone"
     tools:visibility="visible" />
 
   <ImageView
     android:id="@+id/app_fav_star"
-    android:layout_width="20dp"
-    android:layout_height="20dp"
-    android:layout_marginStart="6dp"
+    android:layout_width="48dp"
+    android:layout_height="48dp"
+    android:contentDescription="@string/cast_favorite"
+    android:padding="12dp"
     android:src="@drawable/ui_ic_star"
-    android:tint="#F59E0B"
-    android:visibility="gone" />
+    android:tint="#F59E0B" />
 
   <ImageView
     android:id="@+id/app_more"
-    android:layout_width="40dp"
-    android:layout_height="40dp"
-    android:layout_marginStart="2dp"
+    android:layout_width="48dp"
+    android:layout_height="48dp"
     android:contentDescription="@string/ui_console_more_apps"
-    android:padding="9dp"
+    android:padding="13dp"
     android:src="@drawable/ui_ic_more"
-    android:tint="@color/ui_text_secondary"
-    android:visibility="gone" />
+    android:tint="@color/ui_text_secondary" />
 </LinearLayout>

@@ -9,13 +9,20 @@
   android:paddingEnd="16dp"
   android:paddingBottom="24dp">
 
-  <View
-    android:layout_width="32dp"
-    android:layout_height="4dp"
-    android:layout_gravity="center_horizontal"
-    android:layout_marginBottom="4dp"
-    android:background="@drawable/background_cron"
-    android:backgroundTint="@color/ui_sheet_drag" />
+  <!-- 顶部拖动关闭把手：加大触控热区，支持下拉跟手与松手关闭/回弹 -->
+  <FrameLayout
+    android:id="@+id/drag_handle_area"
+    android:layout_width="match_parent"
+    android:layout_height="22dp"
+    android:layout_marginBottom="2dp">
+
+    <View
+      android:layout_width="40dp"
+      android:layout_height="4dp"
+      android:layout_gravity="center"
+      android:background="@drawable/background_cron"
+      android:backgroundTint="@color/ui_sheet_drag" />
+  </FrameLayout>
 
   <LinearLayout
     android:layout_width="match_parent"
@@ -32,7 +39,7 @@
       android:ellipsize="end"
       android:maxLines="2"
       android:textColor="@color/ui_text"
-      android:textSize="18sp"
+      android:textSize="19sp"
       android:textStyle="bold" />
 
     <ImageView

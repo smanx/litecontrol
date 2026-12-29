@@ -77,6 +77,10 @@ public class SmallView extends ViewOutlineProvider {
 
   // 把某个投屏悬浮窗置顶：仅当它不是当前顶层窗口时，先移除再重新添加（复用同一 root 与 params）。
   public static void bringOverlayToFront(View root, WindowManager.LayoutParams params) {
+    bringOverlayToFront(root, params, null);
+  }
+
+  public static void bringOverlayToFront(View root, WindowManager.LayoutParams params, ClientController cc) {
     if (root == null || params == null) return;
     if (topOverlay.get() == root) return; // 已在顶层，避免无谓的 detach/attach
     // 只有一个投屏窗口时无需置顶：它本就在最上层；且 removeView+addView 会重建 InputChannel，
@@ -119,6 +123,13 @@ public class SmallView extends ViewOutlineProvider {
     smallViewParams.gravity = Gravity.START | Gravity.TOP;
     menuContext = AppData.mainActivity != null ? AppData.mainActivity : AppData.applicationContext;
     smallView.barView.setVisibility(View.GONE);
+    // bar_view 与四角透明缩放热区仅借 elevation 抬升触控层级，自身背景透明不应投射矩形阴影（否则圆角外出现方角阴影）
+    UiTheme.disableShadowOutline(smallView.barView);
+    UiTheme.disableShadowOutline(smallView.barLine);
+    UiTheme.disableShadowOutline(smallView.reSizeTl);
+    UiTheme.disableShadowOutline(smallView.reSizeTr);
+    UiTheme.disableShadowOutline(smallView.reSizeBl);
+    UiTheme.disableShadowOutline(smallView.reSizeBr);
     buildControlPanel();
     // 导航条状态由 ClientController 统一持有，继承当前运行时状态而非连接配置
     setNavBarHide(clientController.isNavBarShown());
@@ -128,6 +139,17 @@ public class SmallView extends ViewOutlineProvider {
     setBarListener();
     setButtonListener();
     setKeyEvent();
+    // 原型 lc-float-titlebar 右侧按钮：最小化为 Mini 悬浮胶囊、关闭当前投屏（左侧标题区仍可拖动与点击展开菜单）
+    updateTitleBarText();
+    applyChromeTheme();
+    smallView.barMinimize.setOnClickListener(v -> {
+      hideMenu();
+      clientController.handleAction("changeToMini", null, 0);
+    });
+    smallView.barClose.setOnClickListener(v -> {
+      hideMenu();
+      Client.sendAction(device.uuid, "close", null, 0);
+    });
     // 设置圆角
     smallView.body.setOutlineProvider(this);
     smallView.body.setClipToOutline(true);
@@ -142,21 +164,23 @@ public class SmallView extends ViewOutlineProvider {
 
   public void show() {
     if (device == null || clientController == null) return;
+    applyChromeTheme();
     setNavBarHide(clientController.isNavBarShown());
     // 初始化
     smallView.barView.setVisibility(View.GONE);
     smallViewParams.x = device.smallX;
     smallViewParams.y = device.smallY;
     updateMaxSize();
+    updateTitleBarText();
     if (!Objects.equals(device.startApp, "")) {
       smallView.buttonHome.setVisibility(View.GONE);
       smallView.buttonSwitch.setVisibility(View.GONE);
-      smallView.textureViewLayout.setPadding(0, PublicTools.dp2px(25f), 0, 0);
     } else {
       smallView.buttonHome.setVisibility(View.VISIBLE);
       smallView.buttonSwitch.setVisibility(View.VISIBLE);
-      smallView.textureViewLayout.setPadding(0, 0, 0, 0);
     }
+    // 顶部已是内嵌标题栏，不再给画面上方留外挂横条的 25dp 空白 padding
+    smallView.textureViewLayout.setPadding(0, 0, 0, 0);
     smallView.barView.setVisibility(View.GONE);
     isShow = true;
     smallView.getRoot().post(this::alignBarToBody);
@@ -218,7 +242,7 @@ public class SmallView extends ViewOutlineProvider {
       }
       // 手势结束后置顶当前操控的窗口
       if (event.getAction() == MotionEvent.ACTION_UP || event.getAction() == MotionEvent.ACTION_CANCEL) {
-        smallView.getRoot().post(() -> bringOverlayToFront(smallView.getRoot(), smallViewParams));
+        smallView.getRoot().post(() -> bringOverlayToFront(smallView.getRoot(), smallViewParams, clientController));
       }
       if (event.getAction() == MotionEvent.ACTION_OUTSIDE) {
         if (device.smallToMiniOnRunning) clientController.handleAction("changeToMini", ByteBuffer.wrap("changeToSmall".getBytes()), 0);
@@ -364,15 +388,20 @@ public class SmallView extends ViewOutlineProvider {
     Toast.makeText(AppData.applicationContext, target ? R.string.ui_kb_toast_local : R.string.ui_kb_toast_remote, Toast.LENGTH_SHORT).show();
   }
 
-  // 设置上横条监听控制
-  @SuppressLint("ClickableViewAccessibility")
+  // 设置顶栏/细横线句柄监听：点击切换控制面板，按住拖动窗口
   private void setBarListener() {
+    bindDragBar(smallView.bar);
+    bindDragBar(smallView.barLine);
+  }
+
+  @SuppressLint("ClickableViewAccessibility")
+  private void bindDragBar(android.view.View target) {
     AtomicBoolean isFilp = new AtomicBoolean(false);
     AtomicInteger xx = new AtomicInteger();
     AtomicInteger yy = new AtomicInteger();
     AtomicInteger paramsX = new AtomicInteger();
     AtomicInteger paramsY = new AtomicInteger();
-    smallView.bar.setOnTouchListener((v, event) -> {
+    target.setOnTouchListener((v, event) -> {
       switch (event.getActionMasked()) {
         case MotionEvent.ACTION_DOWN: {
           xx.set((int) event.getRawX());
@@ -483,6 +512,18 @@ public class SmallView extends ViewOutlineProvider {
       }
     });
     controlPanel.setLightState(light, menuContext);
+    controlPanel.setStatsController(clientController);
+    controlPanel.setNavBarState(smallView.navBar.getVisibility() == View.VISIBLE, menuContext);
+    controlPanel.setOnThemeChangeListener(() -> {
+      boolean wasOpen = smallView.barView.getVisibility() == View.VISIBLE;
+      applyChromeTheme();
+      updateTitleBarText();
+      buildControlPanel();
+      if (wasOpen) {
+        smallView.barView.setVisibility(View.VISIBLE);
+        smallView.barView.post(this::alignBarToBody);
+      }
+    });
     smallView.barView.removeAllViews();
     smallView.barView.addView(controlPanel.getRootView());
   }
@@ -501,16 +542,54 @@ public class SmallView extends ViewOutlineProvider {
     });
   }
 
-  // 导航栏隐藏/显示
+  // 导航栏隐藏/显示：隐藏底部导航栏的同时收起顶部 34dp 标题栏，画面上方改留细横线句柄
   private void setNavBarHide(boolean isShow) {
     clientController.setNavBarShown(isShow);
     smallView.navBar.setVisibility(isShow ? View.VISIBLE : View.GONE);
+    smallView.bar.setVisibility(isShow ? View.VISIBLE : View.GONE);
+    smallView.barLine.setVisibility(isShow ? View.GONE : View.VISIBLE);
     if (controlPanel != null) controlPanel.setNavBarState(isShow, menuContext);
+    smallView.getRoot().post(this::alignBarToBody);
+  }
+
+  // 小窗顶栏、外框、底部导航栏按 App 当前主题（浅色/深色/OLED）着色
+  private void applyChromeTheme() {
+    smallView.body.setElevation(0f);
+    Context tc = UiTheme.wrapContext(AppData.applicationContext);
+    int bodyBg = UiTheme.isOledActive(tc) ? android.graphics.Color.BLACK : UiTheme.surface(tc);
+    smallView.body.setBackground(UiTheme.roundStroke(bodyBg, UiTheme.dp(tc, 22f),
+      UiTheme.divider(tc), UiTheme.strokePx(tc, 1f)));
+    int chromeBg = UiTheme.surfaceSubtle(tc);
+    smallView.bar.setBackgroundColor(chromeBg);
+    smallView.barTitle.setTextColor(UiTheme.text(tc));
+    smallView.barLinePill.setBackground(UiTheme.round(UiTheme.primary(tc), UiTheme.dp(tc, 2f)));
+    android.content.res.ColorStateList iconTint =
+      android.content.res.ColorStateList.valueOf(UiTheme.textSecondary(tc));
+    smallView.barMinimize.setImageTintList(iconTint);
+    smallView.barClose.setImageTintList(iconTint);
+
+    smallView.navBar.setBackgroundColor(chromeBg);
+    ViewGroup.LayoutParams nlp = smallView.navBar.getLayoutParams();
+    int navH = UiTheme.dp(tc, 28f);
+    if (nlp.height != navH) {
+      nlp.height = navH;
+      smallView.navBar.setLayoutParams(nlp);
+    }
+    int pad = UiTheme.dp(tc, 6f);
+    smallView.buttonBack.setPadding(pad, pad, pad, pad);
+    smallView.buttonHome.setPadding(pad, pad, pad, pad);
+    smallView.buttonSwitch.setPadding(pad, pad, pad, pad);
+    smallView.buttonBack.setImageTintList(iconTint);
+    smallView.buttonHome.setImageTintList(iconTint);
+    smallView.buttonSwitch.setImageTintList(iconTint);
   }
 
   // 控制面板开关：展开时立即 VISIBLE，收起时立即 GONE（不驻留透明动画层，不影响帧延迟）
   private void changeBarView() {
     boolean toShowView = smallView.barView.getVisibility() == View.GONE;
+    // 打开小窗菜单前同步检查主题并刷新小窗外框/顶栏/底栏配色，避免换肤后仍是旧配色
+    applyChromeTheme();
+    if (toShowView && controlPanel != null && !controlPanel.isThemeUpToDate()) buildControlPanel();
     smallView.barView.animate().cancel();
     smallView.barView.setAlpha(1f);
     smallView.barView.setTranslationY(0f);
@@ -535,13 +614,29 @@ public class SmallView extends ViewOutlineProvider {
     int bodyW = smallView.body.getWidth();
     if (bodyW <= 0) return;
 
-    FrameLayout.LayoutParams barLp = (FrameLayout.LayoutParams) smallView.bar.getLayoutParams();
     int bodyLeft = smallView.body.getLeft();
     int bodyTop = smallView.body.getTop();
-    int newBarLeft = bodyLeft + Math.max(0, (bodyW - smallView.bar.getWidth()) / 2);
-    if (barLp.leftMargin != newBarLeft) {
-      barLp.leftMargin = newBarLeft;
-      smallView.bar.setLayoutParams(barLp);
+    // 新版标题栏已内嵌在 body 内全宽铺满；仅兼容旧外挂悬浮横条（FrameLayout 父容器）才做水平居中
+    if (smallView.bar.getLayoutParams() instanceof FrameLayout.LayoutParams) {
+      FrameLayout.LayoutParams barLp = (FrameLayout.LayoutParams) smallView.bar.getLayoutParams();
+      int newBarLeft = bodyLeft + Math.max(0, (bodyW - smallView.bar.getWidth()) / 2);
+      if (barLp.leftMargin != newBarLeft) {
+        barLp.leftMargin = newBarLeft;
+        smallView.bar.setLayoutParams(barLp);
+      }
+    }
+
+    // 细横线句柄水平居中悬浮在画面上方（与 body 顶边对齐）
+    if (smallView.barLine.getVisibility() == View.VISIBLE) {
+      FrameLayout.LayoutParams lineLp = (FrameLayout.LayoutParams) smallView.barLine.getLayoutParams();
+      int lineW = smallView.barLine.getWidth() > 0 ? smallView.barLine.getWidth() : UiTheme.dp(AppData.applicationContext, 120f);
+      int newLineLeft = bodyLeft + Math.max(0, (bodyW - lineW) / 2);
+      int newLineTop = Math.max(0, bodyTop);
+      if (lineLp.leftMargin != newLineLeft || lineLp.topMargin != newLineTop) {
+        lineLp.leftMargin = newLineLeft;
+        lineLp.topMargin = newLineTop;
+        smallView.barLine.setLayoutParams(lineLp);
+      }
     }
 
     View menu = smallView.barView;
@@ -563,7 +658,10 @@ public class SmallView extends ViewOutlineProvider {
     // 期望菜单位置（在物理屏幕内，底部或顶部超出时向上/下收回屏幕内）
     int wantScreenLeft = rootLoc[0] + bodyLeft + bodyW / 2 - mw / 2;
     wantScreenLeft = Math.max(gap, Math.min(wantScreenLeft, screenW - mw - gap));
-    int wantScreenTop = rootLoc[1] + bodyTop + PublicTools.dp2px(28f);
+    int topChromeH = smallView.bar.getVisibility() == View.VISIBLE
+      ? (smallView.bar.getHeight() > 0 ? smallView.bar.getHeight() : UiTheme.dp(AppData.applicationContext, 34f))
+      : UiTheme.dp(AppData.applicationContext, 24f);
+    int wantScreenTop = rootLoc[1] + bodyTop + topChromeH;
     wantScreenTop = Math.max(statusBarHeight + gap, Math.min(wantScreenTop, screenH - mh - gap));
 
     // 若期望位置超出根窗口左上边界（负边距会被父容器 clip 且触摸丢失），
@@ -794,9 +892,22 @@ public class SmallView extends ViewOutlineProvider {
     if (startY > screenSize.heightPixels - 100) updateSite(startX, screenSize.heightPixels - 200);
   }
 
+  private void updateTitleBarText() {
+    if (smallView.barTitle == null || device == null) return;
+    String modeShort = device.castMode == top.saymzx.easycontrol.app.entity.CastMode.MIRROR
+      ? getStringSafe(R.string.ui_quick_mirror)
+      : device.castMode == top.saymzx.easycontrol.app.entity.CastMode.EXTEND
+        ? getStringSafe(R.string.ui_quick_extend) : getStringSafe(R.string.cast_app);
+    smallView.barTitle.setText((device.name != null ? device.name : "") + " · " + modeShort);
+  }
+
+  private String getStringSafe(int resId) {
+    return AppData.applicationContext.getString(resId);
+  }
+
   @Override
   public void getOutline(View view, Outline outline) {
-    outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), AppData.applicationContext.getResources().getDimension(R.dimen.cron));
+    outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), UiTheme.dp(AppData.applicationContext, 22f));
   }
 
   private static int statusBarHeight = 0;

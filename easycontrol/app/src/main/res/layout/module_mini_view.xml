@@ -3,66 +3,54 @@
   android:layout_width="wrap_content"
   android:layout_height="wrap_content">
 
+  <!-- 原型 lc-mini-pill：横向深色胶囊 #151D30 + 1dp 紫蓝描边；左主色实心胶囊展开小窗，右圆钮切全屏 -->
   <FrameLayout
     android:id="@+id/mini_expanded"
     android:layout_width="wrap_content"
     android:layout_height="wrap_content"
     android:layout_margin="8dp"
-    android:background="@drawable/ui_card_bg"
-    android:elevation="4dp">
+    android:background="@drawable/mini_pill_bg"
+    android:elevation="12dp"
+    android:padding="5dp">
 
     <LinearLayout
       android:layout_width="wrap_content"
       android:layout_height="wrap_content"
-      android:layout_margin="5dp"
-      android:background="@drawable/ui_soft_box_bg"
-      android:orientation="vertical">
+      android:gravity="center_vertical"
+      android:orientation="horizontal">
 
       <ImageView
         android:id="@+id/button_small"
-        android:layout_width="45dp"
+        android:layout_width="48dp"
         android:layout_height="40dp"
-        android:paddingStart="10dp"
-        android:paddingTop="10dp"
-        android:paddingEnd="10dp"
-        android:paddingBottom="5dp"
+        android:background="@drawable/mini_capsule_btn_bg"
+        android:contentDescription="@string/ui_quick_mirror"
+        android:padding="10dp"
+        android:scaleType="centerInside"
         android:src="@drawable/ui_ic_small_win"
-        android:tint="@color/ui_primary" />
-
-      <FrameLayout
-        android:layout_width="20dp"
-        android:layout_height="10dp"
-        android:layout_gravity="center">
-
-        <View
-          android:layout_width="20dp"
-          android:layout_height="3dp"
-          android:layout_gravity="center"
-          android:background="@drawable/ui_card_bg"
-          android:backgroundTint="@color/ui_primary"
-          android:focusable="false" />
-      </FrameLayout>
+        android:tint="#FFFFFF" />
 
       <ImageView
         android:id="@+id/button_full"
-        android:layout_width="45dp"
+        android:layout_width="44dp"
         android:layout_height="40dp"
-        android:paddingStart="10dp"
-        android:paddingTop="5dp"
-        android:paddingEnd="10dp"
-        android:paddingBottom="10dp"
+        android:layout_marginStart="4dp"
+        android:background="?android:attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/ui_panel_full_win"
+        android:padding="10dp"
+        android:scaleType="centerInside"
         android:src="@drawable/ui_ic_full_win"
-        android:tint="@color/ui_primary" />
+        android:tint="#E5E7EB" />
     </LinearLayout>
   </FrameLayout>
 
-  <!-- 靠边闲置时的极小按钮：16×44 贴边窄条（左/右竖杠，上/下横杠），点击还原两按钮 -->
+  <!-- 靠边闲置时的极小按钮：16×44 贴边窄条（与悬浮菜单贴边胶囊同风格的磨砂玻璃） -->
   <FrameLayout
     android:id="@+id/mini_collapsed"
     android:layout_width="16dp"
     android:layout_height="44dp"
     android:background="@drawable/ui_edge_pill_bg"
-    android:elevation="4dp"
+    android:elevation="8dp"
     android:visibility="gone">
 
     <View
@@ -70,8 +58,7 @@
       android:layout_width="3dp"
       android:layout_height="18dp"
       android:layout_gravity="center"
-      android:background="@drawable/ui_card_bg"
-      android:backgroundTint="@color/ui_on_primary" />
+      android:background="#E6FFFFFF" />
   </FrameLayout>
 
 </FrameLayout>

@@ -60,6 +60,14 @@
       android:name=".client.view.CastActivity"
       android:exported="false" />
     <activity
+      android:name=".AppearanceActivity"
+      android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|density"
+      android:exported="false" />
+    <activity
+      android:name=".PermissionsActivity"
+      android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|density"
+      android:exported="false" />
+    <activity
       android:name=".SetActivity"
       android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|density"
       android:exported="false" />

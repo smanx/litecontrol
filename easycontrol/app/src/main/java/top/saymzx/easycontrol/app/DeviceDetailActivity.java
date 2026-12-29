@@ -40,6 +40,7 @@ import top.saymzx.easycontrol.app.ui.UiButtons;
 import top.saymzx.easycontrol.app.ui.UiCardGroup;
 import top.saymzx.easycontrol.app.ui.UiMenuRows;
 import top.saymzx.easycontrol.app.ui.UiProgressDialog;
+import top.saymzx.easycontrol.app.ui.UiRadioGroup;
 import top.saymzx.easycontrol.app.ui.UiSections;
 import top.saymzx.easycontrol.app.ui.UiSegmentedControl;
 import top.saymzx.easycontrol.app.ui.UiTheme;
@@ -50,7 +51,7 @@ import top.saymzx.easycontrol.app.ui.UiTopBar;
  * 分段 Tab（基础与行为 / 投屏与画质 / 电源操作）+ 白底圆角分组卡片 + 底部抽屉单选 + 固定底部保存按钮。
  * 文本输入在点击保存时统一读取校验；开关与选择项实时写入内存 device，Tab 切换只改 visibility 不丢未保存输入。
  */
-public class DeviceDetailActivity extends Activity {
+public class DeviceDetailActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
   private ActivityDeviceDetailBinding b;
   private boolean isNew;
   private Device device;
@@ -72,6 +73,21 @@ public class DeviceDetailActivity extends Activity {
   private boolean adbKbRowInstalling = false;
   private SettingInputRow widthInput, heightInput, ppiInput;
   private SettingInputRow connectDelayInput, closeDelayInput, residentMinutesInput, residentMaxInput;
+  private String savedSnapshot = "";
+  private boolean lastDirtyUiState = false;
+  private final android.os.Handler dirtyHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+  private final Runnable dirtyCheckRunnable = new Runnable() {
+    @Override public void run() {
+      updateSaveStatusUi();
+      dirtyHandler.postDelayed(this, 450L);
+    }
+  };
+
+  @Override
+  protected void onPause() {
+    dirtyHandler.removeCallbacks(dirtyCheckRunnable);
+    super.onPause();
+  }
 
   @Override
   protected void onCreate(Bundle savedInstanceState) {
@@ -80,6 +96,11 @@ public class DeviceDetailActivity extends Activity {
     UiTheme.applyActivityBars(this);
     b = ActivityDeviceDetailBinding.inflate(getLayoutInflater());
     setContentView(b.getRoot());
+    // 阻止首个输入框自动抢焦点并弹出软键盘（用户点击输入框时仍正常唤起）
+    getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+    b.getRoot().setFocusable(true);
+    b.getRoot().setFocusableInTouchMode(true);
+    b.getRoot().requestFocus();
 
     String uuid = getIntent().getStringExtra("uuid");
     isNew = uuid == null;
@@ -101,11 +122,13 @@ public class DeviceDetailActivity extends Activity {
 
     drawTopBarAndTabs();
     drawPages();
-    b.saveButton.setText(configPkg != null ? R.string.cast_save_config : R.string.device_button);
+    b.saveButton.setText(configPkg != null ? R.string.cast_save_config : R.string.ui_save_config);
     UiButtons.applyStyle(b.saveButton, UiButtons.PRIMARY);
-    b.saveButton.setTextSize(15f);
+    b.saveButton.setTextSize(14.5f);
     b.saveButton.setOnClickListener(v -> saveConfig());
     applyResponsiveLayout();
+    savedSnapshot = snapshotNow();
+    updateSaveStatusUi();
   }
 
   // 横屏：左侧纵向分类导航（Tab 竖排 + 左下角固定保存按钮），右侧配置内容区占满全部剩余高度；
@@ -113,9 +136,7 @@ public class DeviceDetailActivity extends Activity {
   private void applyResponsiveLayout() {
     if (b == null) return;
     LinearLayout root = (LinearLayout) b.getRoot();
-    if (detailSaveBar == null && b.saveButton.getParent() instanceof android.view.View) {
-      detailSaveBar = (android.view.View) b.saveButton.getParent();
-    }
+    if (detailSaveBar == null) detailSaveBar = b.saveBarFrame;
     boolean land = top.saymzx.easycontrol.app.ui.UiScreen.isLandscape(this);
     if (topBar != null) topBar.setCompact(land);
     int hPad = UiTheme.dp(this, 12f);
@@ -169,6 +190,7 @@ public class DeviceDetailActivity extends Activity {
       if (b.saveButton.getParent() instanceof ViewGroup) {
         ((ViewGroup) b.saveButton.getParent()).removeView(b.saveButton);
       }
+      b.saveStatusText.setVisibility(View.GONE);
       LinearLayout.LayoutParams saveLp = new LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT, UiTheme.dp(this, 44f));
       saveLp.topMargin = UiTheme.dp(this, 8f);
@@ -222,10 +244,11 @@ public class DeviceDetailActivity extends Activity {
       detach(detailSaveBar);
       if (detailSaveBar != null) {
         detach(b.saveButton);
-        android.widget.FrameLayout saveBarFrame = (android.widget.FrameLayout) detailSaveBar;
-        android.widget.FrameLayout.LayoutParams slp = new android.widget.FrameLayout.LayoutParams(
-          ViewGroup.LayoutParams.MATCH_PARENT, UiTheme.dp(this, 46f));
-        saveBarFrame.addView(b.saveButton, slp);
+        LinearLayout.LayoutParams wrapLp = new LinearLayout.LayoutParams(
+          UiTheme.dp(this, 168f), UiTheme.dp(this, 48f));
+        wrapLp.leftMargin = UiTheme.dp(this, 10f);
+        b.saveBarInner.addView(b.saveButton, wrapLp);
+        b.saveStatusText.setVisibility(View.VISIBLE);
       }
 
       root.removeAllViews();
@@ -287,7 +310,66 @@ public class DeviceDetailActivity extends Activity {
   protected void onResume() {
     super.onResume();
     ViewTools.recreateIfLocaleChanged(this);
+    dirtyHandler.removeCallbacks(dirtyCheckRunnable);
+    dirtyHandler.postDelayed(dirtyCheckRunnable, 300L);
     if (adbKbDetailText != null) refreshAdbKbRowStatus();
+  }
+
+  private String snapshotNow() {
+    StringBuilder sb = new StringBuilder();
+    sb.append(device.maxFps).append('|').append(device.maxVideoBit).append('|').append(device.maxSize)
+      .append('|').append(device.getVideoCodec()).append('|').append(device.videoDecodeMode)
+      .append('|').append(device.isAudio).append('|').append(device.listenClip)
+      .append('|').append(device.wakeOnConnect).append('|').append(device.lightOffOnConnect)
+      .append('|').append(device.showNavBarOnConnect).append('|').append(device.changeToFullOnConnect)
+      .append('|').append(device.keepWakeOnRunning).append('|').append(device.dragResize)
+      .append('|').append(device.smallToMiniOnRunning).append('|').append(device.fullToMiniOnRunning)
+      .append('|').append(device.miniTimeoutOnRunning).append('|').append(device.connectOnStart)
+      .append('|').append(device.adbTls).append('|').append(device.useLocalKeyboard)
+      .append('|').append(device.wakeOnConnectAdb).append('|').append(device.sleepOnConnectAdb)
+      .append('|').append(device.lockOnConnectAdb).append('|').append(device.unlockOnConnectAdb)
+      .append('|').append(device.wakeOnCloseAdb).append('|').append(device.sleepOnCloseAdb)
+      .append('|').append(device.lockOnCloseAdb).append('|').append(device.unlockOnCloseAdb)
+      .append('|').append(device.reconnectOnClose);
+    for (SettingInputRow r : new SettingInputRow[]{widthInput, heightInput, ppiInput, connectDelayInput, closeDelayInput, residentMinutesInput, residentMaxInput, nameInput, addressInput, portInput}) {
+      sb.append('|').append(r != null ? r.getText().trim() : "");
+    }
+    return sb.toString();
+  }
+
+  private void updateSaveStatusUi() {
+    if (b == null || device == null || b.saveStatusText == null) return;
+    boolean dirty = !snapshotNow().equals(savedSnapshot);
+    if (dirty != lastDirtyUiState || b.saveStatusText.getTag() == null) {
+      lastDirtyUiState = dirty;
+      b.saveStatusText.setTag(Boolean.TRUE);
+      b.saveStatusText.setText(dirty ? R.string.ui_unsaved_changes : R.string.ui_saved_synced);
+      b.saveStatusText.setTextColor(dirty ? UiTheme.warning(this) : UiTheme.success(this));
+      // 顶部 Tab 同步未保存小圆点提示
+      if (segmentControl != null) {
+        String base0 = getString(R.string.ui_tab_basic), base1 = getString(R.string.ui_tab_media), base2 = getString(R.string.ui_tab_power);
+        segmentControl.setSegments(new String[]{base0 + (dirty ? " •" : ""), base1, base2});
+        segmentControl.setSelectedSilent(currentTab);
+      }
+      refreshDetailRailDirtyDot(dirty);
+    }
+  }
+
+  private void refreshDetailRailDirtyDot(boolean dirty) {
+    String[] bases = {getString(R.string.ui_tab_basic), getString(R.string.ui_tab_media), getString(R.string.ui_tab_power)};
+    for (int i = 0; i < detailRailTabs.size() && i < bases.length; i++) {
+      detailRailTabs.get(i).setText(bases[i] + (dirty && i == currentTab ? "  •" : ""));
+    }
+  }
+
+  private void restoreDefaults() {
+    applyConfig(device, new Device(device.uuid, device.type));
+    drawPages();
+    applyResponsiveLayout();
+    // 恢复默认尚未写库，保留原 savedSnapshot 以显示「有未保存修改」，由用户点保存才落库
+    lastDirtyUiState = true;
+    updateSaveStatusUi();
+    Toast.makeText(this, R.string.ui_defaults_toast, Toast.LENGTH_SHORT).show();
   }
 
   private boolean isAppMode() { return configPkg != null; }
@@ -310,10 +392,11 @@ public class DeviceDetailActivity extends Activity {
       topBar.setTitle(cleanConfigName());
       topBar.setSubtitle(getString(R.string.ui_cfg_sub_app, configPkg));
     } else {
-      topBar.setTitle(isNew ? getString(R.string.ui_cfg_title_new) : device.name);
-      topBar.setSubtitle(device.isNetworkDevice()
-        ? getString(R.string.ui_cfg_sub_device)
-        : getString(R.string.ui_cfg_usb_link_hint));
+      topBar.setTitle(getString(R.string.ui_detail_title));
+      topBar.setSubtitle((isNew ? getString(R.string.ui_cfg_title_new) : device.name) + " · " + getString(R.string.ui_detail_sub_suffix));
+      if (!isNew) {
+        topBar.addTextAction(getString(R.string.ui_restore_default), false, v -> restoreDefaults());
+      }
     }
     b.topBarContainer.addView(topBar);
 
@@ -451,73 +534,139 @@ public class DeviceDetailActivity extends Activity {
       }));
     codec.addRow(maxSizeRow);
 
-    // 最大帧率
+    // 最大帧率（常用档位 Chips + 精细下拉）
     final List<Integer> fpsValues = withCurrent(new int[]{90, 60, 40, 30, 20, 10}, device.maxFps, true);
     final String[] fpsLabels = new String[fpsValues.size()];
     for (int i = 0; i < fpsValues.size(); i++) fpsLabels[i] = fpsValues.get(i) + " " + getString(R.string.ui_fps_suffix);
     final int[] fpsIdx = {Math.max(0, fpsValues.indexOf(device.maxFps))};
-    SettingChoiceRow maxFpsRow = new SettingChoiceRow(this)
+    final SettingChoiceRow maxFpsRow = new SettingChoiceRow(this)
       .setTitle(getString(R.string.device_max_fps))
       .setDetail(getString(R.string.device_max_fps_detail))
       .setValue(fpsLabels[fpsIdx[0]]);
+    final TextView[] fpsChipViews = addPresetChips(codec, getString(R.string.ui_preset_fps), new int[]{90, 60, 40, 30}, device.maxFps, val -> {
+      device.maxFps = val;
+      int i = fpsValues.indexOf(val);
+      if (i >= 0) { fpsIdx[0] = i; maxFpsRow.setValue(fpsLabels[i]); }
+    });
     maxFpsRow.setOnClickListener(v -> ChoicePicker.show(this, false, getString(R.string.device_max_fps),
       fpsLabels, fpsIdx[0], index -> {
         device.maxFps = fpsValues.get(index);
         fpsIdx[0] = index;
         maxFpsRow.setValue(fpsLabels[index]);
+        highlightPresetChips(fpsChipViews, new int[]{90, 60, 40, 30}, device.maxFps);
       }));
     codec.addRow(maxFpsRow);
 
-    // 最大码率
+    // 最大码率（常用档位 Chips + 精细下拉）
     final List<Integer> bitValues = withCurrent(new int[]{50, 40, 30, 24, 20, 16, 12, 10, 8, 6, 4, 2, 1}, device.maxVideoBit, true);
     final String[] bitLabels = new String[bitValues.size()];
     for (int i = 0; i < bitValues.size(); i++) bitLabels[i] = bitValues.get(i) + " " + getString(R.string.ui_bitrate_suffix);
     final int[] bitIdx = {Math.max(0, bitValues.indexOf(device.maxVideoBit))};
-    SettingChoiceRow maxBitRow = new SettingChoiceRow(this)
+    final SettingChoiceRow maxBitRow = new SettingChoiceRow(this)
       .setTitle(getString(R.string.device_max_video_bit))
       .setDetail(getString(R.string.device_max_video_bit_detail))
       .setValue(bitLabels[bitIdx[0]]);
+    final TextView[] bitChipViews = addPresetChips(codec, getString(R.string.ui_preset_bitrate), new int[]{50, 30, 20, 12, 8}, device.maxVideoBit, val -> {
+      device.maxVideoBit = val;
+      int i = bitValues.indexOf(val);
+      if (i >= 0) { bitIdx[0] = i; maxBitRow.setValue(bitLabels[i]); }
+    });
     maxBitRow.setOnClickListener(v -> ChoicePicker.show(this, false, getString(R.string.device_max_video_bit),
       bitLabels, bitIdx[0], index -> {
         device.maxVideoBit = bitValues.get(index);
         bitIdx[0] = index;
         maxBitRow.setValue(bitLabels[index]);
+        highlightPresetChips(bitChipViews, new int[]{50, 30, 20, 12, 8}, device.maxVideoBit);
       }));
     codec.addRow(maxBitRow);
 
-    // 编码格式：H.264 / H.265 / AV1（默认 H.264）
+    // 编码格式：原型三张选择卡（H.264 高兼容 / H.265 低码率 / AV1 高压缩）
+    LinearLayout codecBlock = new LinearLayout(this);
+    codecBlock.setOrientation(LinearLayout.VERTICAL);
+    TextView codecSubLabel = sectionSubLabel(getString(R.string.device_video_codec));
+    codecBlock.addView(codecSubLabel);
     final String[] codecValues = {"h264", "h265", "av1"};
     final String[] codecLabels = {"H.264", "H.265", "AV1"};
-    final int[] codecIdx = {Math.max(0, java.util.Arrays.asList(codecValues).indexOf(device.getVideoCodec()))};
-    SettingChoiceRow codecFormatRow = new SettingChoiceRow(this)
-      .setTitle(getString(R.string.device_video_codec))
-      .setDetail(getString(R.string.device_video_codec_detail))
-      .setValue(codecLabels[codecIdx[0]]);
-    codecFormatRow.setOnClickListener(v -> ChoicePicker.show(this, false, getString(R.string.device_video_codec),
-      codecLabels, codecIdx[0], index -> {
-        device.setVideoCodec(codecValues[index]);
-        codecIdx[0] = index;
-        codecFormatRow.setValue(codecLabels[index]);
-      }));
-    codec.addRow(codecFormatRow);
+    final String[] codecSubs = {getString(R.string.ui_codec_h264_sub), getString(R.string.ui_codec_h265_sub), getString(R.string.ui_codec_av1_sub)};
+    final LinearLayout codecCardsRow = new LinearLayout(this);
+    codecCardsRow.setOrientation(LinearLayout.HORIZONTAL);
+    codecCardsRow.setPadding(UiTheme.dp(this, 14f), UiTheme.dp(this, 2f), UiTheme.dp(this, 14f), UiTheme.dp(this, 8f));
+    final LinearLayout[] codecCards = new LinearLayout[3];
+    final TextView[] codecTitleTvs = new TextView[3];
+    final TextView[] codecSubTvs = new TextView[3];
+    for (int i = 0; i < 3; i++) {
+      final int idx = i;
+      LinearLayout c = new LinearLayout(this);
+      c.setOrientation(LinearLayout.VERTICAL);
+      c.setGravity(Gravity.CENTER);
+      int cp = UiTheme.dp(this, 8f);
+      c.setPadding(cp, UiTheme.dp(this, 11f), cp, UiTheme.dp(this, 11f));
+      LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+      if (i > 0) clp.setMarginStart(UiTheme.dp(this, 8f));
+      c.setLayoutParams(clp);
+      TextView t = new TextView(this);
+      t.setText(codecLabels[i]); t.setTextSize(14f); t.setGravity(Gravity.CENTER);
+      t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+      TextView s = new TextView(this);
+      s.setText(codecSubs[i]); s.setTextSize(11f); s.setGravity(Gravity.CENTER);
+      LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+      slp.topMargin = UiTheme.dp(this, 3f);
+      s.setLayoutParams(slp);
+      c.addView(t); c.addView(s);
+      c.setOnClickListener(v -> {
+        device.setVideoCodec(codecValues[idx]);
+        styleCodecCards(codecCards, codecTitleTvs, codecSubTvs, idx);
+      });
+      codecCards[i] = c; codecTitleTvs[i] = t; codecSubTvs[i] = s;
+      codecCardsRow.addView(c);
+    }
+    styleCodecCards(codecCards, codecTitleTvs, codecSubTvs, Math.max(0, java.util.Arrays.asList(codecValues).indexOf(device.getVideoCodec())));
+    codecBlock.addView(codecCardsRow);
+    codec.addRow(codecBlock);
+
+    // 解码模式：Chips 单选（2×2 排布）
+    LinearLayout decodeBlock = new LinearLayout(this);
+    decodeBlock.setOrientation(LinearLayout.VERTICAL);
+    decodeBlock.addView(sectionSubLabel(getString(R.string.device_decode_mode)));
     final String[] decodeModes = {
       getString(R.string.device_decode_hw_first),
       getString(R.string.device_decode_sw_first),
       getString(R.string.device_decode_hw_only),
       getString(R.string.device_decode_sw_only)
     };
-    final int[] decodeModeIdx = {Math.max(0, Math.min(3, device.videoDecodeMode))};
-    SettingChoiceRow decodeModeRow = new SettingChoiceRow(this)
-      .setTitle(getString(R.string.device_decode_mode))
-      .setDetail(getString(R.string.device_decode_mode_detail))
-      .setValue(decodeModes[decodeModeIdx[0]]);
-    decodeModeRow.setOnClickListener(v -> ChoicePicker.show(this, false, getString(R.string.device_decode_mode),
-      decodeModes, decodeModeIdx[0], index -> {
-        device.videoDecodeMode = index;
-        decodeModeIdx[0] = index;
-        decodeModeRow.setValue(decodeModes[index]);
-      }));
-    codec.addRow(decodeModeRow);
+    final LinearLayout chipsWrap = new LinearLayout(this);
+    chipsWrap.setOrientation(LinearLayout.VERTICAL);
+    chipsWrap.setPadding(UiTheme.dp(this, 14f), 0, UiTheme.dp(this, 14f), UiTheme.dp(this, 8f));
+    final TextView[] modeChips = new TextView[4];
+    for (int r = 0; r < 2; r++) {
+      LinearLayout rowL = new LinearLayout(this);
+      rowL.setOrientation(LinearLayout.HORIZONTAL);
+      if (r > 0) {
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rlp.topMargin = UiTheme.dp(this, 8f);
+        rowL.setLayoutParams(rlp);
+      }
+      for (int c = 0; c < 2; c++) {
+        final int idx = r * 2 + c;
+        TextView chip = new TextView(this);
+        chip.setText(decodeModes[idx]);
+        chip.setTextSize(13f);
+        chip.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, UiTheme.dp(this, 42f), 1f);
+        if (c == 1) lp.setMarginStart(UiTheme.dp(this, 8f));
+        chip.setLayoutParams(lp);
+        chip.setOnClickListener(v -> {
+          device.videoDecodeMode = idx;
+          styleChipRow(modeChips, idx);
+        });
+        modeChips[idx] = chip;
+        rowL.addView(chip);
+      }
+      chipsWrap.addView(rowL);
+    }
+    styleChipRow(modeChips, Math.max(0, Math.min(3, device.videoDecodeMode)));
+    decodeBlock.addView(chipsWrap);
+    codec.addRow(decodeBlock);
     addSwitch(codec, R.string.device_is_audio, R.string.device_is_audio_detail,
       device.isAudio, v -> device.isAudio = v);
 
@@ -595,30 +744,39 @@ public class DeviceDetailActivity extends Activity {
     customRes.addRow(btnRow);
   }
 
-  // ===== Tab 2：电源操作（ADB） =====
+  // ===== Tab 2：电源操作（ADB，互斥组改为单选卡） =====
   private void buildPowerTab(LinearLayout page) {
+    TextView callout = new TextView(this);
+    callout.setText(R.string.ui_power_radio_callout);
+    callout.setTextSize(12.5f);
+    callout.setLineSpacing(2f, 1.2f);
+    callout.setTextColor(UiTheme.primaryText(this));
+    int cpH = UiTheme.dp(this, 14f);
+    callout.setPadding(cpH, UiTheme.dp(this, 12f), cpH, UiTheme.dp(this, 12f));
+    callout.setBackground(UiTheme.round(UiTheme.primarySoft(this), UiTheme.dp(this, 14f)));
+    LinearLayout.LayoutParams calLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    calLp.setMargins(UiTheme.dp(this, 4f), UiTheme.dp(this, 4f), UiTheme.dp(this, 4f), UiTheme.dp(this, 10f));
+    callout.setLayoutParams(calLp);
+    page.addView(callout);
+
     // 连接后操作
     UiCardGroup conn = addSection(page, getString(R.string.ui_cfg_conn_adb), R.drawable.ui_ic_sun);
-    final SettingSwitchRow[] cWake = new SettingSwitchRow[1];
-    final SettingSwitchRow[] cSleep = new SettingSwitchRow[1];
-    final SettingSwitchRow[] cLock = new SettingSwitchRow[1];
-    final SettingSwitchRow[] cUnlock = new SettingSwitchRow[1];
-    cWake[0] = addSwitch(conn, R.string.device_adb_wake, R.string.device_adb_wake_detail, device.wakeOnConnectAdb, v -> {
-      device.wakeOnConnectAdb = v;
-      if (v) { device.sleepOnConnectAdb = false; if (cSleep[0] != null) cSleep[0].setCheckedSilent(false); }
-    });
-    cSleep[0] = addSwitch(conn, R.string.device_adb_sleep, R.string.device_adb_sleep_detail, device.sleepOnConnectAdb, v -> {
-      device.sleepOnConnectAdb = v;
-      if (v) { device.wakeOnConnectAdb = false; if (cWake[0] != null) cWake[0].setCheckedSilent(false); }
-    });
-    cLock[0] = addSwitch(conn, R.string.device_adb_lock, R.string.device_adb_lock_detail, device.lockOnConnectAdb, v -> {
-      device.lockOnConnectAdb = v;
-      if (v) { device.unlockOnConnectAdb = false; if (cUnlock[0] != null) cUnlock[0].setCheckedSilent(false); }
-    });
-    cUnlock[0] = addSwitch(conn, R.string.device_adb_unlock, R.string.device_adb_unlock_detail, device.unlockOnConnectAdb, v -> {
-      device.unlockOnConnectAdb = v;
-      if (v) { device.lockOnConnectAdb = false; if (cLock[0] != null) cLock[0].setCheckedSilent(false); }
-    });
+    String[] blTitles = {getString(R.string.ui_radio_none), getString(R.string.ui_radio_wake), getString(R.string.ui_radio_sleep)};
+    String[] blSubs = {getString(R.string.ui_radio_none_sub), getString(R.string.ui_radio_wake_sub), getString(R.string.ui_radio_sleep_sub)};
+    int cbSel = device.wakeOnConnectAdb ? 1 : (device.sleepOnConnectAdb ? 2 : 0);
+    addRadioBlock(conn, getString(R.string.ui_opt_connect_backlight), new UiRadioGroup(this, blTitles, blSubs, cbSel, idx -> {
+      device.wakeOnConnectAdb = idx == 1;
+      device.sleepOnConnectAdb = idx == 2;
+    }));
+
+    String[] lkTitles = {getString(R.string.ui_radio_none), getString(R.string.ui_radio_lock), getString(R.string.ui_radio_unlock)};
+    String[] lkSubs = {getString(R.string.ui_radio_none_sub), getString(R.string.ui_radio_lock_sub), getString(R.string.ui_radio_unlock_sub)};
+    int clSel = device.lockOnConnectAdb ? 1 : (device.unlockOnConnectAdb ? 2 : 0);
+    addRadioBlock(conn, getString(R.string.ui_opt_connect_lock), new UiRadioGroup(this, lkTitles, lkSubs, clSel, idx -> {
+      device.lockOnConnectAdb = idx == 1;
+      device.unlockOnConnectAdb = idx == 2;
+    }));
+
     connectDelayInput = new SettingInputRow(this)
       .setTitle(getString(R.string.device_connect_op_delay))
       .numeric(false)
@@ -630,26 +788,18 @@ public class DeviceDetailActivity extends Activity {
 
     // 断开时操作
     UiCardGroup close = addSection(page, getString(R.string.ui_cfg_close_adb), R.drawable.ui_ic_sun);
-    final SettingSwitchRow[] dWake = new SettingSwitchRow[1];
-    final SettingSwitchRow[] dSleep = new SettingSwitchRow[1];
-    final SettingSwitchRow[] dLock = new SettingSwitchRow[1];
-    final SettingSwitchRow[] dUnlock = new SettingSwitchRow[1];
-    dWake[0] = addSwitch(close, R.string.device_adb_wake, R.string.device_adb_wake_detail, device.wakeOnCloseAdb, v -> {
-      device.wakeOnCloseAdb = v;
-      if (v) { device.sleepOnCloseAdb = false; if (dSleep[0] != null) dSleep[0].setCheckedSilent(false); }
-    });
-    dSleep[0] = addSwitch(close, R.string.device_adb_sleep, R.string.device_adb_sleep_detail, device.sleepOnCloseAdb, v -> {
-      device.sleepOnCloseAdb = v;
-      if (v) { device.wakeOnCloseAdb = false; if (dWake[0] != null) dWake[0].setCheckedSilent(false); }
-    });
-    dLock[0] = addSwitch(close, R.string.device_adb_lock, R.string.device_adb_lock_detail, device.lockOnCloseAdb, v -> {
-      device.lockOnCloseAdb = v;
-      if (v) { device.unlockOnCloseAdb = false; if (dUnlock[0] != null) dUnlock[0].setCheckedSilent(false); }
-    });
-    dUnlock[0] = addSwitch(close, R.string.device_adb_unlock, R.string.device_adb_unlock_detail, device.unlockOnCloseAdb, v -> {
-      device.unlockOnCloseAdb = v;
-      if (v) { device.lockOnCloseAdb = false; if (dLock[0] != null) dLock[0].setCheckedSilent(false); }
-    });
+    int dbSel = device.wakeOnCloseAdb ? 1 : (device.sleepOnCloseAdb ? 2 : 0);
+    addRadioBlock(close, getString(R.string.ui_opt_close_backlight), new UiRadioGroup(this, blTitles, blSubs, dbSel, idx -> {
+      device.wakeOnCloseAdb = idx == 1;
+      device.sleepOnCloseAdb = idx == 2;
+    }));
+
+    int dlSel = device.lockOnCloseAdb ? 1 : (device.unlockOnCloseAdb ? 2 : 0);
+    addRadioBlock(close, getString(R.string.ui_opt_close_lock), new UiRadioGroup(this, lkTitles, lkSubs, dlSel, idx -> {
+      device.lockOnCloseAdb = idx == 1;
+      device.unlockOnCloseAdb = idx == 2;
+    }));
+
     closeDelayInput = new SettingInputRow(this)
       .setTitle(getString(R.string.device_close_delay))
       .numeric(false)
@@ -660,6 +810,109 @@ public class DeviceDetailActivity extends Activity {
     close.addRow(closeDelayInput);
     addSwitch(close, R.string.device_reconnect_on_close, R.string.device_reconnect_on_close_detail,
       device.reconnectOnClose, v -> device.reconnectOnClose = v);
+  }
+
+  private TextView sectionSubLabel(String text) {
+    TextView tv = new TextView(this);
+    tv.setText(text);
+    tv.setTextSize(13f);
+    tv.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+    tv.setTextColor(UiTheme.textSecondary(this));
+    tv.setPadding(UiTheme.dp(this, 16f), UiTheme.dp(this, 10f), UiTheme.dp(this, 16f), UiTheme.dp(this, 4f));
+    return tv;
+  }
+
+  private void addRadioBlock(UiCardGroup card, String label, UiRadioGroup group) {
+    LinearLayout block = new LinearLayout(this);
+    block.setOrientation(LinearLayout.VERTICAL);
+    block.addView(paddedSubLabel(label, false));
+    block.addView(paddedRadio(group));
+    card.addRow(block);
+  }
+
+  private TextView paddedSubLabel(String text, boolean topDivider) {
+    TextView tv = sectionSubLabel(text);
+    tv.setTextColor(UiTheme.text(this));
+    tv.setTextSize(13.5f);
+    int extra = topDivider ? UiTheme.dp(this, 12f) : UiTheme.dp(this, 4f);
+    tv.setPadding(UiTheme.dp(this, 16f), extra, UiTheme.dp(this, 16f), UiTheme.dp(this, 6f));
+    return tv;
+  }
+
+  private View paddedRadio(UiRadioGroup group) {
+    LinearLayout box = new LinearLayout(this);
+    box.setOrientation(LinearLayout.VERTICAL);
+    box.setPadding(UiTheme.dp(this, 14f), 0, UiTheme.dp(this, 14f), UiTheme.dp(this, 8f));
+    box.addView(group);
+    return box;
+  }
+
+  private TextView[] addPresetChips(UiCardGroup card, String label, int[] values, int current, MyInterface.MyFunctionInt onPick) {
+    LinearLayout block = new LinearLayout(this);
+    block.setOrientation(LinearLayout.VERTICAL);
+    block.addView(sectionSubLabel(label));
+    LinearLayout row = new LinearLayout(this);
+    row.setOrientation(LinearLayout.HORIZONTAL);
+    row.setPadding(UiTheme.dp(this, 14f), 0, UiTheme.dp(this, 14f), UiTheme.dp(this, 6f));
+    TextView[] chips = new TextView[values.length];
+    for (int i = 0; i < values.length; i++) {
+      final int val = values[i];
+      TextView chip = new TextView(this);
+      chip.setText(String.valueOf(val));
+      chip.setTextSize(13f);
+      chip.setGravity(Gravity.CENTER);
+      LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, UiTheme.dp(this, 40f), 1f);
+      if (i > 0) lp.setMarginStart(UiTheme.dp(this, 7f));
+      chip.setLayoutParams(lp);
+      chip.setOnClickListener(v -> {
+        onPick.run(val);
+        highlightPresetChips(chips, values, val);
+      });
+      chips[i] = chip;
+      row.addView(chip);
+    }
+    highlightPresetChips(chips, values, current);
+    block.addView(row);
+    card.addRow(block);
+    return chips;
+  }
+
+  private void highlightPresetChips(TextView[] chips, int[] values, int current) {
+    int selIdx = -1;
+    for (int i = 0; i < values.length; i++) if (values[i] == current) { selIdx = i; break; }
+    styleChipRow(chips, selIdx);
+  }
+
+  private void styleChipRow(TextView[] chips, int selIdx) {
+    for (int i = 0; i < chips.length; i++) {
+      if (chips[i] == null) continue;
+      boolean sel = i == selIdx;
+      chips[i].setTypeface(sel ? android.graphics.Typeface.DEFAULT_BOLD : android.graphics.Typeface.DEFAULT);
+      if (sel) {
+        chips[i].setBackground(UiTheme.rippleStroke(UiTheme.primarySoft(this), UiTheme.dp(this, 12f),
+          UiTheme.primaryBorder(this), UiTheme.strokePx(this, 1f), UiTheme.color(this, R.color.ui_ripple)));
+        chips[i].setTextColor(UiTheme.primaryText(this));
+      } else {
+        chips[i].setBackground(UiTheme.ripple(UiTheme.surfaceSubtle(this), UiTheme.dp(this, 12f),
+          UiTheme.color(this, R.color.ui_ripple_neutral)));
+        chips[i].setTextColor(UiTheme.textSecondary(this));
+      }
+    }
+  }
+
+  private void styleCodecCards(LinearLayout[] cards, TextView[] titles, TextView[] subs, int selIdx) {
+    for (int i = 0; i < cards.length; i++) {
+      boolean sel = i == selIdx;
+      if (sel) {
+        cards[i].setBackground(UiTheme.rippleStroke(UiTheme.primarySoft(this), UiTheme.dp(this, 13f),
+          UiTheme.primaryText(this), UiTheme.strokePx(this, 1.4f), UiTheme.color(this, R.color.ui_ripple)));
+      } else {
+        cards[i].setBackground(UiTheme.rippleStroke(UiTheme.surfaceSubtle(this), UiTheme.dp(this, 13f),
+          UiTheme.divider(this), UiTheme.strokePx(this, 1f), UiTheme.color(this, R.color.ui_ripple_neutral)));
+      }
+      titles[i].setTextColor(sel ? UiTheme.primaryText(this) : UiTheme.text(this));
+      subs[i].setTextColor(UiTheme.textSecondary(this));
+    }
   }
 
   // ===== 构建工具方法 =====

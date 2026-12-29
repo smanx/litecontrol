@@ -57,13 +57,11 @@ public class PerfHud {
   private int contentWidth = 0;
   private float dragStartX, dragStartY;
   private int dragBaseX, dragBaseY;
-  private final int screenW, screenH, baseMargin;
+  private boolean inDrag = false;
+  private final int baseMargin;
 
   public PerfHud(Context context) {
     this.context = context;
-    DisplayMetrics dm = context.getResources().getDisplayMetrics();
-    screenW = dm.widthPixels;
-    screenH = dm.heightPixels;
     baseMargin = PublicTools.dp2px(8f);
 
     panelView = new LinearLayout(context);
@@ -352,6 +350,25 @@ public class PerfHud {
     }
   }
 
+  // 父容器尺寸变化（横竖屏旋转/窗口缩放）时自动同步边界并把 HUD 拉回可视区内
+  private final View.OnLayoutChangeListener boundsListener = (v, l, t, r, b, ol, ot, or, ob) -> {
+    if ((r - l) != (or - ol) || (b - t) != (ob - ot)) {
+      v.post(this::relayoutAfterBoundsChanged);
+    }
+  };
+
+  private void relayoutAfterBoundsChanged() {
+    if (!attached) return;
+    if (windowMode) syncWindowBounds();
+    measureContentWidth();
+    clampOffset();
+    panelView.setLayoutParams(buildPanelParams());
+    if (windowMode) {
+      if (windowW > 0 && windowH > 0) mask.setLayoutParams(buildMaskParams());
+    }
+    saveOffset();
+  }
+
   private void doAttach() {
     if (parent == null || attached) return;
     try {
@@ -363,7 +380,11 @@ public class PerfHud {
       } else {
         parent.addView(panelView, buildPanelParams());
       }
+      parent.removeOnLayoutChangeListener(boundsListener);
+      parent.addOnLayoutChangeListener(boundsListener);
       attached = true;
+      // 首次挂载待测量完成后立即做一次屏幕内钳制
+      parent.post(this::relayoutAfterBoundsChanged);
     } catch (Exception ignored) {
     }
   }
@@ -371,6 +392,7 @@ public class PerfHud {
   private void doDetach() {
     if (!attached) return;
     try {
+      if (parent != null) parent.removeOnLayoutChangeListener(boundsListener);
       if (windowMode) {
         mask.removeAllViews();
         if (parent != null) parent.removeView(mask);
@@ -414,8 +436,12 @@ public class PerfHud {
     renderMetrics(lastRaw);
     if (attached) {
       measureContentWidth();
+      clampOffset(); // 每秒更新时同样钳制在当前屏幕/窗口内，旋转后偏移越界也会被自动拉回
       panelView.setLayoutParams(buildPanelParams());
-      if (windowMode) relayout();
+      if (windowMode) {
+        syncWindowBounds();
+        if (windowW > 0 && windowH > 0) mask.setLayoutParams(buildMaskParams());
+      }
     }
   }
 
@@ -445,21 +471,51 @@ public class PerfHud {
     renderMetrics(lastRaw);
   }
 
+  /** 当前 panelView 所在父坐标系（mask 或 Activity 根容器）的实际宽高。 */
+  private int[] resolveParentBounds() {
+    int pw = 0, ph = 0;
+    if (windowMode) {
+      syncWindowBounds();
+      pw = windowW;
+      ph = windowH;
+    } else {
+      if (panelView.getParent() instanceof View) {
+        View pv = (View) panelView.getParent();
+        pw = pv.getWidth();
+        ph = pv.getHeight();
+      }
+      if ((pw <= 0 || ph <= 0) && parent != null) {
+        pw = parent.getWidth();
+        ph = parent.getHeight();
+      }
+    }
+    if (pw <= 0 || ph <= 0) {
+      DisplayMetrics dm = context.getResources().getDisplayMetrics();
+      if (pw <= 0) pw = dm.widthPixels;
+      if (ph <= 0) ph = dm.heightPixels;
+    }
+    return new int[]{Math.max(1, pw), Math.max(1, ph)};
+  }
+
+  /** 把 HUD 完整钳制在当前可视父容器内（兼顾竖列与 CENTER_HORIZONTAL 横条两种 gravity），保证任何旋转后都能找到。 */
   private void clampOffset() {
-    if (!windowMode || windowW <= 0 || windowH <= 0) return;
+    if (panelView.getParent() == null) return;
+    int[] b = resolveParentBounds();
+    int pw = b[0], ph = b[1];
     int w = panelView.getWidth() > 0 ? panelView.getWidth() : contentWidth;
     int h = panelView.getHeight();
-    if (w <= 0 || h <= 0) return;
-    int keep = PublicTools.dp2px(32f);
-    if (lastVertical) {
-      offsetX = clamp(offsetX, -(w - keep), windowW - keep);
-      offsetY = clamp(offsetY, -(h - keep), windowH - keep);
-    } else {
-      int left = (windowW - w) / 2 + offsetX;
-      left = clamp(left, -(w - keep), windowW - keep);
-      offsetX = left - (windowW - w) / 2;
-      offsetY = clamp(offsetY, -(h - keep), windowH - keep);
+    if (w <= 0 || h <= 0) {
+      measureContentWidth();
+      w = Math.max(w, contentWidth);
     }
+    if (w <= 0 || h <= 0) return;
+
+    int baseLeft = lastVertical ? offsetX : (pw - w) / 2 + offsetX;
+    int baseTop = baseMargin + offsetY;
+    int clampedLeft = clamp(baseLeft, 0, Math.max(0, pw - w));
+    int clampedTop = clamp(baseTop, 0, Math.max(0, ph - h));
+    offsetX = lastVertical ? clampedLeft : (clampedLeft - (pw - w) / 2);
+    offsetY = clampedTop - baseMargin;
   }
 
   private static int clamp(int v, int lo, int hi) {
@@ -472,6 +528,7 @@ public class PerfHud {
     panelView.setOnTouchListener((v, event) -> {
       switch (event.getActionMasked()) {
         case MotionEvent.ACTION_DOWN:
+          inDrag = true;
           dragStartX = event.getRawX();
           dragStartY = event.getRawY();
           dragBaseX = offsetX;
@@ -480,17 +537,17 @@ public class PerfHud {
         case MotionEvent.ACTION_MOVE:
           offsetX = (int) (dragBaseX + event.getRawX() - dragStartX);
           offsetY = (int) (dragBaseY + event.getRawY() - dragStartY);
-          if (windowMode) {
-            clampOffset();
-          } else {
-            offsetX = Math.max(-baseMargin, Math.min(offsetX, screenW - baseMargin));
-            offsetY = Math.max(-baseMargin, Math.min(offsetY, screenH - baseMargin));
-          }
+          // 横条居中 gravity 下 offsetY 同理走统一钳制；拖拽过程也绝不拖出当前屏幕/窗口外
+          clampOffset();
           panelView.setLayoutParams(buildPanelParams());
           saveOffset();
           return true;
         case MotionEvent.ACTION_UP:
         case MotionEvent.ACTION_CANCEL:
+          inDrag = false;
+          clampOffset();
+          panelView.setLayoutParams(buildPanelParams());
+          saveOffset();
           return true;
       }
       return false;

@@ -8,7 +8,7 @@ import top.saymzx.easycontrol.app.entity.AppData;
 import top.saymzx.easycontrol.app.helper.MyBroadcastReceiver;
 import top.saymzx.easycontrol.app.helper.PublicTools;
 
-public class UsbActivity extends Activity {
+public class UsbActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
 
   @Override
   public void onCreate(Bundle savedInstanceState) {
