@@ -13,11 +13,14 @@
 
 ## 界面预览
 
-| 首页（快捷直投） | 局域网手动扫描 | 应用弹出菜单 | 设备控制台 |
-| :---: | :---: | :---: | :---: |
-| <img src="screenshots/zh/home.png" alt="首页" width="200"/> | <img src="screenshots/zh/lan-scan.png" alt="局域网扫描" width="200"/> | <img src="screenshots/zh/app-menu.png" alt="应用弹出菜单" width="200"/> | <img src="screenshots/zh/device-console.png" alt="设备控制台" width="200"/> |
-| **设备参数配置** | **悬浮小窗** | **投屏分组菜单** | **性能 HUD** |
-| <img src="screenshots/zh/device-settings.png" alt="设备参数配置" width="200"/> | <img src="screenshots/zh/small-window.png" alt="小窗控制" width="200"/> | <img src="screenshots/zh/cast-menu.png" alt="投屏分组菜单" width="200"/> | <img src="screenshots/zh/cast-hud.png" alt="性能 HUD" width="200"/> |
+### 浅色 / 深色主题与画质配置
+<img src="screenshots/zh/overview-themes.png" alt="浅色与深色首页会话卡、无线调试配对与画质编码参数" width="100%"/>
+
+### 多小窗并发、投屏菜单与权限保活
+<img src="screenshots/zh/features-multiwindow.png" alt="多小窗并发、实时指标投屏菜单、设备控制台与权限后台保活检测" width="100%"/>
+
+### 横屏模式
+<img src="screenshots/zh/landscape.png" alt="横屏控制菜单、竖列性能 HUD、横屏首页与横屏悬浮小窗" width="100%"/>
 
 ## 功能特性
 

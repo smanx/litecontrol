@@ -13,11 +13,14 @@ LiteControl is an **Android-to-Android remote control** app that connects to ano
 
 ## Screenshots
 
-| Home (Quick Cast) | LAN Scan | App Menu | Device Console |
-| :---: | :---: | :---: | :---: |
-| <img src="screenshots/en/home.png" alt="Home" width="200"/> | <img src="screenshots/en/lan-scan.png" alt="LAN Scan" width="200"/> | <img src="screenshots/en/app-menu.png" alt="App Menu" width="200"/> | <img src="screenshots/en/device-console.png" alt="Device Console" width="200"/> |
-| **Device Settings** | **Floating Window** | **Cast Control Menu** | **Performance HUD** |
-| <img src="screenshots/en/device-settings.png" alt="Device Settings" width="200"/> | <img src="screenshots/en/small-window.png" alt="Floating Window" width="200"/> | <img src="screenshots/en/cast-menu.png" alt="Cast Control Menu" width="200"/> | <img src="screenshots/en/cast-hud.png" alt="Performance HUD" width="200"/> |
+### Light / Dark Themes & Media Settings
+<img src="screenshots/en/overview-themes.png" alt="Light and dark home with session cards, wireless pairing and media settings" width="100%"/>
+
+### Multi-Window, Cast Menu & Keep-Alive Permissions
+<img src="screenshots/en/features-multiwindow.png" alt="Concurrent mirror and single-app floating windows, dark cast menu, device console and permission checks" width="100%"/>
+
+### Landscape Mode
+<img src="screenshots/en/landscape.png" alt="Landscape control menu, vertical performance HUD, landscape home and landscape floating window" width="100%"/>
 
 ## Features
 
