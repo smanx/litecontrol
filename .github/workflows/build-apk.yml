@@ -2,15 +2,22 @@ name: Build Android APK
 
 # 触发条件：
 # - 推送 tag（任意 tag）时自动打包，作为正式 Release
-# - 手动点击 Run workflow 时打包，作为 prerelease
+# - 手动点击 Run workflow 时：notes_tag 留空则打包并作为 prerelease；填写已有 tag（如 3.1.3）则只重新生成该版本的 Release 更新说明
 on:
   push:
     tags:
       - '**'
   workflow_dispatch:
+    inputs:
+      notes_tag:
+        description: '只重新生成指定已发布版本的更新说明（如 3.1.3），留空则正常打包发版'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: write
+  copilot-requests: write
 
 concurrency:
   group: apk-${{ github.ref }}
@@ -19,6 +26,7 @@ concurrency:
 jobs:
   build:
     name: Build signed release APK
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.notes_tag == '' }}
     runs-on: ubuntu-latest
 
     defaults:
@@ -28,6 +36,9 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@v7
+        with:
+          # 需要完整 tag 与提交历史，才能找到上一个正式版本并对比变更
+          fetch-depth: 0
 
       - name: Set up JDK 17
         uses: actions/setup-java@v6
@@ -118,29 +129,93 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      # 在 APK 打包与上传完成后调用内置 GITHUB_TOKEN 的 Copilot CLI 总结更新日志；
+      # continue-on-error + || true 双重兜底，安装失败/超时/额度耗尽都不影响 Release 发布（回退 --generate-notes）
+      - name: Generate AI release notes (best effort)
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
+          TARGET_TAG: ${{ steps.meta.outputs.tag }}
+          REPO_FULL: ${{ github.repository }}
+        run: |
+          npm install -g @github/copilot --no-audit --no-fund || true
+          cd "$GITHUB_WORKSPACE"
+          python3 .github/scripts/release_notes.py \
+            --tag "$TARGET_TAG" \
+            --repo "$REPO_FULL" \
+            --out "$GITHUB_WORKSPACE/release-notes.md" || true
+
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
           TAG: ${{ steps.meta.outputs.tag }}
           VERSION: ${{ steps.meta.outputs.version }}
           PRERELEASE: ${{ steps.meta.outputs.prerelease }}
           ON_TAG: ${{ steps.meta.outputs.on_tag }}
         run: |
           APK=$(ls app/build/outputs/apk/release/LiteControl-*.apk | head -1)
-          # 同一 tag 重新触发时，先删掉旧 Release 避免 create 失败
+          # 同一 tag 重新触发时，先删掉旧 Release 避免 create 失败（不删除 git tag 本身）
           gh release view "$TAG" >/dev/null 2>&1 && gh release delete "$TAG" --yes || true
           if [ "$ON_TAG" = "true" ]; then
             TITLE="LiteControl ${VERSION} (tag ${TAG})"
           else
             TITLE="LiteControl ${VERSION} (手动构建 #${GITHUB_RUN_NUMBER})"
           fi
+          if [ -s "$GITHUB_WORKSPACE/release-notes.md" ]; then
+            NOTES_OPT=(--notes-file "$GITHUB_WORKSPACE/release-notes.md")
+            echo "Using AI-generated release notes"
+          else
+            NOTES_OPT=(--generate-notes)
+            echo "Falling back to --generate-notes"
+          fi
           if [ "$PRERELEASE" = "true" ]; then
             gh release create "$TAG" "$APK" \
               --title "$TITLE" \
               --prerelease \
-              --generate-notes
+              "${NOTES_OPT[@]}"
           else
             gh release create "$TAG" "$APK" \
               --title "$TITLE" \
-              --generate-notes
+              "${NOTES_OPT[@]}"
+          fi
+
+  # 手动只补写某个已发布版本的 AI 更新说明（不重新打包 APK、不改动 APK 附件）
+  update-notes:
+    name: Update release notes only
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.notes_tag != '' }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout target tag
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.notes_tag }}
+          fetch-depth: 0
+
+      - name: Install Copilot CLI
+        continue-on-error: true
+        run: npm install -g @github/copilot --no-audit --no-fund || true
+
+      - name: Generate and update release notes
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
+          REPO_FULL: ${{ github.repository }}
+          NOTES_TAG: ${{ inputs.notes_tag }}
+        run: |
+          # 确认该 tag 已存在 Release，不存在则直接报错退出，避免误操作
+          gh release view "$NOTES_TAG" >/dev/null
+          cd "$GITHUB_WORKSPACE"
+          python3 .github/scripts/release_notes.py \
+            --tag "$NOTES_TAG" \
+            --repo "$REPO_FULL" \
+            --out "$GITHUB_WORKSPACE/release-notes.md" || true
+          if [ -s "$GITHUB_WORKSPACE/release-notes.md" ]; then
+            gh release edit "$NOTES_TAG" --notes-file "$GITHUB_WORKSPACE/release-notes.md"
+            echo "Updated AI release notes for $NOTES_TAG"
+          else
+            echo "AI notes unavailable; fallback to --generate-notes"
+            gh release edit "$NOTES_TAG" --generate-notes
           fi
