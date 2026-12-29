@@ -158,11 +158,20 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     filterMode = DeviceListAdapter.FILTER_ALL;
     if (deviceListAdapter != null) deviceListAdapter.setFilterMode(DeviceListAdapter.FILTER_ALL);
     if (deviceListAdapter != null) deviceListAdapter.setSortMode(enabled);
-    binding.sortActionButton.setContentDescription(getString(enabled ? R.string.ui_sort_done : R.string.ui_sort));
-    binding.sortActionButton.setColorFilter(UiTheme.primaryText(this));
-    binding.sortActionButton.setBackground(enabled
-      ? UiTheme.ripple(UiTheme.primarySoft(this), UiTheme.dp(this, 10f), UiTheme.color(this, R.color.ui_ripple_neutral))
-      : UiTheme.rippleBorderless(UiTheme.color(this, R.color.ui_ripple_neutral)));
+    binding.sortActionButton.setContentDescription(getString(enabled ? R.string.ui_sort_confirm : R.string.ui_sort));
+    binding.sortActionButton.setImageResource(enabled ? R.drawable.ui_ic_check : R.drawable.ui_ic_sort);
+    if (enabled) {
+      binding.sortActionButton.setColorFilter(android.graphics.Color.WHITE);
+      binding.sortActionButton.setBackground(UiTheme.ripple(UiTheme.primary(this), UiTheme.dp(this, 10f), 0x33FFFFFF));
+      binding.sortActionButton.animate().cancel();
+      binding.sortActionButton.setScaleX(0.78f);
+      binding.sortActionButton.setScaleY(0.78f);
+      binding.sortActionButton.animate().scaleX(1f).scaleY(1f).setDuration(220)
+        .setInterpolator(new android.view.animation.OvershootInterpolator(2.2f)).start();
+    } else {
+      binding.sortActionButton.setColorFilter(UiTheme.primaryText(this));
+      binding.sortActionButton.setBackground(UiTheme.rippleBorderless(UiTheme.color(this, R.color.ui_ripple_neutral)));
+    }
     binding.sortHintText.setVisibility(enabled ? View.VISIBLE : View.GONE);
     renderFilterChips();
   }

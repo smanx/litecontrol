@@ -678,7 +678,10 @@ button:focus-visible, [tabindex]:focus-visible, input:focus-visible {
 .lc-cast-navbar button:active { background: rgba(255,255,255,.12); }
 .lc-cast-navbar button.menu-key.active { color: #818cf8; }
 
+@keyframes lcFabPopIn { 0% { transform: scale(.42); } 100% { transform: scale(1); } }
+@keyframes lcFabHalo { 0% { box-shadow: 0 0 0 0 rgba(129,140,248,.78); } 100% { box-shadow: 0 0 0 28px rgba(129,140,248,0); } }
 .lc-cast-fab {
+  animation: lcFabPopIn .48s cubic-bezier(.18,1.55,.4,1) both, lcFabHalo .7s ease-out .15s 3;
   position: absolute; right: 16px; bottom: 68px; z-index: 24; width: 52px; height: 52px; border-radius: 50%;
   border: 1px solid rgba(255,255,255,.18);
   background: rgba(31,36,51,.72); backdrop-filter: blur(10px); color: rgba(255,255,255,.9);
@@ -2453,7 +2456,7 @@ window.LC_MAIN = (function () {
         <!-- 筛选 Chips 行隐藏，全部/在线/投屏数量汇总到标题下方精简副标题，列表始终展示全部设备 -->
         <div class="lc-section-head">
           <h3>我的设备 <span class="meta" style="font-weight:500">${devs.length} 台</span></h3>
-          <button class="lc-icon-btn ${s.sortMode ? 'on' : ''}" data-act="home-sort" aria-label="${s.sortMode ? '完成排序' : '排序'}" title="${s.sortMode ? '完成排序' : '排序'}" style="width:40px;height:40px;color:var(--lc-primary-text);${s.sortMode ? 'background:var(--lc-primary-soft)' : 'background:transparent'}">${icon('sort', 'sm')}</button>
+          <button class="lc-icon-btn ${s.sortMode ? 'on' : ''}" data-act="home-sort" aria-label="${s.sortMode ? '确认完成排序' : '排序'}" title="${s.sortMode ? '确认完成排序' : '排序'}" style="width:40px;height:40px;color:${s.sortMode ? '#fff' : 'var(--lc-primary-text)'};${s.sortMode ? 'background:var(--lc-primary)' : 'background:transparent'}">${icon(s.sortMode ? 'check' : 'sort', 'sm')}</button>
         </div>
         ${s.sortMode ? `<div class="lc-sort-bar">${icon('info', 'sm')}<span>点击右侧 ↑ ↓ 调整顺序（支持键盘与无障碍替代操作）</span></div>` : ''}
         <div aria-live="polite">${filtered.length ? filtered.map(x => deviceCardHTML(x.d, x.i, s)).join('') : `<div class="lc-card lc-card flat lc-pad" style="text-align:center;color:var(--lc-text-2);font-size:13px;padding:24px">当前筛选条件下暂无设备</div>`}</div>
@@ -5727,7 +5730,7 @@ window.LC_META = (function () {
       }
       case 'cast-toggle-nav': {
         s.navBar = !s.navBar;
-        if (!s.navBar) s.panelOpen = false;
+        if (!s.navBar) { s.panelOpen = false; s.edgeStrip = false; }
         s.idleDim = false;
         renderFrameBody(frame, true);
         if (!s.navBar) toast(frame, '导航栏已隐藏，使用蓝色悬浮钮展开菜单（可拖动贴边）', { actionText: '恢复导航', onAction: () => { s.navBar = true; renderFrameBody(frame, true); } });

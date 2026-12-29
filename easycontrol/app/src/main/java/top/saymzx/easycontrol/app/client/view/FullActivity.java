@@ -998,8 +998,11 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
     AppData.uiHandler.removeCallbacks(fadeMoreRunnable);
     refreshFloatingMoreVisibility();
     if (!isShow) {
-      // 恢复当前悬浮按钮（圆形或贴边小按钮）不透明并重新开始 3 秒闲置计时
+      // 隐藏导航条后若悬浮钮仍是贴边细窄条，先恢复为完整圆形悬浮钮，避免用户找不到菜单入口
+      if (moreCollapsed) expandMoreFromEdge(false);
       wakeMore();
+      // 每次悬浮按钮因隐藏导航条而出现时播放醒目特效（弹性放大 + 扩散光环 + 前1.5秒高亮）
+      playFloatingMoreAppearEffect();
       // 首次隐藏导航条时提示一次用法
       android.content.SharedPreferences tips = getSharedPreferences("easycontrol_tips", MODE_PRIVATE);
       if (!tips.getBoolean("floating_more", false)) {
@@ -1007,6 +1010,61 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
         tips.edit().putBoolean("floating_more", true).apply();
       }
     }
+  }
+
+  /** 悬浮按钮出现特效：带回冲的弹性放大 + 连续 3 圈向外扩散淡出的光环波，并让按钮保持 1.5 秒全亮后再恢复闲置淡化。 */
+  private void playFloatingMoreAppearEffect() {
+    final android.widget.ImageView btn = activityFullBinding.buttonMore;
+    if (btn == null || !isAliveForFx()) return;
+    btn.animate().cancel();
+    btn.setAlpha(1f);
+    btn.setScaleX(0.42f);
+    btn.setScaleY(0.42f);
+    btn.animate().scaleX(1f).scaleY(1f).setDuration(480)
+      .setInterpolator(new android.view.animation.OvershootInterpolator(2.6f)).start();
+
+    // 延长高亮展示：取消当前闲置计时，1.5 秒后（特效播完）再由 wakeMore 重新起 3 秒闲置计时
+    AppData.uiHandler.removeCallbacks(fadeMoreRunnable);
+    btn.postDelayed(() -> { if (isAliveForFx() && !navBarShown) wakeMore(); }, 1500L);
+
+    final android.view.ViewGroup parent = (android.view.ViewGroup) btn.getParent();
+    final int btnIndex = parent.indexOfChild(btn);
+    btn.post(() -> {
+      if (!isAliveForFx()) return;
+      int w = btn.getWidth() > 0 ? btn.getWidth() : UiTheme.dp(this, 44f);
+      int left = btn.getLeft(), top = btn.getTop();
+      for (int k = 0; k < 3; k++) {
+        final View ring = new View(this);
+        android.graphics.drawable.GradientDrawable gd = new android.graphics.drawable.GradientDrawable();
+        gd.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        gd.setColor(android.graphics.Color.TRANSPARENT);
+        gd.setStroke(UiTheme.dp(this, 3f), 0xD9818CF8);
+        ring.setBackground(gd);
+        ring.setElevation(UiTheme.dp(this, 12f)); // 低于按钮(14dp)，在按钮下方扩散
+        ring.setPivotX(w / 2f);
+        ring.setPivotY(w / 2f);
+        android.widget.FrameLayout.LayoutParams rlp = new android.widget.FrameLayout.LayoutParams(w, w);
+        rlp.leftMargin = left;
+        rlp.topMargin = top;
+        rlp.gravity = android.view.Gravity.TOP | android.view.Gravity.START;
+        ring.setAlpha(0f);
+        parent.addView(ring, Math.max(0, Math.min(btnIndex, parent.getChildCount())), rlp);
+        final int delay = k * 170;
+        ring.postDelayed(() -> {
+          if (!isAliveForFx() || ring.getParent() == null) return;
+          ring.setScaleX(0.95f);
+          ring.setScaleY(0.95f);
+          ring.setAlpha(0.9f);
+          ring.animate().scaleX(2.25f).scaleY(2.25f).alpha(0f).setDuration(680)
+            .setInterpolator(new android.view.animation.DecelerateInterpolator())
+            .withEndAction(() -> { if (ring.getParent() != null) parent.removeView(ring); }).start();
+        }, delay);
+      }
+    });
+  }
+
+  private boolean isAliveForFx() {
+    return !isFinishing() && !isDestroyed() && activityFullBinding != null;
   }
 
   private int lastOrientation = -1;

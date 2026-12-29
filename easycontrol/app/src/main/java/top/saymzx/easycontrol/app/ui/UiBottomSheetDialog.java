@@ -35,16 +35,45 @@ public class UiBottomSheetDialog {
 
   private final Context context;
   private final UiBottomSheetBinding b;
-  private final Dialog dialog;
+  private final AnimatedDialog dialog;
   private final boolean overlayWindow;
   private MaxHeightScrollView contentScrollView;
   private float requestedMaxContentHeightDp = -1f;
+  private boolean closingAnimated = false;
+  private android.animation.ValueAnimator closeAnimator = null;
+  private android.view.ViewTreeObserver.OnPreDrawListener enterPreDraw = null;
+
+  /** 接管系统默认 dismiss()/cancel()（返回键、点外部、按钮、代码调用），统一先播下滑消失动画再真正关闭。 */
+  private static final class AnimatedDialog extends Dialog {
+    private final UiBottomSheetDialog owner;
+    boolean immediate = false;
+
+    AnimatedDialog(Context context, UiBottomSheetDialog owner) {
+      super(context);
+      this.owner = owner;
+    }
+
+    @Override public void dismiss() {
+      if (immediate) { super.dismiss(); return; }
+      owner.dismissAnimated();
+    }
+
+    @Override public void cancel() {
+      if (immediate) { super.cancel(); return; }
+      owner.dismissAnimated();
+    }
+
+    void dismissNow() {
+      immediate = true;
+      try { super.dismiss(); } finally { immediate = false; }
+    }
+  }
 
   public UiBottomSheetDialog(Context context, boolean overlayWindow) {
     this.context = context;
     this.overlayWindow = overlayWindow;
     b = UiBottomSheetBinding.inflate(LayoutInflater.from(context));
-    dialog = new Dialog(context);
+    dialog = new AnimatedDialog(context, this);
     dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
     dialog.setContentView(b.getRoot());
     dialog.setCancelable(true);
@@ -93,12 +122,8 @@ public class UiBottomSheetDialog {
           int sheetH = Math.max(b.getRoot().getHeight(), 200);
           boolean cancel = event.getActionMasked() == android.view.MotionEvent.ACTION_CANCEL;
           if (!cancel && (totalDy > sheetH * 0.25f || (totalDy > 40 && velocity > 0.9f))) {
-            b.getRoot().animate().translationY(sheetH + 200).setDuration(150).withEndAction(() -> {
-              dismiss();
-              b.getRoot().setTranslationY(0f);
-              Window w = dialog.getWindow();
-              if (w != null) w.setDimAmount(0.32f);
-            }).start();
+            // 从当前下拉位置直接衔接统一的下潜消失动画
+            dismissAnimated();
           } else {
             b.getRoot().animate().translationY(0f).setDuration(180).start();
             if (window != null) window.setDimAmount(0.32f);
@@ -224,8 +249,10 @@ public class UiBottomSheetDialog {
     if (window != null) {
       window.setBackgroundDrawableResource(android.R.color.transparent);
       window.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+      // 关闭系统窗口进出动画，改由视图位移 + 遮罩值逐帧驱动，保证出现/消失节奏干净一致
+      window.setWindowAnimations(0);
       window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-      window.setDimAmount(0.32f);
+      window.setDimAmount(0f);
       // 键盘弹出时调整窗口尺寸而非整体上移，避免横屏下底部按钮或输入框被顶出屏幕
       window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
       if (overlayWindow) {
@@ -234,9 +261,94 @@ public class UiBottomSheetDialog {
         else window.setType(WindowManager.LayoutParams.TYPE_PHONE);
       }
     }
+    closingAnimated = false;
+    b.getRoot().setAlpha(1f);
     b.getRoot().setTranslationY(0f);
     dialog.show();
     applyWindowSize();
+
+    // 首帧绘制前（测量完成后）先把抽屉放到下沿屏外，再启动上滑动画，避免第一帧先停在最终位置闪烁一下
+    enterPreDraw = new android.view.ViewTreeObserver.OnPreDrawListener() {
+      @Override public boolean onPreDraw() {
+        if (b.getRoot().getViewTreeObserver().isAlive()) {
+          b.getRoot().getViewTreeObserver().removeOnPreDrawListener(this);
+        }
+        if (enterPreDraw == this) enterPreDraw = null;
+        startEnterAnimation();
+        return true;
+      }
+    };
+    b.getRoot().getViewTreeObserver().addOnPreDrawListener(enterPreDraw);
+  }
+
+  private void startEnterAnimation() {
+    if (closingAnimated || !dialog.isShowing()) return;
+    Window window = dialog.getWindow();
+    final float h = Math.max(1f, b.getRoot().getHeight());
+    b.getRoot().animate().cancel();
+    b.getRoot().setTranslationY(h);
+    b.getRoot().setAlpha(1f);
+    if (window != null) window.setDimAmount(0f);
+
+    android.animation.ValueAnimator anim = android.animation.ValueAnimator.ofFloat(0f, 1f);
+    anim.setDuration(320L);
+    anim.setInterpolator(new android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f));
+    anim.addUpdateListener(a -> {
+      float f = (float) a.getAnimatedValue();
+      b.getRoot().setTranslationY(h * (1f - f));
+      if (window != null) window.setDimAmount(0.32f * f);
+    });
+    anim.addListener(new android.animation.AnimatorListenerAdapter() {
+      @Override public void onAnimationEnd(android.animation.Animator animation) {
+        if (!closingAnimated) {
+          b.getRoot().setTranslationY(0f);
+          if (window != null && dialog.isShowing()) window.setDimAmount(0.32f);
+        }
+      }
+    });
+    anim.start();
+  }
+
+  private void dismissAnimated() {
+    if (closingAnimated) return;
+    if (!dialog.isShowing()) {
+      try { dialog.dismissNow(); } catch (Exception ignored) {}
+      return;
+    }
+    closingAnimated = true;
+    if (enterPreDraw != null) {
+      if (b.getRoot().getViewTreeObserver().isAlive()) {
+        b.getRoot().getViewTreeObserver().removeOnPreDrawListener(enterPreDraw);
+      }
+      enterPreDraw = null;
+    }
+
+    final Window window = dialog.getWindow();
+    final float startTrans = b.getRoot().getTranslationY();
+    final float h = Math.max(b.getRoot().getHeight(), UiTheme.dp(context, 200f));
+    final float startAlpha = b.getRoot().getAlpha();
+    final float startDim = window != null ? window.getAttributes().dimAmount : 0.32f;
+    b.getRoot().animate().cancel();
+
+    closeAnimator = android.animation.ValueAnimator.ofFloat(0f, 1f);
+    closeAnimator.setDuration(250L);
+    closeAnimator.setInterpolator(new android.view.animation.PathInterpolator(0.4f, 0f, 0.2f, 1f));
+    closeAnimator.addUpdateListener(a -> {
+      float f = (float) a.getAnimatedValue();
+      float targetEnd = h + UiTheme.dp(context, 20f);
+      b.getRoot().setTranslationY(startTrans + (targetEnd - startTrans) * f);
+      b.getRoot().setAlpha(startAlpha * (1f - f));
+      if (window != null) window.setDimAmount(Math.max(0f, startDim * (1f - f)));
+    });
+    closeAnimator.addListener(new android.animation.AnimatorListenerAdapter() {
+      @Override public void onAnimationEnd(android.animation.Animator animation) {
+        if (closeAnimator == animation) closeAnimator = null;
+        try {
+          dialog.dismissNow(); // 真正关闭并触发外部 OnDismissListener（只触发一次）
+        } catch (Exception ignored) {}
+      }
+    });
+    closeAnimator.start();
   }
 
   private void applyWindowSize() {
@@ -256,7 +368,7 @@ public class UiBottomSheetDialog {
   }
 
   public void dismiss() {
-    try { dialog.dismiss(); } catch (Exception ignored) {}
+    dismissAnimated();
   }
 
   public boolean isShowing() { return dialog.isShowing(); }

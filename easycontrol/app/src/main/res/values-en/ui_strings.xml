@@ -17,6 +17,7 @@
   <string name="ui_my_devices">My devices</string>
   <string name="ui_sort">Sort</string>
   <string name="ui_sort_done">Done</string>
+  <string name="ui_sort_confirm">Confirm order</string>
   <string name="ui_sort_hint">Drag handles to reorder devices</string>
   <string name="ui_add_device">Add device</string>
   <string name="ui_scan_lan">Scan LAN</string>
