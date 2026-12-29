@@ -32,6 +32,9 @@
   <string name="ui_quick_extend">扩展屏</string>
   <string name="ui_quick_extend_cast">扩展投屏</string>
   <string name="ui_extend_blank_btn">空扩展屏</string>
+  <string name="ui_resident_apps_manage">后台驻留应用</string>
+  <string name="ui_resident_apps_empty">当前没有驻留虚拟屏后台应用</string>
+  <string name="ui_resident_stop_hint">点击结束后台驻留（虚拟屏与应用将关闭）</string>
   <string name="ui_extend_app_title">单应用投屏</string>
   <string name="ui_extend_app_detail">挑选被控端应用，单独窗口投屏</string>
   <string name="ui_casting_badge">投屏中</string>
@@ -223,7 +226,7 @@
   <string name="ui_usb_hint">插入 USB 数据线并允许调试权限后会自动出现在列表中</string>
   <string name="ui_usb_authorize_first">该设备尚未授权 USB 调试</string>
   <string name="ui_usb_add">添加</string>
-  <string name="ui_action_edit">修改设置</string>
+  <string name="ui_action_edit">修改配置</string>
   <string name="ui_action_send_file">发送文件到设备</string>
   <string name="ui_action_enable_wireless">开启无线 ADB</string>
   <string name="ui_action_open_tcpip5555">开启端口直连</string>
@@ -379,9 +382,7 @@
   <string name="ui_hud_sw">软解</string>
 
   <!-- 音画同步设置 -->
-  <!-- 画面冻结提示 -->
-  <string name="ui_freeze_stall_title">画面暂时未更新</string>
-  <string name="ui_freeze_stall_sub">点按画面重试</string>
+
 
   <string name="ui_section_av_sync">音画同步</string>
   <string name="set_av_sync">画面跟随声音</string>

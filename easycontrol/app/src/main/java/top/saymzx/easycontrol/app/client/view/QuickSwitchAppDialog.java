@@ -12,6 +12,7 @@ import android.widget.Toast;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -22,6 +23,7 @@ import top.saymzx.easycontrol.app.databinding.DialogQuickSwitchAppBinding;
 import top.saymzx.easycontrol.app.databinding.ItemCastAppBinding;
 import top.saymzx.easycontrol.app.entity.Device;
 import top.saymzx.easycontrol.app.helper.AppStore;
+import top.saymzx.easycontrol.app.helper.RemoteAppAdmin;
 import top.saymzx.easycontrol.app.ui.UiBottomSheetDialog;
 import top.saymzx.easycontrol.app.ui.UiTheme;
 
@@ -63,6 +65,9 @@ public final class QuickSwitchAppDialog {
     binding.getRoot().setBackgroundColor(0);
     int pad = UiTheme.dp(context, 6f);
     binding.getRoot().setPadding(0, pad, 0, 0);
+
+    final Runnable[] reloadAppsRef = new Runnable[1];
+    final Runnable[] menuChangedRef = new Runnable[1];
 
     // 扩展投屏模式：「空扩展屏」做成标题栏右侧内嵌小胶囊按钮（图标+短文字），不再单独占一行；点击直接开启空扩展屏小窗
     if (extendEntryMode) {
@@ -111,6 +116,7 @@ public final class QuickSwitchAppDialog {
       if (r.name != null && !r.name.isEmpty()) recentNames.put(r.pkg, r.name);
     }
     final boolean[] appsLoaded = {false};
+    final Set<String> residentPkgs = new HashSet<>();
 
     final Runnable render = () -> {
       String keyword = String.valueOf(binding.qsSearch.getText()).trim().toLowerCase();
@@ -120,7 +126,9 @@ public final class QuickSwitchAppDialog {
       for (String pkg : favorites) {
         if (!matches(pkg, keyword, nameOfPkg, recentNames)) continue;
         binding.favList.addView(appRow(inflater, context, sheet, storeUuid, pkg,
-          resolveName(pkg, nameOfPkg, recentNames), favorites, onSelected));
+          resolveName(pkg, nameOfPkg, recentNames), favorites, onSelected,
+          device, extendEntryMode, residentPkgs,
+          () -> { if (menuChangedRef[0] != null) menuChangedRef[0].run(); }));
         favShown++;
       }
       binding.favHeader.setVisibility(favShown == 0 ? View.GONE : View.VISIBLE);
@@ -132,7 +140,9 @@ public final class QuickSwitchAppDialog {
         if (!matches(r.pkg, keyword, nameOfPkg, recentNames)) continue;
         String name = (r.name == null || r.name.isEmpty()) ? resolveName(r.pkg, nameOfPkg, recentNames) : r.name;
         binding.recentList.addView(appRow(inflater, context, sheet, storeUuid, r.pkg,
-          name, favorites, onSelected));
+          name, favorites, onSelected,
+          device, extendEntryMode, residentPkgs,
+          () -> { if (menuChangedRef[0] != null) menuChangedRef[0].run(); }));
         recentShown++;
       }
       binding.recentHeader.setVisibility(View.VISIBLE);
@@ -144,7 +154,9 @@ public final class QuickSwitchAppDialog {
       for (String pkg : allPackages) {
         if (!matches(pkg, keyword, nameOfPkg, recentNames)) continue;
         binding.allList.addView(appRow(inflater, context, sheet, storeUuid, pkg,
-          resolveName(pkg, nameOfPkg, recentNames), favorites, onSelected));
+          resolveName(pkg, nameOfPkg, recentNames), favorites, onSelected,
+          device, extendEntryMode, residentPkgs,
+          () -> { if (menuChangedRef[0] != null) menuChangedRef[0].run(); }));
         allShown++;
       }
       binding.allHeader.setVisibility(allShown == 0 ? View.GONE : View.VISIBLE);
@@ -176,11 +188,29 @@ public final class QuickSwitchAppDialog {
     scrollLp.height = listHeight;
     binding.qsScroll.setLayoutParams(scrollLp);
 
+    menuChangedRef[0] = () -> {
+      favorites.clear();
+      favorites.addAll(AppStore.getFavorites(storeUuid));
+      recents.clear();
+      recents.addAll(AppStore.getRecents(storeUuid));
+      recentNames.clear();
+      for (AppStore.RecentApp r : recents) recentNames.put(r.pkg, r.name);
+      if (extendEntryMode) {
+        RemoteAppAdmin.queryResidentAsync(device, pkgs -> {
+          if (!sheet.isShowing()) return;
+          residentPkgs.clear();
+          residentPkgs.addAll(pkgs);
+          render.run();
+        });
+      }
+      render.run();
+    };
+
     sheet.setContentView(binding.getRoot());
     render.run();
     sheet.show();
 
-    AdbTools.getAppList(device, output -> {
+    reloadAppsRef[0] = () -> AdbTools.getAppList(device, output -> {
       if (!sheet.isShowing()) return;
       appsLoaded[0] = true;
       if (output == null) {
@@ -207,6 +237,25 @@ public final class QuickSwitchAppDialog {
       }
       render.run();
     });
+    reloadAppsRef[0].run();
+    if (extendEntryMode) {
+      RemoteAppAdmin.queryResidentAsync(device, pkgs -> {
+        if (!sheet.isShowing()) return;
+        residentPkgs.clear();
+        residentPkgs.addAll(pkgs);
+        render.run();
+      });
+    }
+  }
+
+  private static android.app.Activity findActivity(android.content.Context ctx) {
+    while (ctx instanceof android.content.ContextWrapper) {
+      if (ctx instanceof android.app.Activity) return (android.app.Activity) ctx;
+      android.content.Context base = ((android.content.ContextWrapper) ctx).getBaseContext();
+      if (base == ctx) break;
+      ctx = base;
+    }
+    return null;
   }
 
   private static void styleHeader(Context context, android.widget.TextView tv, int colorRes) {
@@ -235,13 +284,15 @@ public final class QuickSwitchAppDialog {
 
   private static View appRow(LayoutInflater inflater, Context context, UiBottomSheetDialog sheet,
                              String storeUuid, String pkg, String displayName, Set<String> favorites,
-                             OnAppSelected onSelected) {
+                             OnAppSelected onSelected, Device device, boolean extendMode,
+                             Set<String> residentPkgs, Runnable onMenuChanged) {
     ItemCastAppBinding row = ItemCastAppBinding.inflate(inflater);
     String name = displayName == null || displayName.isEmpty() ? pkg : displayName;
     row.appName.setText(name);
     row.appName.setTextColor(UiTheme.text(context));
     row.appName.setTextSize(14f);
-    row.appPackage.setText(pkg);
+    boolean resident = extendMode && residentPkgs != null && residentPkgs.contains(pkg);
+    row.appPackage.setText(resident ? pkg + "  ·  " + context.getString(R.string.cast_resident_badge) : pkg);
     row.appPackage.setTextColor(UiTheme.textSecondary(context));
     row.appPackage.setTextSize(12f);
     row.appMetaRow.setVisibility(View.GONE); // 快速切换弹窗保持紧凑两行布局
@@ -267,6 +318,19 @@ public final class QuickSwitchAppDialog {
       sheet.dismiss();
       if (onSelected != null) onSelected.onSelected(pkg, name);
     });
+    if (extendMode && device != null) {
+      // 首页融合弹框：行尾 ⋮ 接完整应用管理菜单（驻留停止/收藏/独立配置/导出APK/安装到本机）
+      row.appMore.setVisibility(View.VISIBLE);
+      row.appMore.setBackground(UiTheme.rippleBorderless(UiTheme.color(context, R.color.ui_ripple_neutral)));
+      row.appMore.setColorFilter(UiTheme.textSecondary(context));
+      row.appMore.setOnClickListener(v -> {
+        android.app.Activity act = findActivity(context);
+        if (act != null) RemoteAppAdmin.showAppMenu(act, device, pkg, name, residentPkgs, onMenuChanged);
+      });
+    } else {
+      // 非首页投屏快捷切换场景不挂死图标，隐藏无响应的 ⋮
+      row.appMore.setVisibility(View.GONE);
+    }
     return row.getRoot();
   }
 }

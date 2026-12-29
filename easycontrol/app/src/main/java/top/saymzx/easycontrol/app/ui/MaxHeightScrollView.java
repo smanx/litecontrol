@@ -12,8 +12,13 @@ public class MaxHeightScrollView extends ScrollView {
   public MaxHeightScrollView(Context context, AttributeSet attrs) { super(context, attrs); }
 
   public void setMaxHeightPx(int maxHeightPx) {
+    if (this.maxHeightPx == maxHeightPx) return;
     this.maxHeightPx = maxHeightPx;
     requestLayout();
+  }
+
+  public int getMaxHeightPxInternal() {
+    return maxHeightPx;
   }
 
   @Override

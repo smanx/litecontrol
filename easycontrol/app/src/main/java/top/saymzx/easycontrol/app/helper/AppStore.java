@@ -21,7 +21,7 @@ import top.saymzx.easycontrol.app.entity.Device;
  */
 public final class AppStore {
   private static final String PREF = "app_store";
-  // 列表数据版本号：供 CastActivity 在 onResume 时判断是否需要刷新，避免每次返回都整表重建造成卡顿
+  // 列表数据版本号：供应用列表界面判断是否需要刷新，避免每次返回都整表重建造成卡顿
   private static final java.util.concurrent.atomic.AtomicLong favVersion = new java.util.concurrent.atomic.AtomicLong();
   private static final java.util.concurrent.atomic.AtomicLong configVersion = new java.util.concurrent.atomic.AtomicLong();
   private static final java.util.concurrent.atomic.AtomicLong recentVersion = new java.util.concurrent.atomic.AtomicLong();

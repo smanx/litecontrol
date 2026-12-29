@@ -33,6 +33,9 @@
   <string name="ui_quick_extend">Extend</string>
   <string name="ui_quick_extend_cast">Extend</string>
   <string name="ui_extend_blank_btn">Blank screen</string>
+  <string name="ui_resident_apps_manage">Resident background apps</string>
+  <string name="ui_resident_apps_empty">No apps running on resident virtual displays</string>
+  <string name="ui_resident_stop_hint">Tap to stop background residency (closes the virtual display and app)</string>
   <string name="ui_extend_app_title">Single app</string>
   <string name="ui_extend_app_detail">Cast one app from the target device</string>
   <string name="ui_casting_badge">Casting</string>
@@ -374,9 +377,7 @@
   <string name="ui_hud_hw">HW</string>
   <string name="ui_hud_sw">SW</string>
 
-  <!-- Video freeze notice -->
-  <string name="ui_freeze_stall_title">Video not updating</string>
-  <string name="ui_freeze_stall_sub">Tap video to retry</string>
+
 
   <string name="ui_section_av_sync">Audio &amp; video sync</string>
   <string name="set_av_sync">Sync video to audio</string>

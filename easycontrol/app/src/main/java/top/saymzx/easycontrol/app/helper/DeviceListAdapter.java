@@ -35,7 +35,6 @@ import top.saymzx.easycontrol.app.DeviceDetailActivity;
 import top.saymzx.easycontrol.app.R;
 import top.saymzx.easycontrol.app.client.Client;
 import top.saymzx.easycontrol.app.client.tools.AdbTools;
-import top.saymzx.easycontrol.app.client.view.CastActivity;
 import top.saymzx.easycontrol.app.client.view.QuickSwitchAppDialog;
 import top.saymzx.easycontrol.app.databinding.ItemDevicesItemBinding;
 import top.saymzx.easycontrol.app.entity.AppData;
@@ -284,9 +283,8 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
 
     b.getRoot().setOnClickListener(v -> {
       if (sortMode) return;
-      Intent intent = new Intent(activity, CastActivity.class);
-      intent.putExtra("uuid", device.uuid);
-      activity.startActivity(intent);
+      // 控制台中间页已取消：点首页卡片直接镜像投屏（与「镜像」快捷按钮一致）
+      launchMode(device, CastMode.MIRROR);
     });
     b.getRoot().setOnLongClickListener(v -> {
       if (sortMode) return true;
@@ -499,6 +497,10 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
       });
     UiMenuRows.addAction(rows, R.drawable.ui_ic_send, false, activity.getString(R.string.ui_action_send_file), null,
       false, true, () -> { sheet.dismiss(); launchFilePicker(device); });
+    UiMenuRows.addAction(rows, R.drawable.ui_ic_upload, false, activity.getString(R.string.device_install_apk), null,
+      false, true, () -> { sheet.dismiss(); RemoteAppAdmin.showInstallSourceSheet(activity, device, null); });
+    UiMenuRows.addAction(rows, R.drawable.ui_ic_apps, false, activity.getString(R.string.ui_resident_apps_manage), null,
+      false, true, () -> { sheet.dismiss(); RemoteAppAdmin.showResidentManagerSheet(activity, device); });
     if (device.isLinkDevice()) {
       UiMenuRows.addAction(rows, R.drawable.ui_ic_wifi, false, activity.getString(R.string.ui_action_enable_wireless), null,
         false, false, () -> { sheet.dismiss(); restartWireless(device); });
@@ -537,6 +539,7 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
   }
 
   public boolean handleActivityResult(int requestCode, int resultCode, Intent data) {
+    if (RemoteAppAdmin.handleActivityResult(activity, requestCode, resultCode, data)) return true;
     if (requestCode != REQUEST_PUSH_FILE) return false;
     if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) return true;
     Uri uri = data.getData();

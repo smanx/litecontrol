@@ -1,84 +1,34 @@
 package top.saymzx.easycontrol.app.client.view;
 
 import android.content.Context;
-import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
-import android.view.ViewGroup;
 import android.widget.FrameLayout;
-import android.widget.LinearLayout;
-import android.widget.TextView;
 
-import top.saymzx.easycontrol.app.R;
 import top.saymzx.easycontrol.app.helper.PublicTools;
-import top.saymzx.easycontrol.app.ui.UiTheme;
 
 /**
- * 投屏画面停滞轻提示浮标：
- * - 非点击、非焦点 View：不拦截任何触控，手指点下去仍直接落到下方 SurfaceView。
- * - 仅贴附在 SmallView / FullActivity 根 FrameLayout 内，跟随 SurfaceView 位置居中显示在画面上方 1/5 处。
+ * 投屏状态轻提示小圆点（顶部居中）：
+ * - 非点击、非焦点 View：不拦截触控，不遮挡画面内容。
+ * - 黄点：画面超过 3.5s 未更新（不一定代表失去控制）；红点：高置信判定被控非 Awake 持续导致注入控制被丢弃。
  */
-public class ScreenFreezeHint extends FrameLayout {
+public class ScreenFreezeHint extends View {
+  private static final int MODE_HIDDEN = 0;
+  private static final int MODE_YELLOW = 1;
+  private static final int MODE_RED = 2;
+
   private final View targetView;
-  private final LinearLayout card;
-  private final TextView titleView;
-  private final TextView subView;
+  private int currentMode = -1;
 
   public ScreenFreezeHint(Context context, View targetView) {
     super(context);
     this.targetView = targetView;
     setClickable(false);
     setFocusable(false);
-
-    card = new LinearLayout(context);
-    card.setOrientation(LinearLayout.VERTICAL);
-    card.setGravity(Gravity.CENTER_HORIZONTAL);
-    card.setPadding(dp(14), dp(9), dp(14), dp(9));
-    card.setClickable(false);
-    card.setFocusable(false);
-    card.setBackground(UiTheme.roundStroke(0xDE171B24, dp(16), 0x5560A5FA, Math.max(1, dp(1))));
-
-    LinearLayout titleRow = new LinearLayout(context);
-    titleRow.setOrientation(LinearLayout.HORIZONTAL);
-    titleRow.setGravity(Gravity.CENTER_VERTICAL);
-
-    View dot = new View(context);
-    GradientDrawable dotBg = new GradientDrawable();
-    dotBg.setShape(GradientDrawable.OVAL);
-    dotBg.setColor(0xFF60A5FA);
-    dotBg.setSize(dp(7), dp(7));
-    dot.setBackground(dotBg);
-    LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(7), dp(7));
-    dotLp.setMarginEnd(dp(7));
-    titleRow.addView(dot, dotLp);
-
-    titleView = new TextView(context);
-    titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-    titleView.setTypeface(Typeface.DEFAULT_BOLD);
-    titleView.setTextColor(0xFFF8FAFC);
-    titleView.setSingleLine(true);
-    titleView.setText(R.string.ui_freeze_stall_title);
-    titleRow.addView(titleView);
-
-    subView = new TextView(context);
-    subView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
-    subView.setTextColor(0xFFC7D2E0);
-    subView.setSingleLine(true);
-    subView.setText(R.string.ui_freeze_stall_sub);
-    LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
-      ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-    subLp.topMargin = dp(3);
-    subView.setLayoutParams(subLp);
-
-    card.addView(titleRow, new LinearLayout.LayoutParams(
-      ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-    card.addView(subView);
-    addView(card, new FrameLayout.LayoutParams(
-      ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START));
+    int size = PublicTools.dp2px(8f);
+    setLayoutParams(new FrameLayout.LayoutParams(size, size, Gravity.TOP | Gravity.START));
     setVisibility(GONE);
-
     targetView.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
       updatePosition());
   }
@@ -87,9 +37,25 @@ public class ScreenFreezeHint extends FrameLayout {
     return PublicTools.dp2px(v);
   }
 
-  public void showAlert(boolean show) {
-    int target = show ? VISIBLE : GONE;
-    if (getVisibility() != target) setVisibility(target);
+  /** red=true 显示红点（远端失控），yellow=true 显示黄点（画面未更新），均 false 隐藏。 */
+  public void showDot(boolean red, boolean yellow) {
+    int mode = red ? MODE_RED : (yellow ? MODE_YELLOW : MODE_HIDDEN);
+    if (mode == MODE_HIDDEN) {
+      currentMode = MODE_HIDDEN;
+      if (getVisibility() != GONE) setVisibility(GONE);
+      return;
+    }
+    if (mode != currentMode) {
+      GradientDrawable bg = new GradientDrawable();
+      bg.setShape(GradientDrawable.OVAL);
+      bg.setColor(mode == MODE_RED ? 0xFFEF4444 : 0xFFFBBF24);
+      bg.setStroke(Math.max(1, dp(1)), 0xD9FFFFFF);
+      bg.setSize(dp(8), dp(8));
+      setBackground(bg);
+      currentMode = mode;
+    }
+    if (getVisibility() != VISIBLE) setVisibility(VISIBLE);
+    updatePosition();
   }
 
   public void updatePosition() {
@@ -102,16 +68,11 @@ public class ScreenFreezeHint extends FrameLayout {
     int svLeft = svLoc[0] - rootLoc[0];
     int svTop = svLoc[1] - rootLoc[1];
     int svW = targetView.getWidth();
-    int svH = targetView.getHeight();
-    measure(
-      MeasureSpec.makeMeasureSpec(Math.max(dp(120), p.getWidth()), MeasureSpec.AT_MOST),
-      MeasureSpec.makeMeasureSpec(p.getHeight(), MeasureSpec.AT_MOST));
-    int w = getMeasuredWidth();
-    int h = getMeasuredHeight();
+    int w = getLayoutParams().width > 0 ? getLayoutParams().width : dp(8);
     FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) getLayoutParams();
     int left = svLeft + Math.max(0, (svW - w) / 2);
-    int top = svTop + (int) (svH * 0.2f);
-    top = Math.min(top, Math.max(svTop, svTop + svH - h - dp(8)));
+    // 顶部间距与圆点直径一致（顶边距画面顶部正好一个直径 8dp）
+    int top = svTop + (getLayoutParams().height > 0 ? getLayoutParams().height : dp(8));
     if (lp.leftMargin != left || lp.topMargin != top) {
       lp.leftMargin = left;
       lp.topMargin = top;

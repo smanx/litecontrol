@@ -158,36 +158,106 @@ public class UiBottomSheetDialog {
     return this;
   }
 
-  /** 设置内容视图（适合固定高度 RecyclerView 或自行包好限高 ScrollView 的视图）。 */
+  /**
+   * 设置内容视图：
+   * - 普通非滚动内容（LinearLayout 菜单等）且内部不含滚动控件时，自动包进限高可滚动的 MaxHeightScrollView，
+   *   横屏高 PPI / 大屏字体下超高内容自动在弹框内部滚动，不再把弹框顶出屏幕。
+   * - 已是 ScrollView/RecyclerView 或内部自带固定高列表的布局不重复套滚动层（避免嵌套滚动冲突），由 applyWindowSize 限高。
+   */
   public UiBottomSheetDialog setContentView(View view) {
     b.contentContainer.removeAllViews();
     if (view.getParent() instanceof ViewGroup) ((ViewGroup) view.getParent()).removeView(view);
-    b.contentContainer.addView(view, new FrameLayout.LayoutParams(
+    requestedMaxContentHeightDp = -1f;
+    contentScrollView = null;
+    if (view instanceof android.widget.ScrollView || view instanceof androidx.recyclerview.widget.RecyclerView
+        || containsScrollableDescendant(view)) {
+      b.contentContainer.addView(view, new FrameLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+      return this;
+    }
+    MaxHeightScrollView scroll = createContentScrollView(view, 520f);
+    contentScrollView = scroll;
+    b.contentContainer.addView(scroll, new FrameLayout.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     return this;
   }
 
-  /** 把普通线性内容包进限高滚动容器，超过最大高度后内部滚动。 */
-  public UiBottomSheetDialog setScrollContent(View content, float maxHeightDp) {
+  private MaxHeightScrollView createContentScrollView(View content, float maxHeightDp) {
     MaxHeightScrollView scroll = new MaxHeightScrollView(context);
-    requestedMaxContentHeightDp = maxHeightDp;
     scroll.setMaxHeightPx(resolveContentMaxHeightPx(maxHeightDp));
     scroll.setFillViewport(false);
     scroll.setVerticalScrollBarEnabled(true);
     scroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
     scroll.addView(content, new android.widget.ScrollView.LayoutParams(
       ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-    contentScrollView = scroll;
-    return setContentView(scroll);
+    return scroll;
   }
 
-  // 按当前屏幕高度动态计算弹窗内容区最大高度：竖屏基本保持原值，横屏防止写死的 400/480dp 把标题和底部按钮挤出屏幕
-  private int resolveContentMaxHeightPx(float requestedDp) {
-    int requestedPx = UiTheme.dp(context, requestedDp);
+  private static boolean containsScrollableDescendant(View v) {
+    if (!(v instanceof ViewGroup)) return false;
+    ViewGroup g = (ViewGroup) v;
+    for (int i = 0; i < g.getChildCount(); i++) {
+      View c = g.getChildAt(i);
+      if (c instanceof android.widget.ScrollView || c instanceof androidx.recyclerview.widget.RecyclerView)
+        return true;
+      if (containsScrollableDescendant(c)) return true;
+    }
+    return false;
+  }
+
+  /** 把普通线性内容包进限高滚动容器，超过最大高度后内部滚动。 */
+  public UiBottomSheetDialog setScrollContent(View content, float maxHeightDp) {
+    requestedMaxContentHeightDp = maxHeightDp;
+    MaxHeightScrollView scroll = createContentScrollView(content, maxHeightDp);
+    scroll.setMaxHeightPx(resolveContentMaxHeightPx(maxHeightDp));
+    contentScrollView = scroll;
+    b.contentContainer.removeAllViews();
+    if (scroll.getParent() instanceof ViewGroup) ((ViewGroup) scroll.getParent()).removeView(scroll);
+    b.contentContainer.addView(scroll, new FrameLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    return this;
+  }
+
+  // 弹窗窗口总高度上限：按系统 WindowMetrics 的真实可用窗口边界计算（不能用 DecorView.getHeight()，WRAP_CONTENT 下它是内容当前高度会越缩越小）
+  private int resolveMaxWindowHeightPx() {
     android.util.DisplayMetrics dm = context.getResources().getDisplayMetrics();
-    int windowMaxHeightPx = (int) (dm.heightPixels * 0.86f);
-    int reserveForChromePx = UiTheme.dp(context, 140f); // 标题栏 + 副标题 + 底部按钮 + 上下 padding/margin
-    int availablePx = Math.max(UiTheme.dp(context, 110f), windowMaxHeightPx - reserveForChromePx);
+    int usableH = dm.heightPixels;
+    if (Build.VERSION.SDK_INT >= 30) {
+      try {
+        android.view.WindowManager wm = (android.view.WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
+        if (wm != null) {
+          android.graphics.Rect bounds = wm.getCurrentWindowMetrics().getBounds();
+          if (bounds.height() > 0) usableH = bounds.height();
+        }
+      } catch (Exception ignored) {}
+    }
+    int bottomMargin = UiTheme.dp(context, 16f);
+    int cap = Math.min(usableH - bottomMargin, (int) (usableH * 0.92f));
+    return Math.max(UiTheme.dp(context, 170f), cap);
+  }
+
+  // 除内容区外其余固定部件占用的高度（拖动条 + 标题栏 + 可见副标题 + 底部按钮 + 上下 padding）
+  private int resolveChromeReservePx() {
+    int rootPad = b.getRoot().getPaddingTop() + b.getRoot().getPaddingBottom();
+    if (rootPad <= 0) rootPad = UiTheme.dp(context, 32f);
+    int dragH = UiTheme.dp(context, 24f);
+    android.view.View headerRow = (android.view.View) b.title.getParent();
+    int headerH = headerRow != null && headerRow.getHeight() > 0 ? headerRow.getHeight()
+      : Math.max(UiTheme.dp(context, 44f), headerRow != null ? headerRow.getMinimumHeight() : 0);
+    int subH = b.subtitle.getVisibility() == View.VISIBLE ? UiTheme.dp(context, 30f) : 0;
+    int btnH = 0;
+    if (b.bottomButtons.getVisibility() == View.VISIBLE) {
+      int bh = b.bottomButtons.getHeight() > 0 ? b.bottomButtons.getHeight() : UiTheme.dp(context, 48f);
+      btnH = bh + UiTheme.dp(context, 14f);
+    }
+    return rootPad + dragH + headerH + subH + btnH + UiTheme.dp(context, 8f);
+  }
+
+  // 按当前屏幕高度动态计算弹窗内容区最大高度：竖屏基本保持原值，横屏高 PPI 防止写死的 400/480dp 把标题和底部按钮挤出屏幕
+  private int resolveContentMaxHeightPx(float requestedDp) {
+    int requestedPx = UiTheme.dp(context, requestedDp > 0 ? requestedDp : 520f);
+    int windowMaxHeightPx = resolveMaxWindowHeightPx();
+    int availablePx = Math.max(UiTheme.dp(context, 96f), windowMaxHeightPx - resolveChromeReservePx());
     return Math.min(requestedPx, availablePx);
   }
 
@@ -205,6 +275,43 @@ public class UiBottomSheetDialog {
       }
       if (child instanceof ViewGroup) constrainOversizedChildren((ViewGroup) child, maxHeightPx);
     }
+  }
+
+  // 布局后兜底：若窗口总高仍超出屏幕预算（如固定高列表 + 搜索框叠加后超高），精确收缩内部滚动容器消除溢出
+  private final View.OnLayoutChangeListener rootHeightGuard = this::onRootHeightGuard;
+
+  private void onRootHeightGuard(View v, int l, int t, int r, int b2, int ol, int ot, int or_, int ob) {
+    if (!dialog.isShowing()) return;
+    int maxWinH = resolveMaxWindowHeightPx();
+    int rootH = v.getHeight();
+    if (rootH <= maxWinH + 2) return;
+    int overflow = rootH - maxWinH + UiTheme.dp(context, 4f);
+    if (contentScrollView != null) {
+      int cur = contentScrollView.getHeight() > 0 ? contentScrollView.getHeight() : contentScrollView.getMaxHeightPxInternal();
+      int minH = UiTheme.dp(context, 96f);
+      int target = Math.max(minH, cur - overflow);
+      contentScrollView.setMaxHeightPx(target);
+    } else {
+      View sc = findFirstScrollable(b.contentContainer);
+      if (sc != null && sc.getHeight() > 0) {
+        int minH = UiTheme.dp(context, 96f);
+        ViewGroup.LayoutParams lp = sc.getLayoutParams();
+        lp.height = Math.max(minH, sc.getHeight() - overflow);
+        sc.setLayoutParams(lp);
+      }
+    }
+  }
+
+  private static View findFirstScrollable(View v) {
+    if (v instanceof android.widget.ScrollView || v instanceof androidx.recyclerview.widget.RecyclerView) return v;
+    if (v instanceof ViewGroup) {
+      ViewGroup g = (ViewGroup) v;
+      for (int i = 0; i < g.getChildCount(); i++) {
+        View r = findFirstScrollable(g.getChildAt(i));
+        if (r != null) return r;
+      }
+    }
+    return null;
   }
 
   public TextView addButtonView(String text, int style, ButtonHandler handler) {
@@ -370,12 +477,21 @@ public class UiBottomSheetDialog {
     if (dm.widthPixels > dm.heightPixels) width = Math.min((int) (dm.widthPixels * 0.62f), UiTheme.dp(context, 560f));
     else width = Math.min((int) (dm.widthPixels * 0.94f), UiTheme.dp(context, 560f));
     // 每次 show 或尺寸刷新都按当前屏幕高度重算内容限高，适配横竖屏与折叠屏展开
-    if (contentScrollView != null && requestedMaxContentHeightDp > 0) {
+    if (contentScrollView != null) {
       contentScrollView.setMaxHeightPx(resolveContentMaxHeightPx(requestedMaxContentHeightDp));
     }
     int maxChildPx = resolveContentMaxHeightPx(999f);
     constrainOversizedChildren(b.contentContainer, maxChildPx);
+    if (b.getRoot().getHeight() > 0) {
+      // 若当前已测量内容超高，先一次性收敛到位再执行 window.setLayout
+      int overNow = b.getRoot().getHeight() - resolveMaxWindowHeightPx();
+      if (overNow > 0 && contentScrollView != null) {
+        contentScrollView.setMaxHeightPx(Math.max(UiTheme.dp(context, 96f), contentScrollView.getHeight() - overNow - UiTheme.dp(context, 4f)));
+      }
+    }
     window.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
+    b.getRoot().removeOnLayoutChangeListener(rootHeightGuard);
+    b.getRoot().addOnLayoutChangeListener(rootHeightGuard);
   }
 
   public void dismiss() {

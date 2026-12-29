@@ -68,11 +68,15 @@ public class ClientController implements SurfaceHolder.Callback {
   private volatile boolean remoteCollectStop = false;
   private Thread remoteCollectThread;
 
-  // ===== 熄屏可控（面板保持熄灭 + 系统不落入 Doze）& 画面停滞提示 =====
+  // ===== 熄屏可控（面板保持熄灭 + 系统不落入 Doze）& 黄/红状态小圆点提示 =====
   private ScreenOffControlManager screenOffControl;
   private volatile boolean panelOffHold = false;
   private volatile long lastRenderedFrameAtMs = 0L;
   private volatile boolean everRenderedFrame = false;
+  // 红点判定：连续两次独立查询都确认 mWakefulness 非 Awake（查询失败/为 Awake 立即清零计数，杜绝误报）
+  private volatile int nonAwakeConfirmCount = 0;
+  private volatile boolean powerWatchStop = false;
+  private Thread powerWatchThread;
   private ScreenFreezeHint freezeHint;
   private android.view.ViewGroup freezeHintRoot;
   private final Runnable freezeCheckRunnable = new Runnable() {
@@ -152,6 +156,42 @@ public class ClientController implements SurfaceHolder.Callback {
     lastRenderedFrameAtMs = System.currentTimeMillis();
     startScreenOffControlIfNeeded();
     AppData.uiHandler.postDelayed(freezeCheckRunnable, 1500L);
+    powerWatchThread = new Thread(this::powerWatchLoop, "easycontrol-power-watch");
+    powerWatchThread.setDaemon(true);
+    powerWatchThread.start();
+  }
+
+  private String queryWakefulnessForDot() {
+    try {
+      if (clientStream == null) return null;
+      return clientStream.runShell("dumpsys power | grep -m1 mWakefulness=");
+    } catch (Exception e) {
+      return null;
+    }
+  }
+
+  private void powerWatchLoop() {
+    while (!powerWatchStop && !closed) {
+      try {
+        Thread.sleep(2000L);
+        if (powerWatchStop || closed) break;
+        if (viewMode != 2 && viewMode != 3) {
+          nonAwakeConfirmCount = 0;
+          continue;
+        }
+        String s = queryWakefulnessForDot();
+        if (s != null && s.contains("mWakefulness=")) {
+          if (s.contains("mWakefulness=Awake")) nonAwakeConfirmCount = 0;
+          else nonAwakeConfirmCount++;
+        } else {
+          // ADB 查询失败不算证据，直接清零避免把查询超时的几秒误累计成休眠时长
+          nonAwakeConfirmCount = 0;
+        }
+      } catch (InterruptedException e) {
+        break;
+      } catch (Exception ignored) {
+      }
+    }
   }
 
   /**
@@ -654,6 +694,8 @@ public class ClientController implements SurfaceHolder.Callback {
 
   public void close() {
     closed = true;
+    powerWatchStop = true;
+    if (powerWatchThread != null) powerWatchThread.interrupt();
     if (screenOffControl != null) screenOffControl.stop();
     AppData.uiHandler.removeCallbacks(freezeCheckRunnable);
     AppData.uiHandler.post(this::detachFreezeHintInternal);
@@ -895,10 +937,14 @@ public class ClientController implements SurfaceHolder.Callback {
 
   private void refreshFreezeHint() {
     if (freezeHint == null || closed) return;
-    boolean stalled = (viewMode == 2 || viewMode == 3) && everRenderedFrame
+    boolean videoViewVisible = viewMode == 2 || viewMode == 3;
+    // 红点：连续 >=2 次有效查询确认非 Awake（约 4 秒持续 Doze，期间触控/按键注入会被 InputDispatcher 丢弃）
+    boolean uncontrollable = videoViewVisible && nonAwakeConfirmCount >= 2;
+    // 黄点：画面帧停滞但未被确认为失控（画面未更新不一定代表控制失效）
+    boolean stalled = videoViewVisible && everRenderedFrame
       && (System.currentTimeMillis() - lastRenderedFrameAtMs > 3500L);
-    freezeHint.showAlert(stalled);
-    if (stalled) freezeHint.updatePosition();
+    freezeHint.showDot(uncontrollable, !uncontrollable && stalled);
+    if (uncontrollable || stalled) freezeHint.updatePosition();
   }
 
   private void createTouchPacket(MotionEvent event, int action, int i) {

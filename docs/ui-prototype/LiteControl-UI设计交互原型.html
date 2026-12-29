@@ -1958,13 +1958,7 @@ window.LC_CORE = (function () {
         devices: JSON.parse(JSON.stringify(DEVICES)), filter: 'all', sortMode: false, emptyDemo: false
       });
     }
-    if (id === 'console') {
-      return Object.assign(base, {
-        tab: 'all', query: '', favs: ['ai.opencode.mobilecode', 'com.tencent.mm', 'tv.danmaku.bili', 'com.termux'],
-        independent: { 'ai.opencode.mobilecode': '1080p · 90fps', 'com.termux': '1080p · 60fps' },
-        residentActive: true, loadingApps: false
-      });
-    }
+
     if (id === 'add') {
       return Object.assign(base, {
         addTab: 'direct', ip: '10.0.0.118', port: '5555', errors: {}, scanning: false, scanDone: false, pickedScan: null,
@@ -2371,7 +2365,7 @@ window.LC_MAIN = (function () {
       <div class="lc-device-top">
         ${s.sortMode ? `<span style="color:var(--lc-text-3);display:flex" aria-hidden="true">${icon('grip', 'lg')}</span>` : ''}
         <div class="lc-icon-well ${wellCls}" style="${offline ? 'opacity:.7' : ''}">${icon(wellIcon, 'lg')}</div>
-        <button style="all:unset;cursor:pointer;flex:1;min-width:0" class="lc-device-main" data-act="${offline ? 'reconnect-device' : 'open-console'}" data-idx="${i}" aria-label="${d.name}，${offline ? '设备离线，点击尝试重连' : '打开设备控制台'}">
+        <button style="all:unset;cursor:pointer;flex:1;min-width:0" class="lc-device-main" data-act="${offline ? 'reconnect-device' : 'open-console'}" data-idx="${i}" aria-label="${d.name}，${offline ? '设备离线，点击尝试重连' : '直接镜像投屏'}">
           <div class="lc-device-name-row"><span class="lc-device-name" style="${offline ? 'color:var(--lc-text-2)' : ''}">${esc(d.name)}</span></div>
           <div class="lc-device-sub">
             <span class="lc-mono">${esc(d.sub)}</span>
@@ -2526,16 +2520,11 @@ window.LC_MAIN = (function () {
         <button class="lc-icon-btn" data-act="nav-settings" data-scope="" aria-label="修改设备参数配置">${icon('sliders')}</button>
       </div>
       <div class="lc-body" style="padding-top:4px">
-        <div class="lc-cast-modes">
-          <button class="lc-mode-card" data-act="quick-cast" data-mode="mirror" data-idx="0">
-            <div class="lc-icon-well">${icon('monitor', 'lg')}</div>
-            <div><div class="t">镜像投屏 ${icon('chevron-right', 'sm')}</div><div class="d">完整复制被控端屏幕</div></div>
-          </button>
-          <button class="lc-mode-card" data-act="quick-cast" data-mode="extend" data-idx="0">
-            <div class="lc-icon-well green" style="background:var(--lc-primary-soft);color:var(--lc-primary-text)">${icon('app-window', 'lg')}</div>
-            <div><div class="t">空扩展屏 ${icon('chevron-right', 'sm')}</div><div class="d">独立虚拟显示屏</div></div>
-          </button>
-        </div>
+        <button class="lc-mode-card" data-act="quick-cast" data-mode="mirror" data-idx="0" style="width:100%;display:flex;align-items:center;gap:12px;padding:12px 14px;text-align:left;margin-bottom:4px">
+          <div class="lc-icon-well" style="width:42px;height:42px;margin:0;flex:none">${icon('monitor')}</div>
+          <div style="flex:1;min-width:0"><div class="t" style="margin:0;font-size:15.5px">镜像投屏</div><div class="d" style="margin-top:2px">完整复制被控端屏幕</div></div>
+          <span style="color:var(--lc-text-3);display:flex">${icon('chevron-right', 'sm')}</span>
+        </button>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px">
           <button class="lc-btn outline sm" data-act="open-install">${icon('upload', 'sm')} 安装 APK</button>
           <button class="lc-btn soft sm" data-act="nav-settings" data-scope="">${icon('sliders', 'sm')} 参数配置</button>
@@ -2548,9 +2537,12 @@ window.LC_MAIN = (function () {
           <button class="lc-icon-btn danger" style="width:44px;min-width:44px;height:44px" data-act="stop-resident" aria-label="结束后台驻留并关闭应用">${icon('power', 'sm')}</button>
         </div>` : ''}
 
-        <div class="lc-section-head" style="margin-top:18px">
-          <h3>单应用投屏 <span class="meta">551 个应用</span></h3>
-          <button class="lc-icon-btn" data-act="refresh-apps" aria-label="刷新被控端应用列表" style="color:var(--lc-primary-text)">${icon('refresh', s.loadingApps ? '' : '')}</button>
+        <div class="lc-section-head" style="margin-top:14px">
+          <h3>单应用 <span class="meta">551 个应用</span></h3>
+          <div style="display:flex;align-items:center;gap:6px">
+            <button class="lc-chip primary" data-act="quick-cast" data-mode="extend" data-idx="0" aria-label="开启空扩展屏" style="height:32px;padding:0 11px;cursor:pointer;font-size:12px;font-weight:700;border-radius:16px">${icon('app-window', 'xs')} 空扩展屏</button>
+            <button class="lc-icon-btn" data-act="refresh-apps" aria-label="刷新被控端应用列表" style="width:40px;min-width:40px;height:40px;color:var(--lc-primary-text)">${icon('refresh', 'sm')}</button>
+          </div>
         </div>
         <div class="lc-search">
           ${icon('search', 'sm')}
@@ -2818,7 +2810,7 @@ window.LC_MAIN = (function () {
     const tabs = [['basic', '基础与行为'], ['media', '投屏与画质'], ['power', '电源操作']];
     return `${statusbar(false)}
       <div class="lc-appbar compact">
-        <button class="lc-icon-btn" data-act="nav" data-target="console" aria-label="返回">${icon('back')}</button>
+        <button class="lc-icon-btn" data-act="nav" data-target="home" aria-label="返回">${icon('back')}</button>
         <div class="lc-appbar-title">
           <h2>${s.scopeApp ? '应用独立配置' : '设备参数配置'}</h2>
           <div class="sub">${s.scopeApp ? esc(s.scopeApp) : esc(s.cfg.devName || 'Pixel 8 Pro') + ' · 参数与行为'}</div>
@@ -2922,12 +2914,10 @@ window.LC_MAIN = (function () {
   }
 
   /* ---------------- 6. WINDOWS ---------------- */
-  function freezeHintHTML(show) {
-    if (!show) return '';
-    return `<div style="position:absolute;left:50%;top:20%;transform:translateX(-50%);z-index:12;pointer-events:none;background:rgba(23,27,36,.87);border:1px solid rgba(96,165,250,.35);border-radius:16px;padding:9px 14px;text-align:center;color:#f8fafc;white-space:nowrap;box-shadow:0 8px 22px rgba(0,0,0,.28)">
-      <div style="display:flex;align-items:center;justify-content:center;gap:7px;font-size:12.5px;font-weight:700"><span style="width:7px;height:7px;border-radius:50%;background:#60a5fa"></span>画面暂时未更新</div>
-      <div style="font-size:11px;color:#c7d2e0;margin-top:3px">点按画面重试</div>
-    </div>`;
+  function freezeHintHTML(mode) {
+    if (!mode) return '';
+    const color = mode === 2 ? '#ef4444' : '#fbbf24';
+    return `<span aria-hidden="true" style="position:absolute;left:50%;top:9px;transform:translateX(-50%);width:9px;height:9px;border-radius:50%;background:${color};box-shadow:0 0 0 1.5px rgba(255,255,255,.85),0 1px 4px rgba(0,0,0,.3);z-index:12;pointer-events:none"></span>`;
   }
 
   function floatWindowHTML(s, second) {
@@ -2947,7 +2937,7 @@ window.LC_MAIN = (function () {
           <button data-act="win-close-float" data-second="${second ? 1 : 0}" aria-label="关闭 ${title}" style="border:0;background:transparent;color:#cbd5e1;width:32px;height:32px;display:grid;place-items:center;border-radius:8px">${icon('x', 'xs')}</button>
         </span>
       </div>` : ''}
-      <div class="lc-float-screen">${remoteSurfaceHTML(localS, true)}${!second ? freezeHintHTML(!!s.freezeDemoShow) : ''}</div>
+      <div class="lc-float-screen">${remoteSurfaceHTML(localS, true)}${!second ? freezeHintHTML(s.freezeDemoMode || 0) : ''}</div>
       ${navShown ? `<div class="lc-float-nav">
         <button data-act="win-gesture" data-name="返回" aria-label="小窗返回">${icon('back', 'sm')}</button>
         <button data-act="win-gesture" data-name="主页" aria-label="小窗主页">${icon('home', 'sm')}</button>
@@ -3017,7 +3007,7 @@ window.LC_MAIN = (function () {
           <button class="lc-chip ${s.multiWindow ? 'primary' : ''}" style="height:32px;padding:0 10px;cursor:pointer" data-act="win-multi-toggle" aria-pressed="${s.multiWindow}">${icon('clone', 'xs')} 双窗并发 ${s.multiWindow ? '· 已开' : ''}</button>
           <button class="lc-chip ${s.hudOn ? 'primary' : ''}" style="height:32px;padding:0 10px;cursor:pointer" data-act="win-hud-toggle" aria-pressed="${s.hudOn}">${icon('chart', 'xs')} HUD 预览</button>
           <button class="lc-chip" style="height:32px;padding:0 10px;cursor:pointer" data-act="win-sim-idle">${icon('clock', 'xs')} 模拟闲置半透明</button>
-          <button class="lc-chip ${s.freezeDemoShow ? 'primary' : ''}" style="height:32px;padding:0 10px;cursor:pointer" data-act="win-sim-freeze">${icon('clock', 'xs')} ${s.freezeDemoShow ? '画面冻结提示 · 已显示' : '模拟画面冻结提示'}</button>
+          <button class="lc-chip ${s.freezeDemoMode ? 'primary' : ''}" style="height:32px;padding:0 10px;cursor:pointer" data-act="win-sim-freeze">${icon('clock', 'xs')} ${s.freezeDemoMode === 1 ? '黄点 · 画面未更新' : s.freezeDemoMode === 2 ? '红点 · 远端失控' : '模拟状态小圆点'}</button>
           <button class="lc-chip" style="height:32px;padding:0 10px;cursor:pointer" data-act="nav" data-target="cast">${icon('cast', 'xs')} 返回全屏</button>
         </div>
       </div>
@@ -3157,7 +3147,6 @@ window.LC_MAIN = (function () {
   function renderBody(id, s, landscape) {
     if (landscape && window.LC_LAND) return window.LC_LAND.renderBody(id, s);
     if (id === 'home') return homeHTML(s);
-    if (id === 'console') return consoleHTML(s);
     if (id === 'add') return addHTML(s);
     if (id === 'settings') return settingsHTML(s);
     if (id === 'cast') return castHTML(s);
@@ -3185,7 +3174,6 @@ window.LC_LAND = (function () {
 
   const RAIL_ITEMS = [
     ['home', 'monitor', '设备'],
-    ['console', 'layout-grid', '控制台'],
     ['add', 'plus', '添加'],
     ['settings', 'sliders', '参数'],
     ['windows', 'pip', '小窗'],
@@ -3650,15 +3638,10 @@ window.LC_LAND = (function () {
        <button class="lc-btn soft sm" data-act="nav-settings" data-scope="">${icon('sliders', 'sm')} 参数配置</button>`);
 
     const left = `<div class="land-con-left">
-      <div class="lc-section-head" style="margin:2px 0 8px"><h3 style="font-size:12.5px">全屏投屏方式</h3><span class="meta">点击即连</span></div>
-      <div class="land-con-modes">
-        <button class="land-mode-box" data-act="quick-cast" data-mode="mirror" data-idx="0">
-          <div class="ic">${icon('monitor')}</div><b>镜像投屏</b><span>完整复制屏幕</span>
-        </button>
-        <button class="land-mode-box ext" data-act="quick-cast" data-mode="extend" data-idx="0">
-          <div class="ic">${icon('app-window')}</div><b>空扩展屏</b><span>16:9 横屏虚拟屏</span>
-        </button>
-      </div>
+      <div class="lc-section-head" style="margin:2px 0 8px"><h3 style="font-size:12.5px">全屏投屏</h3><span class="meta">点击即连</span></div>
+      <button class="land-mode-box" data-act="quick-cast" data-mode="mirror" data-idx="0" style="width:100%;display:flex;align-items:center;gap:9px;text-align:left;padding:9px 10px">
+        <div class="ic" style="margin:0;width:32px;height:32px">${icon('monitor')}</div><div><b>镜像投屏</b><br/><span>完整复制屏幕</span></div>
+      </button>
       ${s.residentActive ? `<div class="land-resident-card">
         <div class="land-res-head"><div class="ic">&gt;_</div><div><b>OpenCode 后台续玩</b><span>驻留虚拟屏 · 断连不重启</span></div></div>
         <div class="land-res-actions"><button class="lc-btn soft sm" data-act="resume-session" data-mode="app">继续</button><button class="lc-btn outline sm danger-txt" data-act="stop-resident">结束</button></div>
@@ -3671,9 +3654,12 @@ window.LC_LAND = (function () {
 
     const right = `<div class="land-con-right">
       <div class="land-con-list-top">
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:7px">
-          <b style="font-size:13px">单应用投屏 <span style="color:var(--lc-text-3);font-weight:500;font-size:11px">551 个应用</span></b>
-          <button class="land-icon-btn" data-act="refresh-apps" aria-label="刷新应用列表">${icon('refresh', 'sm')}</button>
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:7px;gap:8px">
+          <b style="font-size:13px">单应用 <span style="color:var(--lc-text-3);font-weight:500;font-size:11px">551 个应用</span></b>
+          <div style="display:flex;align-items:center;gap:6px">
+            <button class="lc-chip primary" data-act="quick-cast" data-mode="extend" data-idx="0" aria-label="开启空扩展屏" style="height:28px;padding:0 9px;cursor:pointer;font-size:11px;font-weight:700;border-radius:14px">${icon('app-window', 'xs')} 空扩展屏</button>
+            <button class="land-icon-btn" data-act="refresh-apps" aria-label="刷新应用列表">${icon('refresh', 'sm')}</button>
+          </div>
         </div>
         <div class="land-search-row">
           <div class="lc-search" style="flex:1;min-width:0">
@@ -4000,7 +3986,6 @@ window.LC_LAND = (function () {
   /* ---------------- Render entry ---------------- */
   function renderBody(id, s) {
     if (id === 'home') return landHomeHTML(s);
-    if (id === 'console') return landConsoleHTML(s);
     if (id === 'add') return landAddHTML(s);
     if (id === 'settings') return landSettingsHTML(s);
     if (id === 'cast') return landCastHTML(s);
@@ -4190,10 +4175,11 @@ window.LC_OVERLAYS = (function () {
       list = C.APPS.filter(a => a.name.toLowerCase().includes(k) || a.pkg.toLowerCase().includes(k));
     }
     if (!list.length) return `<div class="lc-hint" style="text-align:center;padding:24px 0">没有匹配的应用，换个关键字试试</div>`;
-    return list.slice(0, 10).map(a => `<div style="display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid var(--lc-border);min-height:62px">
+    return list.slice(0, 10).map(a => `<div style="display:flex;align-items:center;gap:6px;padding:7px 0;border-bottom:1px solid var(--lc-border);min-height:62px">
       ${appIconHTML(a, 38)}
       <div style="flex:1;min-width:0"><div style="font-size:13.5px;font-weight:600">${a.name}</div><div class="lc-app-pkg" style="margin-top:2px">${a.pkg}</div></div>
       <button class="lc-btn soft sm" style="min-height:44px;height:44px;padding:0 13px" data-act="overlay-cast-app" data-pkg="${a.pkg}" data-name="${a.name}">投屏</button>
+      <button class="lc-icon-btn" style="width:40px;min-width:40px;height:40px" data-act="app-menu" data-pkg="${a.pkg}" aria-label="${a.name} 更多操作">${icon('more-vertical', 'sm')}</button>
     </div>`).join('');
   }
 
@@ -4205,8 +4191,10 @@ window.LC_OVERLAYS = (function () {
     if (t === 'device-menu') {
       const d = s.devices[ov.idx] || C.DEVICES[0];
       return sheet(`${esc(d.name)}`, `<span class="lc-mono">${esc(d.sub)}</span> · 设备操作`, `
-        ${actionRow('dm-edit-settings', 'sliders', '修改参数配置', '基础行为、投屏画质、电源自动化', `data-idx="${ov.idx}"`)}
+        ${actionRow('dm-edit-settings', 'sliders', '修改配置', '基础行为、投屏画质、电源自动化', `data-idx="${ov.idx}"`)}
         ${actionRow('dm-send-file', 'send', '发送文件到设备', '通过独立通道推送文件到被控存储', `data-idx="${ov.idx}"`)}
+        ${actionRow('dm-install-apk', 'upload', '安装APP', '从本机文件或已安装应用推送到被控安装', `data-idx="${ov.idx}"`)}
+        ${actionRow('dm-resident-demo', 'power', '后台驻留应用', '查看并停止驻留虚拟屏上的后台应用', `data-idx="${ov.idx}"`)}
         ${d.type === 'usb' || d.type === 'wifi' ? actionRow('dm-usb-5555', 'zap', '开启无线 ADB / 端口直连', d.type === 'usb' ? '通过当前 USB 开启 5555 并自动添加无线卡片' : '向被控下发开启网络调试指令', `data-idx="${ov.idx}"`) : ''}
         ${actionRow('dm-reset-res', 'restore', '恢复默认分辨率', '恢复被控端原始屏幕分辨率与密度（支持撤销）', `data-idx="${ov.idx}"`)}
         ${actionRow('dm-clone', 'clone', '克隆设备配置', '复制一份相同参数的新配置卡片', `data-idx="${ov.idx}"`)}
@@ -4220,7 +4208,7 @@ window.LC_OVERLAYS = (function () {
       return sheet(`单应用直投 · ${esc(s.devices[ov.idx] ? s.devices[ov.idx].name : 'Pixel 8 Pro')}`, '选择要独立投屏的应用，立即开启专属虚拟屏', `
         <div class="lc-search" style="margin:0 0 10px">${icon('search', 'sm')}<input type="search" placeholder="搜索应用名称或包名" aria-label="搜索应用" value="${esc(ov.query || '')}" data-input="ov-app-query" />${ov.query ? `<button class="lc-icon-btn" data-act="ov-clear-query" aria-label="清除搜索">${icon('x', 'sm')}</button>` : ''}</div>
         <div data-ov-app-list>${quickAppRows(s, ov.query || '', 'all')}</div>
-      `, `<div class="lc-hint" style="flex:1">共 551 个应用 · 收藏与最近运行优先展示</div><button class="lc-btn outline sm" data-act="quick-app-console">进入完整控制台</button>`);
+      `, `<div class="lc-hint" style="flex:1">共 551 个应用 · 收藏与最近运行优先展示</div><button class="lc-btn outline sm" data-act="quick-app-console">更多投屏方式</button>`);
     }
 
     if (t === 'app-menu') {
@@ -4455,7 +4443,7 @@ window.LC_OVERLAYS = (function () {
       return sheet('扩展投屏', '', `
         <div class="lc-search" style="margin:0 0 8px">${icon('search', 'sm')}<input type="search" placeholder="搜索应用名称或包名" aria-label="搜索应用" value="${esc(ov.query || '')}" data-input="ov-app-query" />${ov.query ? `<button class="lc-icon-btn" data-act="ov-clear-query" aria-label="清除搜索">${icon('x', 'sm')}</button>` : ''}</div>
         <div data-ov-app-list style="max-height:340px;overflow-y:auto">${quickAppRows(s, ov.query || '', 'all')}</div>
-      `, `<div class="lc-hint" style="font-size:11.5px;flex:1">点下方应用直接单投 · 点右上角开启空扩展屏</div>`, { headExtra: headBtn });
+      `, `<div class="lc-hint" style="font-size:11.5px;flex:1">点应用直接单投 · ⋮ 管理应用 · 右上角开启空扩展屏</div>`, { headExtra: headBtn });
     }
 
     if (t === 'update') {
@@ -4565,29 +4553,9 @@ window.LC_META = (function () {
         { sim: 'toggle-landscape-vp', label: '横握主控 · 查看本页横屏专属布局' }
       ]
     },
+
     {
-      id: 'console', num: '02', group: '设备与连接', short: '设备控制台', name: '设备控制台 · 应用与投屏', desc: '模式入口清晰 + APK 工具有文字',
-      summary: '把隐藏在角落图标的安装 APK、参数配置变成带文字的明确按钮；把招牌能力「单应用后台续玩」放到显眼位置；应用行支持搜索、收藏、独立配置徽标与 APK 导入导出。',
-      insights: [
-        { title: '消灭纯图标猜测', tag: '语义明确', tagCls: '', text: '原右上角下载/铅笔小图标改为「安装 APK」「参数配置」双按钮（图标 + 文字），新用户零学习成本。' },
-        { title: '单应用续玩首屏可见', tag: '特性外显', tagCls: 'blue', text: '常驻虚拟屏中运行的 OpenCode 以状态条展示，可直接「继续」回到原进度或结束后台运行，符合低延迟游戏/工具场景心智。' },
-        { title: '应用行主任务与次操作分离', tag: '防误触', tagCls: '', text: '点应用主体即投屏，右侧星标收藏与 ⋮ 菜单各自拥有 48dp 独立热区；独立配置与包名一目了然。' },
-        { title: 'APK 双向工具链闭环', tag: '流程反馈', tagCls: 'amber', text: '安装 APK 支持「本机文件 / 本机应用」双来源并展示实时进度；应用菜单支持导出到本地或拉回本机安装。' }
-      ],
-      before: '安装 APK 与设置仅靠 24px 小图标；551 个应用列表冗长，续玩状态不可见，应用点击与菜单容易混淆。',
-      after: '两种投屏模式卡片 + 双文字按钮；后台驻留状态卡一键继续；搜索、收藏计数、独立配置徽标与进度弹窗完整闭环。',
-      sims: [
-        { sim: 'console-search-demo', label: '演示实时搜索「opencode」', primary: true },
-        { sim: 'console-open-app-menu', label: '打开应用操作菜单（OpenCode）' },
-        { sim: 'console-install-apk', label: '打开「安装 APK」来源弹窗' },
-        { sim: 'console-refresh', label: '模拟应用列表加载骨架屏' },
-        { sim: 'reset-screen', label: '重置本页演示数据' }
-      ,
-        { sim: 'toggle-landscape-vp', label: '横握主控 · 查看本页横屏专属布局' }
-      ]
-    },
-    {
-      id: 'add', num: '03', group: '设备与连接', short: '添加设备（三种方式）', name: '添加设备 · 直连 / 配对 / USB', desc: '分 Tab 收纳 + 渐进披露 + 行内校验',
+      id: 'add', num: '02', group: '设备与连接', short: '添加设备（三种方式）', name: '添加设备 · 直连 / 配对 / USB', desc: '分 Tab 收纳 + 渐进披露 + 行内校验',
       summary: '保留产品「不自动扫描」的原则，将端口直连、Android 11+ 无线调试配对、本机 USB 拆分为三个清晰 Tab；表单标签始终可见，配对支持一键粘贴与 mDNS 自动填入，错误就近提示。',
       insights: [
         { title: '三种连接范式解耦', tag: '渐进披露', tagCls: 'blue', text: '端口直连（5555 固定端口）与原生无线调试（TLS 随机端口 + 配对码）不再混在一屏解释，高级连接端口折叠收纳。' },
@@ -4608,7 +4576,7 @@ window.LC_META = (function () {
       ]
     },
     {
-      id: 'settings', num: '04', group: '投屏与操控', short: '设备参数配置', name: '设备参数配置 · 三组参数页', desc: '互斥单选化 + 档位快捷选择 + 草稿保护',
+      id: 'settings', num: '03', group: '投屏与操控', short: '设备参数配置', name: '设备参数配置 · 三组参数页', desc: '互斥单选化 + 档位快捷选择 + 草稿保护',
       summary: '保持「基础与行为 / 投屏与画质 / 电源操作」三 Tab 结构并保留未保存草稿；将最易配错的互斥 Switch 改为单选列表，编码/帧率/码率提供常用档位 chips 与精细滑杆双输入。',
       insights: [
         { title: '互斥 Switch → 语义单选组', tag: '核心改进', tagCls: 'amber', text: '断开时「息屏 / 锁屏 / 恢复背光」和连接后 ADB「亮屏 / 熄屏」改为 Radio 单选，界面本身杜绝冲突，无需用户记忆互斥规则。' },
@@ -4629,7 +4597,7 @@ window.LC_META = (function () {
       ]
     },
     {
-      id: 'cast', num: '05', group: '投屏与操控', short: '投屏中 · 悬浮控制', name: '投屏中 · 全屏与横屏专属控制台', desc: '竖屏带字磁贴 + 横屏拇指轨与原比例画面',
+      id: 'cast', num: '04', group: '投屏与操控', short: '投屏中 · 悬浮控制', name: '投屏中 · 全屏与横屏专属控制台', desc: '竖屏带字磁贴 + 横屏拇指轨与原比例画面',
       summary: '竖屏采用三组带文字说明的控制磁贴与可暂停 HUD；主控横握时切换为横屏专属架构：被控画面严格等比零拉伸、左右拇指热区控制轨（避让前置挖孔）、右侧分段 Tab 抽屉与游戏触控层。',
       insights: [
         { title: '被控画面零拉伸，三种填充可切换', tag: '横屏核心', tagCls: 'blue', text: '被控 9:20 竖屏画面在横屏中原比例居中，绝不横向拉扁；左右两侧空间留给功能控制区。可切换「原比例 / 等比裁切 / 拉伸对比」，直观验证不变形原则。' },
@@ -4651,7 +4619,7 @@ window.LC_META = (function () {
       ]
     },
     {
-      id: 'windows', num: '06', group: '投屏与操控', short: '小窗 / Mini / 贴边', name: '多形态窗口 · 小窗与 Mini 挂起', desc: '可拖可缩悬浮窗 + 双窗并发 + 闲置半透明',
+      id: 'windows', num: '05', group: '投屏与操控', short: '小窗 / Mini / 贴边', name: '多形态窗口 · 小窗与 Mini 挂起', desc: '可拖可缩悬浮窗 + 双窗并发 + 闲置半透明',
       summary: '在主控桌面环境中真实还原三种形态：可拖动与等比缩放的悬浮小窗（支持双窗并发）、带导航双键的 Mini 悬浮钮，以及贴边窄条与闲置半透明策略。',
       insights: [
         { title: '拖拽阈值防误触', tag: '手势规范', tagCls: '', text: '移动超过 6px 才判定为拖拽，避免点按窗口内按钮时带动整个窗口；拖拽结束后不触发点击。' },
@@ -4670,7 +4638,7 @@ window.LC_META = (function () {
       ]
     },
     {
-      id: 'global', num: '07', group: '配置与工具', short: '全局设置与工具箱', name: '全局设置与工具箱', desc: 'HUD 实时预览 + 导入合并/覆盖 + 缓存来源分析',
+      id: 'global', num: '06', group: '配置与工具', short: '全局设置与工具箱', name: '全局设置与工具箱', desc: 'HUD 实时预览 + 导入合并/覆盖 + 缓存来源分析',
       summary: '把原设置页冗长的开关列表重组为清晰模块：App 内部外观设置（默认自动跟随系统，支持首页快捷面板、设置二级页、投屏面板内入口）、音画同步与语言、HUD 配置、屏幕常亮与备份维护。',
       insights: [
         { title: '主题切换完全在 App 内完成', tag: '外观交互', tagCls: 'green', text: '主路径：设置列表「外观与主题」→ 独立二级页（双机实时预览、三态单选、纯黑 OLED、过渡动效开关、可撤销 Snackbar）；快捷路径：首页顶栏主题图标弹快捷面板，投屏控制面板内也能不中断投屏换肤。' },
@@ -5406,8 +5374,10 @@ window.LC_META = (function () {
         }
         break;
       }
-      case 'open-console': navigate('console'); break;
+      case 'open-console': { const oi = Number(actEl.dataset.idx) || 0; const od = (s.devices || [])[oi]; startCastFlow(frame, 'mirror', od ? od.name : 'Pixel 8 Pro', null); break; }
       case 'device-menu': openOverlay(frame, { type: 'device-menu', idx: Number(actEl.dataset.idx) }); break;
+      case 'dm-install-apk': openOverlay(frame, { type: 'install-apk', step: 'pick' }); break;
+      case 'dm-resident-demo': toast(frame, '后台驻留管理：点击驻留项即可停止对应虚拟屏与应用（演示）'); break;
       case 'quick-extend-open':
         openOverlay(frame, { type: 'extend-pick', idx: Number(actEl.dataset.idx) || 0 });
         break;
@@ -5539,7 +5509,7 @@ window.LC_META = (function () {
           s.castFloatingApp = name; s.panelOpen = false; closeOverlay(frame); renderFrameBody(frame, true);
           toast(frame, `原镜像保持不变，已新建单应用小窗：${name}`);
         } else {
-          const wasAddFromHome = screenId === 'home' || screenId === 'console' || screenId === 'cast';
+          const wasAddFromHome = screenId === 'home' || screenId === 'cast';
           closeOverlay(frame);
           if (screenId === 'cast' && !wasAddFromHome) {
             s.mode = 'app'; s.appName = name; renderFrameBody(frame, true);
@@ -5549,7 +5519,7 @@ window.LC_META = (function () {
         }
         break;
       }
-      case 'quick-app-console': closeOverlay(frame); navigate('console'); break;
+      case 'quick-app-console': { const oqi = (s.overlay && s.overlay.idx) || 0; closeOverlay(frame); openOverlay(frame, { type: 'extend-pick', idx: oqi }); break; }
       case 'ov-clear-query': s.overlay.query = ''; refreshOverlay(frame); { const inp = frame.querySelector('[data-input="ov-app-query"]'); if (inp) inp.focus(); } break;
 
       /* ADD DEVICE */
@@ -5774,7 +5744,7 @@ window.LC_META = (function () {
       case 'win-edge-tap': s.edgeExpanded = !s.edgeExpanded; renderFrameBody(frame, true); break;
       case 'win-multi-toggle': s.multiWindow = !s.multiWindow; s.winMode = 'small'; s.win1Closed = false; renderFrameBody(frame, true); break;
       case 'win-hud-toggle': s.hudOn = !s.hudOn; renderFrameBody(frame, true); break;
-      case 'win-sim-freeze': s.freezeDemoShow = !s.freezeDemoShow; renderFrameBody(frame, true); break;
+      case 'win-sim-freeze': s.freezeDemoMode = ((s.freezeDemoMode || 0) + 1) % 3; renderFrameBody(frame, true); break;
       case 'win-sim-idle': {
         s.idleDim = !s.idleDim;
         renderFrameBody(frame, true);
@@ -6524,7 +6494,7 @@ window.LC_META = (function () {
     grid.innerHTML = '';
     const cards = [
       { id: 'home', label: '首页 · 设备中心', sub: '活跃会话 + 大触控快捷三投' },
-      { id: 'console', label: '设备控制台', sub: '带文字工具入口 + 后台续玩' },
+
       { id: 'add', label: '添加设备抽屉', sub: '三 Tab 解耦 + 行内校验' },
       { id: 'settings', label: '参数配置 · 投屏与画质', sub: '编码卡 + 档位 Chips', patch: st => { st.cfgTab = 'media'; } },
       { id: 'settings', label: '参数配置 · 电源单选', sub: '互斥 Switch → Radio 单选', patch: st => { st.cfgTab = 'power'; } },
