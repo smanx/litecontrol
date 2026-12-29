@@ -36,6 +36,7 @@ import top.saymzx.easycontrol.app.entity.AppData;
 import top.saymzx.easycontrol.app.scrcpy.VideoStats;
 import top.saymzx.easycontrol.app.scrcpy.RemoteStats;
 import top.saymzx.easycontrol.app.client.view.PerfHud;
+import top.saymzx.easycontrol.app.client.view.ScreenFreezeHint;
 import top.saymzx.easycontrol.app.helper.PerfHudItems;
 import top.saymzx.easycontrol.app.entity.Device;
 import top.saymzx.easycontrol.app.entity.MyInterface;
@@ -66,6 +67,21 @@ public class ClientController implements SurfaceHolder.Callback {
   // 远端性能采集线程（低频 3s，按需执行，HUD 关闭或不勾选远端项时不产生开销）
   private volatile boolean remoteCollectStop = false;
   private Thread remoteCollectThread;
+
+  // ===== 熄屏可控（面板保持熄灭 + 系统不落入 Doze）& 画面停滞提示 =====
+  private ScreenOffControlManager screenOffControl;
+  private volatile boolean panelOffHold = false;
+  private volatile long lastRenderedFrameAtMs = 0L;
+  private volatile boolean everRenderedFrame = false;
+  private ScreenFreezeHint freezeHint;
+  private android.view.ViewGroup freezeHintRoot;
+  private final Runnable freezeCheckRunnable = new Runnable() {
+    @Override public void run() {
+      if (closed) return;
+      refreshFreezeHint();
+      AppData.uiHandler.postDelayed(this, 1000L);
+    }
+  };
 
   // 网络传输速率（Mbps），由 ScrcpyPlayer 每秒更新
   public void setBitrate(double mbps) {
@@ -133,6 +149,32 @@ public class ClientController implements SurfaceHolder.Callback {
     remoteCollectThread = new Thread(this::remoteCollectLoop, "easycontrol-remote-stats");
     remoteCollectThread.setDaemon(true);
     remoteCollectThread.start();
+    lastRenderedFrameAtMs = System.currentTimeMillis();
+    startScreenOffControlIfNeeded();
+    AppData.uiHandler.postDelayed(freezeCheckRunnable, 1500L);
+  }
+
+  /**
+   * 熄屏可控保持：
+   * - 连接时配置了「连接时关闭背光」或被控物理面板在连接前本来就是熄的：进入 off 模式，保持物理面板 powerMode=Off（不亮屏），
+   *   同时由设备端 helper 周期对 display 0 刷 userActivity 防止系统掉 Doze，息屏下触控持续有效。
+   * - 其它情况进入 awake 模式（只刷 userActivity 防 Doze、不改面板亮灭）；非镜像（虚拟屏）会话必开，解决服务端 keep_active
+   *   只刷虚拟屏 displayId 导致主屏超时 Doze、触控被系统丢弃的问题。
+   */
+  private void startScreenOffControlIfNeeded() {
+    boolean initialPanelOff = device.lightOffOnConnect;
+    try {
+      if (!initialPanelOff && clientStream != null && clientStream.getScrcpyStream() != null) {
+        initialPanelOff = !clientStream.getScrcpyStream().initialScreenOn;
+      }
+    } catch (Exception ignored) {}
+    panelOffHold = initialPanelOff;
+    boolean isMirror = device.castMode == top.saymzx.easycontrol.app.entity.CastMode.MIRROR;
+    if (!initialPanelOff && isMirror) return; // 主屏镜像时服务端 keep_active 本就刷 display 0
+    try {
+      screenOffControl = new ScreenOffControlManager(device, initialPanelOff ? "off" : "awake");
+      screenOffControl.start();
+    } catch (Exception ignored) {}
   }
 
   public void handleAction(String action, ByteBuffer byteBuffer, int delay) {
@@ -159,15 +201,26 @@ public class ClientController implements SurfaceHolder.Callback {
           clientStream.writeToMain(ControlPacket.createPowerKeyEvent());
           break;
         case "buttonWake":
+          panelOffHold = false;
+          if (screenOffControl != null) screenOffControl.setPanelOff(false);
           clientStream.writeToMain(ControlPacket.createPowerEvent(1));
           break;
         case "buttonLock":
           clientStream.writeToMain(ControlPacket.createPowerEvent(0));
           break;
         case "buttonLight":
+          panelOffHold = false;
+          if (screenOffControl != null) screenOffControl.setPanelOff(false);
           clientStream.writeToMain(ControlPacket.createLightEvent(Display.STATE_ON));
           break;
         case "buttonLightOff":
+          panelOffHold = true;
+          if (screenOffControl == null) {
+            screenOffControl = new ScreenOffControlManager(device, "off");
+            screenOffControl.start();
+          } else {
+            screenOffControl.setPanelOff(true);
+          }
           clientStream.writeToMain(ControlPacket.createLightEvent(Display.STATE_UNKNOWN));
           break;
         case "buttonBack":
@@ -273,6 +326,8 @@ public class ClientController implements SurfaceHolder.Callback {
   public void onVideoFrameRendered() {
     // 每渲染一帧统计一次 FPS（由解码输出回调驱动，替代 TextureView 回调）。
     // 不与方法级 synchronized 共用监视器：解码输出回调只做极轻量的计数，不能被 UI 视图切换卡住。
+    everRenderedFrame = true;
+    lastRenderedFrameAtMs = System.currentTimeMillis();
     boolean postUpdate = false;
     synchronized (fpsLock) {
       fpsFrameCount++;
@@ -286,7 +341,10 @@ public class ClientController implements SurfaceHolder.Callback {
         postUpdate = true;
       }
     }
-    if (postUpdate) AppData.uiHandler.post(this::updatePerfText);
+    if (postUpdate) AppData.uiHandler.post(() -> {
+      updatePerfText();
+      refreshFreezeHint();
+    });
   }
 
   public Device getDevice() {
@@ -562,6 +620,7 @@ public class ClientController implements SurfaceHolder.Callback {
   }
 
   private synchronized void hide() {
+    AppData.uiHandler.post(this::detachFreezeHintInternal);
     if (fullView != null) AppData.uiHandler.post(fullView::hide);
     fullView = null;
     if (smallView != null) AppData.uiHandler.post(smallView::hide);
@@ -595,6 +654,9 @@ public class ClientController implements SurfaceHolder.Callback {
 
   public void close() {
     closed = true;
+    if (screenOffControl != null) screenOffControl.stop();
+    AppData.uiHandler.removeCallbacks(freezeCheckRunnable);
+    AppData.uiHandler.post(this::detachFreezeHintInternal);
     // 关闭投屏时恢复远端键盘策略/输入法，避免被控端后续本地操作键盘不弹
     try { KeyboardImeHelper.restoreMirror(device, this); } catch (Exception ignored) {}
     hide();
@@ -787,6 +849,56 @@ public class ClientController implements SurfaceHolder.Callback {
         Client.sendAction(device.uuid, "close", ByteBuffer.wrap(err), 0);
       }
     });
+  }
+
+
+
+  public void attachFreezeHint(android.view.ViewGroup root) {
+    if (root == null) return;
+    AppData.uiHandler.post(() -> {
+      if (closed) return;
+      if (freezeHint != null && freezeHint.getParent() == root) {
+        lastRenderedFrameAtMs = System.currentTimeMillis();
+        refreshFreezeHint();
+        return;
+      }
+      detachFreezeHintInternal();
+      freezeHintRoot = root;
+      lastRenderedFrameAtMs = System.currentTimeMillis();
+      freezeHint = new ScreenFreezeHint(root.getContext(), surfaceView);
+      root.addView(freezeHint);
+      refreshFreezeHint();
+    });
+  }
+
+  public void detachFreezeHint(android.view.ViewGroup root) {
+    AppData.uiHandler.post(() -> {
+      if (freezeHintRoot == null || root == freezeHintRoot) detachFreezeHintInternal();
+    });
+  }
+
+  private void detachFreezeHintInternal() {
+    if (freezeHint != null) {
+      try {
+        if (freezeHint.getParent() instanceof android.view.ViewGroup)
+          ((android.view.ViewGroup) freezeHint.getParent()).removeView(freezeHint);
+      } catch (Exception ignored) {
+      }
+      freezeHint = null;
+    }
+    freezeHintRoot = null;
+  }
+
+  private void refreshFreezeHintAsync() {
+    AppData.uiHandler.post(this::refreshFreezeHint);
+  }
+
+  private void refreshFreezeHint() {
+    if (freezeHint == null || closed) return;
+    boolean stalled = (viewMode == 2 || viewMode == 3) && everRenderedFrame
+      && (System.currentTimeMillis() - lastRenderedFrameAtMs > 3500L);
+    freezeHint.showAlert(stalled);
+    if (stalled) freezeHint.updatePosition();
   }
 
   private void createTouchPacket(MotionEvent event, int action, int i) {

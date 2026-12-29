@@ -30,6 +30,10 @@
   <string name="ui_empty_devices_hint">添加局域网内开启无线调试的手机，或插入 USB 设备</string>
   <string name="ui_quick_mirror">镜像</string>
   <string name="ui_quick_extend">扩展屏</string>
+  <string name="ui_quick_extend_cast">扩展投屏</string>
+  <string name="ui_extend_blank_btn">空扩展屏</string>
+  <string name="ui_extend_app_title">单应用投屏</string>
+  <string name="ui_extend_app_detail">挑选被控端应用，单独窗口投屏</string>
   <string name="ui_casting_badge">投屏中</string>
   <string name="ui_session_open">打开</string>
   <string name="ui_session_close">关闭</string>
@@ -375,6 +379,10 @@
   <string name="ui_hud_sw">软解</string>
 
   <!-- 音画同步设置 -->
+  <!-- 画面冻结提示 -->
+  <string name="ui_freeze_stall_title">画面暂时未更新</string>
+  <string name="ui_freeze_stall_sub">点按画面重试</string>
+
   <string name="ui_section_av_sync">音画同步</string>
   <string name="set_av_sync">画面跟随声音</string>
   <string name="set_av_sync_detail">以声音播放进度为准自动对齐画面：落后就丢帧追上，提前则按节奏送显，消除音画不同步和延迟越积越多</string>

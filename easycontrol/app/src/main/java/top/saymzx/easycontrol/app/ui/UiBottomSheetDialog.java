@@ -136,6 +136,17 @@ public class UiBottomSheetDialog {
 
   public UiBottomSheetDialog setTitle(CharSequence title) { b.title.setText(title); return this; }
 
+  /** 在标题栏右侧、关闭按钮左侧插入紧凑操作按钮（不新增独立行，不占垂直空间）。 */
+  public UiBottomSheetDialog addHeaderAction(View view) {
+    if (view == null) return this;
+    ViewGroup parent = (ViewGroup) b.closeButton.getParent();
+    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    lp.setMarginEnd(UiTheme.dp(context, 4f));
+    parent.addView(view, parent.indexOfChild(b.closeButton), lp);
+    return this;
+  }
+
   public UiBottomSheetDialog setSubtitle(CharSequence subtitle) {
     if (subtitle == null || subtitle.length() == 0) b.subtitle.setVisibility(View.GONE);
     else { b.subtitle.setText(subtitle); b.subtitle.setVisibility(View.VISIBLE); }

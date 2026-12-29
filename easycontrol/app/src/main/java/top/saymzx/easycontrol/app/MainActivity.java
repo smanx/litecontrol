@@ -160,18 +160,9 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     if (deviceListAdapter != null) deviceListAdapter.setSortMode(enabled);
     binding.sortActionButton.setContentDescription(getString(enabled ? R.string.ui_sort_confirm : R.string.ui_sort));
     binding.sortActionButton.setImageResource(enabled ? R.drawable.ui_ic_check : R.drawable.ui_ic_sort);
-    if (enabled) {
-      binding.sortActionButton.setColorFilter(android.graphics.Color.WHITE);
-      binding.sortActionButton.setBackground(UiTheme.ripple(UiTheme.primary(this), UiTheme.dp(this, 10f), 0x33FFFFFF));
-      binding.sortActionButton.animate().cancel();
-      binding.sortActionButton.setScaleX(0.78f);
-      binding.sortActionButton.setScaleY(0.78f);
-      binding.sortActionButton.animate().scaleX(1f).scaleY(1f).setDuration(220)
-        .setInterpolator(new android.view.animation.OvershootInterpolator(2.2f)).start();
-    } else {
-      binding.sortActionButton.setColorFilter(UiTheme.primaryText(this));
-      binding.sortActionButton.setBackground(UiTheme.rippleBorderless(UiTheme.color(this, R.color.ui_ripple_neutral)));
-    }
+    // 确认态保持与排序态一致的透明无边框图标样式：仅把紫色排序图标换成同色对勾，不刷实心色块、不抢占视觉
+    binding.sortActionButton.setColorFilter(UiTheme.primaryText(this));
+    binding.sortActionButton.setBackground(UiTheme.rippleBorderless(UiTheme.color(this, R.color.ui_ripple_neutral)));
     binding.sortHintText.setVisibility(enabled ? View.VISIBLE : View.GONE);
     renderFilterChips();
   }

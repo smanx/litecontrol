@@ -68,7 +68,7 @@ public final class SocketByteStream implements ByteStream {
   }
 
   @Override
-  public void write(ByteBuffer data) throws Exception {
+  public synchronized void write(ByteBuffer data) throws Exception {
     if (closed) throw new IOException("stream closed");
     if (data == null || !data.hasRemaining()) return;
     if (data.hasArray()) {

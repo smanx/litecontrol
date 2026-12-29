@@ -324,19 +324,21 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
     b.quickActions.setVisibility(sortMode ? View.GONE : View.VISIBLE);
     UiButtons.applyContainerStyle(b.btnMirror, UiButtons.QUICK_PRIMARY);
     UiButtons.applyContainerStyle(b.btnExtend, UiButtons.QUICK);
-    UiButtons.applyContainerStyle(b.btnApp, UiButtons.QUICK);
     b.btnMirrorLabel.setTextColor(UiTheme.primaryText(ctx));
     b.btnExtendLabel.setTextColor(UiTheme.text(ctx));
-    b.btnAppLabel.setTextColor(UiTheme.text(ctx));
     b.btnMirrorIcon.setColorFilter(UiTheme.primaryText(ctx));
     b.btnExtendIcon.setColorFilter(UiTheme.textSecondary(ctx));
-    b.btnAppIcon.setColorFilter(UiTheme.textSecondary(ctx));
+    b.btnExtendArrow.setColorFilter(UiTheme.textSecondary(ctx));
 
     b.btnMirror.setOnClickListener(v -> launchMode(device, CastMode.MIRROR));
-    b.btnExtend.setOnClickListener(v -> launchMode(device, CastMode.EXTEND));
-    b.btnApp.setOnClickListener(v -> {
-      QuickSwitchAppDialog.show(activity, device, false, (pkg, name) -> launchApp(device, pkg, name));
-    });
+    b.btnExtend.setOnClickListener(v -> showExtendModeSheet(device));
+  }
+
+  /** 扩展投屏融合入口：只弹一个弹框，顶部空扩展屏、下方直接应用列表，点任意项一键启动。 */
+  private void showExtendModeSheet(Device device) {
+    QuickSwitchAppDialog.showForExtend(activity, device, false,
+      () -> launchMode(device, CastMode.EXTEND),
+      (pkg, name) -> launchApp(device, pkg, name));
   }
 
   private void moveDevice(Device target, int delta) {

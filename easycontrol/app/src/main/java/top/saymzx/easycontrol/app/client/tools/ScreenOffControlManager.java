@@ -1,0 +1,126 @@
+package top.saymzx.easycontrol.app.client.tools;
+
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+
+import top.saymzx.easycontrol.app.BuildConfig;
+import top.saymzx.easycontrol.app.R;
+import top.saymzx.easycontrol.app.adb.Adb;
+import top.saymzx.easycontrol.app.buffer.BufferStream;
+import top.saymzx.easycontrol.app.entity.AppData;
+import top.saymzx.easycontrol.app.entity.Device;
+
+/**
+ * 「熄屏可控」会话级管理器：
+ * - 使用独立临时 ADB 连接推送 easycontrol_server jar 并以持续 shell（exec app_process）运行 ScreenOffControlHelper。
+ * - off 模式：保持物理面板 powerMode=Off（熄屏）+ 对 display 0 刷 userActivity 防 Doze，触控在息屏下可用。
+ * - awake 模式：只刷 userActivity 防 Doze、不动面板（用户点「亮背光/唤醒」时切换）。
+ * - 生命周期：断开投屏 close() 关闭 shell 流后，helper 收到 stdin EOF 立即退出（adbd 同时回收 shell 子进程），绝不残留。
+ */
+public final class ScreenOffControlManager {
+  private final Device device;
+  private final Object lock = new Object();
+  private volatile boolean stopped = false;
+  private volatile String mode;
+  private Adb adb;
+  private BufferStream shell;
+  private String jarPath;
+
+  public ScreenOffControlManager(Device device, String initialMode) {
+    this.device = device;
+    this.mode = initialMode != null ? initialMode : "awake";
+  }
+
+  public String getMode() {
+    return mode;
+  }
+
+  public void start() {
+    Thread t = new Thread(this::runInternal, "lc-screenoff-start");
+    t.setDaemon(true);
+    t.start();
+  }
+
+  private void runInternal() {
+    Adb localAdb = null;
+    BufferStream localShell = null;
+    try {
+      Adb a = null;
+      for (int i = 0; i < 3 && !stopped; i++) {
+        try {
+          a = AdbTools.newAdb(device, AdbTools.CAST_ADB_MAX_DATA, AdbTools.CAST_TCP_BUFFER);
+          break;
+        } catch (Exception e) {
+          try { Thread.sleep(500L); } catch (InterruptedException ignored) { break; }
+        }
+      }
+      if (a == null || stopped) return;
+      localAdb = a;
+      final String path = "/data/local/tmp/lc_keepoff_helper_" + BuildConfig.VERSION_CODE + ".jar";
+      String tmpPath = path + "." + (System.currentTimeMillis() % 1000000) + ".tmp";
+      a.runAdbCmd("rm -f " + tmpPath);
+      a.pushFile(AppData.applicationContext.getResources().openRawResource(R.raw.easycontrol_server), tmpPath, null);
+      // 原子 mv 到固定版本路径：正在运行的旧实例继续持有原 inode 不受影响，也不会在 /data/local/tmp 堆积会话临时文件
+      a.runAdbCmd("mv -f " + tmpPath + " " + path);
+      if (stopped) {
+        closeQuietly(localShell, a);
+        return;
+      }
+      BufferStream sh = a.getShell();
+      localShell = sh;
+      String cmd = "CLASSPATH=" + path + " exec app_process / top.saymzx.easycontrol.server.helper.ScreenOffControlHelper "
+        + mode + "\n";
+      sh.write(ByteBuffer.wrap(cmd.getBytes(StandardCharsets.UTF_8)));
+      synchronized (lock) {
+        if (stopped) {
+          closeQuietly(localShell, a);
+          return;
+        }
+        adb = localAdb;
+        shell = localShell;
+        jarPath = path;
+      }
+      android.util.Log.i("Easycontrol_keepoff", "started mode=" + mode + " for " + device.address);
+    } catch (Exception e) {
+      android.util.Log.w("Easycontrol_keepoff", "start failed: " + e);
+      closeQuietly(localShell, localAdb);
+    }
+  }
+
+  public void setPanelOff(boolean panelOff) {
+    setMode(panelOff ? "off" : "awake");
+  }
+
+  public void setMode(String newMode) {
+    if (newMode == null) return;
+    boolean changed = !newMode.equals(mode);
+    mode = newMode;
+    if (!changed && newMode.equals("awake")) return;
+    synchronized (lock) {
+      try {
+        if (shell != null && !stopped) {
+          shell.write(ByteBuffer.wrap((newMode + "\n").getBytes(StandardCharsets.UTF_8)));
+        }
+      } catch (Exception ignored) {
+      }
+    }
+  }
+
+  public void stop() {
+    stopped = true;
+    synchronized (lock) {
+      closeQuietly(shell, adb);
+      shell = null;
+      adb = null;
+    }
+  }
+
+  private static void closeQuietly(BufferStream s, Adb a) {
+    if (s != null) {
+      try { s.close(); } catch (Exception ignored) {}
+    }
+    if (a != null) {
+      try { a.close(); } catch (Exception ignored) {}
+    }
+  }
+}

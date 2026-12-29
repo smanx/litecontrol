@@ -456,6 +456,7 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
     setKeyEvent();
     // 更新textureView
     activityFullBinding.textureViewLayout.addView(clientController.getTextureView(), 0);
+    clientController.attachFreezeHint((android.view.ViewGroup) activityFullBinding.getRoot());
     activityFullBinding.textureViewLayout.post(this::updateMaxSize);
     // 性能信息 HUD：覆盖在投屏画面顶部，可拖动，样式/开关由全局设置控制
     perfHud = new PerfHud(this);
@@ -573,6 +574,7 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
   @Override
   protected void onDestroy() {
     try { unregisterReceiver(screenOffReceiver); } catch (Exception ignored) {}
+    if (clientController != null) clientController.detachFreezeHint((android.view.ViewGroup) activityFullBinding.getRoot());
     super.onDestroy();
   }
 
@@ -653,6 +655,7 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
   protected void onResume() {
     super.onResume();
     screenOffPause = false;
+    if (clientController != null) clientController.attachFreezeHint((android.view.ViewGroup) activityFullBinding.getRoot());
     try {
       top.saymzx.easycontrol.app.helper.ScreenOnManager.start(top.saymzx.easycontrol.app.helper.ScreenOnManager.MODE_FULL);
     } catch (Exception ignored) {}

@@ -38,19 +38,69 @@ public final class QuickSwitchAppDialog {
   }
 
   public static void show(Context context, Device device, boolean overlayWindow, OnAppSelected onSelected) {
+    showInternal(context, device, overlayWindow, null, onSelected);
+  }
+
+  /** 首页「扩展投屏」融合入口：标题栏右侧带「空扩展屏」紧凑按钮，下方直接是带搜索/收藏/最近的应用列表。 */
+  public static void showForExtend(Context context, Device device, boolean overlayWindow,
+                                   Runnable onBlankExtend, OnAppSelected onSelected) {
+    showInternal(context, device, overlayWindow, onBlankExtend, onSelected);
+  }
+
+  private static void showInternal(Context context, Device device, boolean overlayWindow,
+                                   final Runnable onBlankExtend, OnAppSelected onSelected) {
     if (context == null || device == null) return;
+    final boolean extendEntryMode = onBlankExtend != null;
     // 收藏/最近/APP 配置按真实设备 uuid 存储；当前投屏实例 uuid 是多实例随机值
     final String storeUuid = device.getOriginUuid();
     final LayoutInflater inflater = LayoutInflater.from(context);
     final DialogQuickSwitchAppBinding binding = DialogQuickSwitchAppBinding.inflate(inflater);
     final UiBottomSheetDialog sheet = new UiBottomSheetDialog(context, overlayWindow)
-      .setTitle(context.getString(R.string.switch_app_title));
+      .setTitle(context.getString(extendEntryMode ? R.string.ui_quick_extend_cast : R.string.switch_app_title));
 
     // 弹窗外框自带标题与背景，内部只保留搜索框与列表区域
     binding.qsTitle.setVisibility(View.GONE);
     binding.getRoot().setBackgroundColor(0);
     int pad = UiTheme.dp(context, 6f);
     binding.getRoot().setPadding(0, pad, 0, 0);
+
+    // 扩展投屏模式：「空扩展屏」做成标题栏右侧内嵌小胶囊按钮（图标+短文字），不再单独占一行；点击直接开启空扩展屏小窗
+    if (extendEntryMode) {
+      android.widget.LinearLayout pill = new android.widget.LinearLayout(context);
+      pill.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+      pill.setGravity(android.view.Gravity.CENTER);
+      pill.setPadding(UiTheme.dp(context, 10f), UiTheme.dp(context, 6f),
+        UiTheme.dp(context, 11f), UiTheme.dp(context, 6f));
+      pill.setMinimumHeight(UiTheme.dp(context, 32f));
+      pill.setBackground(UiTheme.rippleStroke(UiTheme.primarySoft(context), UiTheme.dp(context, 16f),
+        UiTheme.primaryBorder(context), UiTheme.strokePx(context, 1f),
+        UiTheme.color(context, R.color.ui_ripple_neutral)));
+      pill.setContentDescription(context.getString(R.string.ui_extend_blank_btn));
+
+      android.widget.ImageView iconIv = new android.widget.ImageView(context);
+      iconIv.setImageResource(R.drawable.ui_ic_extend);
+      iconIv.setColorFilter(UiTheme.primaryText(context));
+      iconIv.setScaleType(android.widget.ImageView.ScaleType.CENTER_INSIDE);
+      android.widget.LinearLayout.LayoutParams ivLp = new android.widget.LinearLayout.LayoutParams(
+        UiTheme.dp(context, 15f), UiTheme.dp(context, 15f));
+      ivLp.setMarginEnd(UiTheme.dp(context, 5f));
+      pill.addView(iconIv, ivLp);
+
+      android.widget.TextView labelTv = new android.widget.TextView(context);
+      labelTv.setText(R.string.ui_extend_blank_btn);
+      labelTv.setTextSize(12.5f);
+      labelTv.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+      labelTv.setTextColor(UiTheme.primaryText(context));
+      labelTv.setSingleLine(true);
+      pill.addView(labelTv);
+
+      pill.setOnClickListener(v -> {
+        sheet.dismiss();
+        if (onBlankExtend != null) onBlankExtend.run();
+      });
+      top.saymzx.easycontrol.app.ui.UiButtons.applyPressFeedback(pill, 0.96f);
+      sheet.addHeaderAction(pill);
+    }
 
     final List<String> allPackages = new ArrayList<>();
     final Map<String, String> nameOfPkg = new HashMap<>();

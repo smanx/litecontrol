@@ -198,6 +198,7 @@ public class SmallView extends ViewOutlineProvider {
     registerOverlay(smallView.getRoot());
     topOverlay = new java.lang.ref.WeakReference<>(smallView.getRoot()); // 新显示的窗口即顶层
     smallView.textureViewLayout.addView(clientController.getTextureView(), 0);
+    clientController.attachFreezeHint(smallView.getRoot());
     // 性能信息 HUD：覆盖在投屏画面顶部，可拖动；SmallView 对象复用，仅重新挂载并注册
     if (perfHud == null) perfHud = new PerfHud(AppData.applicationContext);
     perfHud.attach(smallView.getRoot(), true, smallView.body);
@@ -210,6 +211,7 @@ public class SmallView extends ViewOutlineProvider {
 
   public void hide() {
     if (device == null || clientController == null) return;
+    clientController.detachFreezeHint(smallView.getRoot());
     try {
       if (perfHud != null) {
         clientController.unregisterPerfHud(perfHud);
