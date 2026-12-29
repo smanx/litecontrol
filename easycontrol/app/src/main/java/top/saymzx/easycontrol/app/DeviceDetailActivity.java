@@ -482,8 +482,6 @@ public class DeviceDetailActivity extends top.saymzx.easycontrol.app.ui.LcActivi
     }
 
     UiCardGroup runtime = addSection(page, getString(R.string.ui_cfg_runtime_section), R.drawable.ui_ic_mirror);
-    addSwitch(runtime, R.string.device_show_nav_bar_on_connect, R.string.device_show_nav_bar_on_connect_detail,
-      device.showNavBarOnConnect, v -> device.showNavBarOnConnect = v);
     addSwitch(runtime, R.string.device_change_to_full_on_connect, R.string.device_change_to_full_on_connect_detail,
       device.changeToFullOnConnect, v -> device.changeToFullOnConnect = v);
     addSwitch(runtime, R.string.device_keep_wake_on_running, R.string.device_keep_wake_on_running_detail,

@@ -147,7 +147,7 @@ public class ClientController implements SurfaceHolder.Callback {
 
   public ClientController(Device device, ClientStream clientStream, MyInterface.MyFunction handle) {
     this.device = device;
-    this.navBarShown = device.showNavBarOnConnect;
+    this.navBarShown = true; // 悬浮导航胶囊默认常驻显示，不再由「打开导航栏显示」开关控制
     this.clientStream = clientStream;
     this.handle = handle;
     mainThread.start();
@@ -769,6 +769,20 @@ public class ClientController implements SurfaceHolder.Callback {
   // 最小尺寸下限取固定短边 minSmallShortEdgeDp（96dp，约为顶栏两枚按钮+边距的最小舒适宽度），不再锁死为初始小窗宽度。
   private static final float minSmallShortEdgeDp = 96f;
 
+  // 小窗画面允许的最大宽高（像素）：保证含 20dp 外边距的窗口根宽高都严格小于物理屏幕可用范围，
+  // 避免 SurfaceView 底层 surface 超出屏幕/父窗口后被 WindowManager/SurfaceFlinger 强裁、卡死放大或比例变形。
+  public static Pair<Integer, Integer> getSmallWindowMaxPictureSize() {
+    android.util.DisplayMetrics dm = PublicTools.getScreenSize();
+    int statusBarH = PublicTools.dp2px(24f);
+    try {
+      int rid = AppData.applicationContext.getResources().getIdentifier("status_bar_height", "dimen", "android");
+      if (rid > 0) statusBarH = AppData.applicationContext.getResources().getDimensionPixelSize(rid);
+    } catch (Throwable ignored) {}
+    int maxW = dm.widthPixels - PublicTools.dp2px(56f); // 左右各留足外边距与屏幕呼吸空间
+    int maxH = dm.heightPixels - statusBarH - PublicTools.dp2px(72f);
+    return new Pair<>(Math.max(PublicTools.dp2px(160f), maxW), Math.max(PublicTools.dp2px(220f), maxH));
+  }
+
   private void setSmallWindowSize(ByteBuffer byteBuffer) {
     int width = byteBuffer.getInt();
     int height = byteBuffer.getInt();
@@ -777,16 +791,19 @@ public class ClientController implements SurfaceHolder.Callback {
     final int minEdge = PublicTools.dp2px(minSmallShortEdgeDp);
     // 拖拽自适应：宽高独立（不等比），直接用传入的宽高（虚拟屏分辨率会同步跟随），下限 96dp
     boolean dragResize = device.dragResize && device.castMode != top.saymzx.easycontrol.app.entity.CastMode.MIRROR;
+    Pair<Integer, Integer> maxPic = getSmallWindowMaxPictureSize();
     if (dragResize) {
-      finalWidth = Math.max(width, minEdge);
-      finalHeight = Math.max(height > 0 ? height : width, minEdge);
+      finalWidth = Math.min(Math.max(width, minEdge), maxPic.first);
+      finalHeight = Math.min(Math.max(height > 0 ? height : width, minEdge), maxPic.second);
     } else if (videoSize != null && videoSize.first > 0 && videoSize.second > 0) {
       float ratio = (float) videoSize.first / videoSize.second;
-      // 短边不小于 minEdge：横屏视频短边是高度(minW=minEdge/ratio)，竖屏视频短边是宽度(minW=minEdge)
+      // 短边不小于 minEdge，同时宽高都不超过屏幕可容纳最大画面（超出时严格按原比例收敛宽度）
       int minW = ratio >= 1f ? Math.round(minEdge / ratio) : minEdge;
-      width = Math.max(width, minW);
+      int maxW = Math.min(maxPic.first, Math.round(maxPic.second * ratio));
+      maxW = Math.max(minW, maxW);
+      width = Math.min(Math.max(width, minW), maxW);
       finalWidth = width;
-      finalHeight = (int) (width / ratio);
+      finalHeight = Math.round(width / ratio);
     } else {
       finalWidth = Math.max(width, 1);
       finalHeight = Math.max(height > 0 ? height : finalWidth, 1);

@@ -83,6 +83,8 @@ public class CastControlPanel {
   private final TileRefs lightTile;
   private TileRefs autoRotateTile;
   private TileRefs quickSwitchTile;
+  private LinearLayout groupNavBoxRef;
+  private boolean navGroupHidden = false;
 
   /** 按面板实例隐藏/显示「快速切换」磁贴（GONE 不占行内空间）；默认显示不影响其它宿主面板。 */
   public void setQuickSwitchTileVisible(boolean visible) {
@@ -92,6 +94,12 @@ public class CastControlPanel {
   /** 按面板实例隐藏/显示「转单应用」磁贴（默认保持原样，不影响小窗等其它面板）。 */
   public void setToAppTileVisible(boolean visible) {
     if (appTile != null) appTile.root.setVisibility(visible ? View.VISIBLE : View.GONE);
+  }
+
+  /** 按面板实例隐藏整个「导航与应用」分组（小窗已有常驻悬浮胶囊，无需菜单底部这一行）。 */
+  public void setNavGroupVisible(boolean visible) {
+    navGroupHidden = !visible;
+    if (groupNavBoxRef != null) groupNavBoxRef.setVisibility(visible ? View.VISIBLE : View.GONE);
   }
 
   public CastControlPanel(Context context, Device device, boolean fullMode, Listener listener) {
@@ -227,6 +235,7 @@ public class CastControlPanel {
 
     // ===== 分组 3：导航与应用 =====
     LinearLayout groupNavBox = new LinearLayout(context);
+    groupNavBoxRef = groupNavBox;
     groupNavBox.setOrientation(LinearLayout.VERTICAL);
     if (!landscape) addGroupLabel(groupNavBox, R.string.ui_panel_group_nav, "");
     LinearLayout row3 = landscape ? addGridRow(groupNavBox) : addRow(groupNavBox, context);
@@ -272,13 +281,13 @@ public class CastControlPanel {
       seg.setOnSelectedListener(idx -> {
         groupWinBox.setVisibility(idx == 0 ? View.VISIBLE : View.GONE);
         groupDevBox.setVisibility(idx == 1 ? View.VISIBLE : View.GONE);
-        groupNavBox.setVisibility(idx == 2 ? View.VISIBLE : View.GONE);
+        groupNavBox.setVisibility(idx == 2 && !navGroupHidden ? View.VISIBLE : View.GONE);
       });
       rootView.addView(groupWinBox);
       rootView.addView(groupDevBox);
       rootView.addView(groupNavBox);
       groupDevBox.setVisibility(View.GONE);
-      groupNavBox.setVisibility(View.GONE);
+      groupNavBox.setVisibility(navGroupHidden ? View.GONE : View.GONE);
     }
 
     // 面板 attach 时启动每秒实时统计刷新，detach（关闭/重建面板）时移除，不驻留后台帧开销

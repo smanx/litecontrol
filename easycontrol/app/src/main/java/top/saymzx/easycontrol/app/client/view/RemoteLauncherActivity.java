@@ -315,9 +315,26 @@ public class RemoteLauncherActivity extends LcActivity {
     boolean land = dm.widthPixels > dm.heightPixels;
     int screenW = b.getRoot().getWidth() > 0 ? b.getRoot().getWidth() : dm.widthPixels;
     int screenH = b.getRoot().getHeight() > 0 ? b.getRoot().getHeight() : dm.heightPixels;
-    recentCardW = Math.max(UiTheme.dp(this, 170f), Math.min(UiTheme.dp(this, 300f), (int) (screenW * (land ? 0.34f : 0.66f))));
-    int availH = Math.max(UiTheme.dp(this, 140f), screenH - UiTheme.dp(this, 112f));
-    recentCardH = (int) (availH * 0.88f);
+    // 先定卡片高度预算（避开顶部标题与底部悬浮胶囊），再按视频原始比例反推预览宽高与卡片总宽，
+    // 使预览框宽高比与截图完全一致（FIT_CENTER 不裁状态栏/标题，衔接自然）
+    // 以投屏层竖直中线为基准计算对称可用高度（上方避开标题栏、下方避开悬浮胶囊且上下边距对称）
+    int layerH = b.recentsLayer.getHeight() > 0 ? b.recentsLayer.getHeight() : screenH;
+    int topHdrH = (b.recentsLayer.getChildCount() > 0 && b.recentsLayer.getChildAt(0).getHeight() > 0)
+      ? b.recentsLayer.getChildAt(0).getHeight() : UiTheme.dp(this, 52f);
+    float centerY = layerH / 2f;
+    int distUp = Math.round(centerY - topHdrH) - UiTheme.dp(this, 12f);
+    int distDown = Math.round((layerH - UiTheme.dp(this, 60f)) - centerY) - UiTheme.dp(this, 12f);
+    int maxSymmetricH = 2 * Math.max(UiTheme.dp(this, 120f), Math.min(distUp, distDown));
+    int availH = Math.max(UiTheme.dp(this, 160f), screenH - UiTheme.dp(this, 112f));
+    int chBudget = Math.min((int) (availH * 0.88f), maxSymmetricH);
+    float ratio = recentStreamRatio();
+    int headerH = UiTheme.dp(this, 42f), ix = UiTheme.dp(this, 8f), it = UiTheme.dp(this, 3f), ib = UiTheme.dp(this, 8f);
+    int ph = Math.max(UiTheme.dp(this, 120f), chBudget - headerH - it - ib);
+    int pw = Math.round(ph * ratio);
+    int maxW = Math.min(UiTheme.dp(this, 300f), (int) (screenW * (land ? 0.34f : 0.62f)));
+    if (pw + ix * 2 > maxW) { pw = maxW - ix * 2; ph = Math.round(pw / ratio); }
+    recentCardW = Math.max(UiTheme.dp(this, 140f), pw + ix * 2);
+    recentCardH = headerH + it + ph + ib;
     if (recentAdapter != null) recentAdapter.notifyDataSetChanged();
     updateRecentListPadding();
   }
@@ -326,9 +343,29 @@ public class RemoteLauncherActivity extends LcActivity {
     if (b == null || b.recentList == null) return;
     int rvW = b.recentList.getWidth() > 0 ? b.recentList.getWidth() : b.getRoot().getWidth();
     if (rvW <= 0 || recentCardW <= 0) return;
-    int side = Math.max(0, (rvW - recentCardW) / 2);
+    int itemM = UiTheme.dp(this, 7f); // 与卡片左右对称外边距一致，槽位宽 = 卡宽 + 2*itemM
+    int side = Math.max(0, (rvW - (recentCardW + itemM * 2)) / 2);
     if (b.recentList.getPaddingLeft() != side || b.recentList.getPaddingRight() != side) {
       b.recentList.setPadding(side, b.recentList.getPaddingTop(), side, b.recentList.getPaddingBottom());
+    }
+    alignRecentListVerticalCenter();
+  }
+
+  // 多任务卡片上下始终居中在投屏层（recents_layer 全屏高度）正中间：固定列表高度并显式 topMargin，滑动与停稳 Y 均不变
+  private void alignRecentListVerticalCenter() {
+    if (b == null || b.recentList == null || b.recentsLayer == null) return;
+    int layerH = b.recentsLayer.getHeight();
+    ViewGroup parent = (ViewGroup) b.recentList.getParent();
+    if (layerH <= 0 || parent == null || parent.getHeight() <= 0) return;
+    int ch = recentCardH > 0 ? recentCardH : b.recentList.getHeight();
+    if (ch <= 0) return;
+    int topInParent = Math.round(layerH / 2f - ch / 2f) - parent.getTop();
+    FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) b.recentList.getLayoutParams();
+    if (lp.gravity != (Gravity.TOP | Gravity.START) || lp.height != ch || lp.topMargin != topInParent) {
+      lp.gravity = Gravity.TOP | Gravity.START;
+      lp.height = ch;
+      lp.topMargin = topInParent;
+      b.recentList.setLayoutParams(lp);
     }
   }
 
@@ -667,7 +704,7 @@ public class RemoteLauncherActivity extends LcActivity {
     d.castMode = CastMode.EXTEND; // 单块扩展屏，所有 APP 在这块屏内切换
     d.launcherHosted = true;
     d.startApp = "";
-    d.showNavBarOnConnect = true; // 切到小窗后 SmallView 底部导航栏默认显示（位于画面下方独立区域，非悬浮）
+    d.showNavBarOnConnect = true; // 悬浮导航胶囊默认常驻显示（桌面投屏与小窗共用）
     d.dragResize = false;
     d.changeToFullOnConnect = false;
     d.changeResolutionOnRunning = false;
@@ -1360,6 +1397,62 @@ public class RemoteLauncherActivity extends LcActivity {
       showDesktop(true);
     } else if (uiState == S_APP) {
       showDesktop(true);
+    } else {
+      // 已经处在桌面应用列表（主页）：给图标集体轻晃 ~1 秒 + 主页键缩放脉冲作为「已在主页」明确反馈
+      playHomeAlreadyFeedback();
+    }
+  }
+
+  private android.animation.ValueAnimator homeJiggleAnim;
+  private final java.util.List<View> homeJiggleViews = new ArrayList<>();
+
+  private void playHomeAlreadyFeedback() {
+    if (b == null || b.appGrid == null || closedActivity()) return;
+    // 主页键自身轻微缩放回弹，即时响应点击
+    b.navHome.animate().cancel();
+    b.navHome.setScaleX(0.84f);
+    b.navHome.setScaleY(0.84f);
+    b.navHome.animate().scaleX(1f).scaleY(1f).setDuration(220L).start();
+
+    if (homeJiggleAnim != null) {
+      homeJiggleAnim.cancel(); // onAnimationCancel 会把上次图标 rotation 复位为 0
+    }
+    final java.util.List<View> icons = new ArrayList<>();
+    collectAppIconViews(b.appGrid, icons);
+    homeJiggleViews.clear();
+    homeJiggleViews.addAll(icons);
+    if (icons.isEmpty()) return;
+
+    homeJiggleAnim = android.animation.ValueAnimator.ofFloat(0f, 1f);
+    homeJiggleAnim.setDuration(1050L);
+    homeJiggleAnim.setInterpolator(new android.view.animation.LinearInterpolator());
+    homeJiggleAnim.addUpdateListener(anim -> {
+      float prog = (float) anim.getAnimatedValue();
+      float env = Math.min(1f, (1f - prog) / 0.18f); // 末段 18% 幅度平滑收敛到 0，收尾不突兀
+      for (int i = 0; i < homeJiggleViews.size(); i++) {
+        View v = homeJiggleViews.get(i);
+        float phase = (i % 2 == 0) ? 0f : (float) Math.PI; // 相邻图标左右反向交替摆动
+        float angle = (float) Math.sin(prog * Math.PI * 2f * 4.5f + phase) * 5.5f * env;
+        v.setRotation(angle);
+      }
+    });
+    homeJiggleAnim.addListener(new android.animation.AnimatorListenerAdapter() {
+      private void resetAll() {
+        for (View v : homeJiggleViews) if (v != null) v.setRotation(0f);
+        homeJiggleViews.clear();
+      }
+      @Override public void onAnimationEnd(android.animation.Animator animation) { resetAll(); }
+      @Override public void onAnimationCancel(android.animation.Animator animation) { resetAll(); }
+    });
+    homeJiggleAnim.start();
+  }
+
+  private void collectAppIconViews(View root, java.util.List<View> out) {
+    if (root == null) return;
+    if (root.getId() == R.id.app_icon_bg && root.isShown()) { out.add(root); return; }
+    if (root instanceof ViewGroup) {
+      ViewGroup vg = (ViewGroup) root;
+      for (int i = 0; i < vg.getChildCount(); i++) collectAppIconViews(vg.getChildAt(i), out);
     }
   }
 
@@ -1521,6 +1614,7 @@ public class RemoteLauncherActivity extends LcActivity {
       LauncherBridge.AppItem item = ri.app;
       holder.row.appName.setText(item.name);
       holder.row.appName.setTextColor(UiTheme.text(RemoteLauncherActivity.this));
+      holder.row.appIconBg.setRotation(0f); // 复用 ViewHolder 时清零摆动角度防残留
       bindIcon(holder.row.appIcon, holder.row.appIconLetter, holder.row.appIconBg, item.pkg, item.name);
       bindGridAppTouch(holder.row.getRoot(), item.pkg, item.name);
     }
@@ -1619,6 +1713,47 @@ public class RemoteLauncherActivity extends LcActivity {
     });
   }
 
+  private float recentStreamRatio() {
+    android.util.Pair<Integer, Integer> vs = clientController != null ? clientController.getVideoSize() : null;
+    if (vs != null && vs.first > 0 && vs.second > 0) return (float) vs.first / vs.second;
+    for (Bitmap b : recentSnapshots().values()) {
+      if (b != null && !b.isRecycled() && b.getWidth() > 0 && b.getHeight() > 0) return (float) b.getWidth() / b.getHeight();
+    }
+    return 0.45f;
+  }
+
+  private java.util.Map<String, Bitmap> recentSnapshots() {
+    return LauncherRecentStore.snaps(device.getOriginUuid());
+  }
+
+  // 预览框统一左右等宽内缩 + 底部等距内缩 + 圆角裁切 + FIT_CENTER 完整不裁切，让预览与顶部标题衔接自然
+  private void styleRecentCardContent(ItemLauncherRecentBinding row, boolean small) {
+    android.content.Context c = row.getRoot().getContext();
+    int ix = small ? UiTheme.dp(c, 5f) : UiTheme.dp(c, 8f);
+    int ib = ix, it = UiTheme.dp(c, 3f);
+    int headerH = UiTheme.dp(c, small ? 34f : 42f);
+    View topBar = ((ViewGroup) row.getRoot()).getChildAt(0);
+    if (topBar != null) {
+      ViewGroup.LayoutParams tblp = topBar.getLayoutParams();
+      tblp.height = headerH;
+      topBar.setLayoutParams(tblp);
+      topBar.setPadding(UiTheme.dp(c, small ? 8f : 12f), 0, UiTheme.dp(c, small ? 4f : 8f), 0);
+    }
+    row.getRoot().setPadding(0, 0, 0, 0);
+    android.widget.FrameLayout pf = row.cardPreviewFrame;
+    android.widget.LinearLayout.LayoutParams plp = (android.widget.LinearLayout.LayoutParams) pf.getLayoutParams();
+    plp.leftMargin = ix; plp.rightMargin = ix; plp.topMargin = it; plp.bottomMargin = ib;
+    pf.setLayoutParams(plp);
+    int pr = UiTheme.dp(c, small ? 9f : 12f);
+    pf.setBackground(UiTheme.round(UiTheme.surfaceSubtle(c), pr));
+    pf.setOutlineProvider(new ViewOutlineProvider() {
+      @Override public void getOutline(View v, android.graphics.Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), pr); }
+    });
+    pf.setClipToOutline(true);
+    row.cardSnapshot.setScaleType(ImageView.ScaleType.FIT_CENTER);
+    row.cardPreviewFrame.setElevation(0f);
+  }
+
   // ===== 最近任务卡片 Adapter（含上滑关闭手势） =====
   private final class RecentAdapter extends RecyclerView.Adapter<RecentAdapter.VH> {
     final class VH extends RecyclerView.ViewHolder {
@@ -1631,17 +1766,21 @@ public class RemoteLauncherActivity extends LcActivity {
       ViewGroup.LayoutParams lp0 = row.getRoot().getLayoutParams();
       lp0.width = recentCardW;
       lp0.height = recentCardH;
-      if (lp0 instanceof ViewGroup.MarginLayoutParams)
-        ((ViewGroup.MarginLayoutParams) lp0).setMargins(0, 0, UiTheme.dp(parent.getContext(), 18f), 0);
+      if (lp0 instanceof ViewGroup.MarginLayoutParams) {
+        int m = UiTheme.dp(parent.getContext(), 7f);
+        ((ViewGroup.MarginLayoutParams) lp0).setMargins(m, 0, m, 0); // 左右对称 margin，居中计算无半 gap 偏移
+      }
       row.getRoot().setLayoutParams(lp0);
       // 外圈描边 + 外投影：elevation 配合圆角 outline 在卡片外圈投出柔和阴影（父容器已放开 clipChildren）
       int strokeCol = UiTheme.isAppNight(parent.getContext()) ? 0x4DFFFFFF : 0x33000000;
       row.getRoot().setBackground(UiTheme.roundStroke(UiTheme.surface(parent.getContext()), UiTheme.dp(parent.getContext(), 18f),
         strokeCol, Math.max(2, UiTheme.dp(parent.getContext(), 1.2f))));
       row.getRoot().setElevation(UiTheme.dp(parent.getContext(), 12f));
-      if (lp0 instanceof ViewGroup.MarginLayoutParams)
-        ((ViewGroup.MarginLayoutParams) lp0).setMargins(0, 0, UiTheme.dp(parent.getContext(), 18f), 0);
-      row.getRoot().setPadding(0, UiTheme.dp(parent.getContext(), 2f), 0, 0);
+      if (lp0 instanceof ViewGroup.MarginLayoutParams) {
+        int m = UiTheme.dp(parent.getContext(), 7f);
+        ((ViewGroup.MarginLayoutParams) lp0).setMargins(m, 0, m, 0);
+      }
+      row.getRoot().setPadding(0, 0, 0, 0);
       row.cardSnapshot.setScaleType(ImageView.ScaleType.CENTER_CROP);
       final int radius = UiTheme.dp(parent.getContext(), 18f);
       row.getRoot().setOutlineProvider(new ViewOutlineProvider() {
@@ -1650,11 +1789,13 @@ public class RemoteLauncherActivity extends LcActivity {
         }
       });
       row.getRoot().setClipToOutline(true);
+      styleRecentCardContent(row, false);
       return new VH(row);
     }
 
     @Override public void onBindViewHolder(@NonNull VH holder, int position) {
       RecentCard card = recentCards.get(position);
+      styleRecentCardContent(holder.row, false);
       holder.row.cardTitle.setText(card.name);
       bindTinyCardIcon(holder.row.cardIcon, holder.row.cardIconLetter, holder.row.cardIconBg, card.pkg, card.name);
       Bitmap snap = snapshots.get(card.pkg);
@@ -1670,9 +1811,12 @@ public class RemoteLauncherActivity extends LcActivity {
       ViewGroup.LayoutParams rlp = holder.row.getRoot().getLayoutParams();
       rlp.width = recentCardW;
       rlp.height = recentCardH;
-      if (rlp instanceof ViewGroup.MarginLayoutParams)
-        ((ViewGroup.MarginLayoutParams) rlp).setMargins(0, 0, UiTheme.dp(RemoteLauncherActivity.this, 18f), 0);
+      if (rlp instanceof ViewGroup.MarginLayoutParams) {
+        int m = UiTheme.dp(RemoteLauncherActivity.this, 7f);
+        ((ViewGroup.MarginLayoutParams) rlp).setMargins(m, 0, m, 0);
+      }
       holder.row.getRoot().setElevation(UiTheme.dp(RemoteLauncherActivity.this, 12f));
+      styleRecentCardContent(holder.row, false);
       holder.row.getRoot().setLayoutParams(rlp);
 
       holder.row.cardClose.setOnClickListener(v -> {

@@ -173,7 +173,8 @@ public class LauncherSmallPanels {
 
     FrameLayout recBody = new FrameLayout(ctx);
     recBody.setClipChildren(false);
-    recBody.setPadding(dp(10), dp(10), dp(10), dp(10));
+    // 上下 padding 归 0，竖直位置完全由 alignSmallRecListVerticalCenter 按面板总高中线精确指定
+    recBody.setPadding(dp(10), 0, dp(10), 0);
     recList = new RecyclerView(ctx);
     recList.setLayoutManager(new LinearLayoutManager(ctx, LinearLayoutManager.HORIZONTAL, false));
     recList.setClipToPadding(false);
@@ -183,8 +184,20 @@ public class LauncherSmallPanels {
     recList.setAdapter(recAdapter);
     OverscrollBounce.attach(recList, false);
     recList.setPadding(0, 0, 0, 0);
-    // 宽度自适应内容 + Gravity.CENTER：单卡时列表收缩到卡片宽由父 FrameLayout 精确左右居中；多卡受父宽约束横向滚动
-    recBody.addView(recList, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+    // MATCH_PARENT 宽 + 对称侧 padding 让卡片槽位居中；多卡横向滑动、停稳自动居中最近卡（与全屏一致）
+    recBody.addView(recList, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(200), Gravity.TOP | Gravity.START));
+    recList.addOnLayoutChangeListener((v, l, t, r, bt, ol, ot, or_, ob) -> {
+      if (r - l != or_ - ol || bt - t != ob - ot) {
+        updateSmallRecListPadding();
+        recList.post(() -> centerNearestSmallCard(false));
+      }
+    });
+    recList.addOnScrollListener(new RecyclerView.OnScrollListener() {
+      @Override public void onScrollStateChanged(RecyclerView rv, int newState) {
+        if (newState != RecyclerView.SCROLL_STATE_IDLE) { cancelSmallRecCenter(); return; }
+        rv.post(() -> { if (recentsRoot.getVisibility() == View.VISIBLE) centerNearestSmallCard(true); });
+      }
+    });
 
     recEmpty = new LinearLayout(ctx);
     recEmpty.setOrientation(LinearLayout.VERTICAL);
@@ -244,24 +257,104 @@ public class LauncherSmallPanels {
     if (recAdapter != null) recAdapter.notifyDataSetChanged(); // 尺寸变化后强制按新宽高重绑卡片
   }
 
+  private android.animation.ValueAnimator smallRecCenterAnim;
+  private boolean smallRecAutoSnapping = false;
+
+  private void cancelSmallRecCenter() {
+    smallRecAutoSnapping = false;
+    if (smallRecCenterAnim != null) { try { smallRecCenterAnim.cancel(); } catch (Exception ignored) {} smallRecCenterAnim = null; }
+  }
+
+  private int smallCardMargin() { return dp(5); }
+
+  private void updateSmallRecListPadding() {
+    if (recList == null) return;
+    int[] wh = scaledCardWH();
+    int rvW = recList.getWidth();
+    if (rvW > 0) {
+      int slotW = wh[0] + smallCardMargin() * 2;
+      int side = Math.max(0, (rvW - slotW) / 2);
+      if (recList.getPaddingLeft() != side || recList.getPaddingRight() != side) {
+        recList.setPadding(side, recList.getPaddingTop(), side, recList.getPaddingBottom());
+      }
+    }
+    alignSmallRecListVerticalCenter(wh[1]);
+  }
+
+  // 卡片上下始终居中在小窗视频区（recentsRoot / body）正中间：topMargin 按面板总高中线计算，左右滑动与停稳 Y 不变
+  private void alignSmallRecListVerticalCenter(int ch) {
+    if (recentsRoot == null || recList == null) return;
+    ViewGroup parent = (ViewGroup) recList.getParent();
+    int panelH = recentsRoot.getHeight();
+    if (parent == null || parent.getHeight() <= 0 || panelH <= 0 || ch <= 0) return;
+    int topInParent = Math.round(panelH / 2f - ch / 2f) - parent.getTop();
+    FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) recList.getLayoutParams();
+    if (lp.gravity != (Gravity.TOP | Gravity.START) || lp.height != ch || lp.topMargin != topInParent) {
+      lp.gravity = Gravity.TOP | Gravity.START;
+      lp.height = ch;
+      lp.topMargin = topInParent;
+      recList.setLayoutParams(lp);
+    }
+  }
+
+  // 小窗多任务：滑动惯性停稳后把离中线最近的卡片平滑滑到小窗正中央（与全屏 centerNearestRecentCard 一致）
+  private void centerNearestSmallCard(boolean smooth) {
+    if (recList == null || recentCards.isEmpty()) return;
+    int rvW = recList.getWidth();
+    if (rvW <= 0) return;
+    updateSmallRecListPadding();
+    int center = rvW / 2;
+    View best = null;
+    int bestDist = Integer.MAX_VALUE;
+    for (int i = 0; i < recList.getChildCount(); i++) {
+      View ch = recList.getChildAt(i);
+      int c = (ch.getLeft() + ch.getRight()) / 2;
+      int d = Math.abs(c - center);
+      if (d < bestDist) { bestDist = d; best = ch; }
+    }
+    if (best == null) return;
+    int delta = ((best.getLeft() + best.getRight()) / 2) - center;
+    if (Math.abs(delta) <= 1) return;
+    if (!smooth) { recList.scrollBy(delta, 0); return; }
+    cancelSmallRecCenter();
+    smallRecAutoSnapping = true;
+    final int[] lastVal = {0};
+    smallRecCenterAnim = android.animation.ValueAnimator.ofInt(0, delta);
+    smallRecCenterAnim.setDuration(260L);
+    smallRecCenterAnim.setInterpolator(new android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f));
+    smallRecCenterAnim.addUpdateListener(anim -> {
+      if (recList == null) return;
+      int val = (Integer) anim.getAnimatedValue();
+      recList.scrollBy(val - lastVal[0], 0);
+      lastVal[0] = val;
+    });
+    smallRecCenterAnim.addListener(new android.animation.AnimatorListenerAdapter() {
+      @Override public void onAnimationEnd(android.animation.Animator animation) { smallRecAutoSnapping = false; smallRecCenterAnim = null; }
+      @Override public void onAnimationCancel(android.animation.Animator animation) { smallRecAutoSnapping = false; smallRecCenterAnim = null; }
+    });
+    smallRecCenterAnim.start();
+  }
+
   private int[] scaledCardWH() {
     FrameLayout.LayoutParams ol = overlayLp();
     int panelW = recentsRoot.getWidth() > 0 ? recentsRoot.getWidth() : ol.width;
-    View parentView = (View) recList.getParent();
-    int bodyH = parentView != null && parentView.getHeight() > 0
-      ? parentView.getHeight() - parentView.getPaddingTop() - parentView.getPaddingBottom()
-      : Math.max(dp(120), ol.height - dp(64));
-    int panelWInner = Math.max(dp(120), panelW - dp(20));
-    android.util.DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
-    int screenW = dm.widthPixels > 0 ? dm.widthPixels : 900;
-    int screenH = dm.heightPixels > 0 ? dm.heightPixels : 1600;
-    int fullW = Math.max(dp(170), Math.min(dp(300), (int) (screenW * 0.66f)));
-    int fullH = (int) (Math.max(dp(140), screenH - dp(112)) * 0.88f);
-    float aspect = (float) fullW / fullH; // 与全屏卡片一致的长宽比
-    int ch = (int) (bodyH * 0.88f);
-    int cw = (int) (ch * aspect);
-    if (cw > panelWInner) { cw = panelWInner; ch = (int) (cw / aspect); }
-    return new int[]{Math.max(dp(88), cw), Math.max(dp(120), ch)};
+    int panelH = recentsRoot.getHeight() > 0 ? recentsRoot.getHeight() : ol.height;
+    int maxOuterW = Math.max(dp(110), panelW - dp(24));
+    android.util.Pair<Integer, Integer> vs = cc != null ? cc.getVideoSize() : null;
+    float aspect = (vs != null && vs.first > 0 && vs.second > 0) ? (float) vs.first / vs.second : 0.45f;
+    int headerH = dp(34), ix = dp(5), it = dp(3), ib = dp(5);
+    // 以面板正中线上下对称可用空间计算最大卡高（上方让开「最近任务」顶栏，下方让开悬浮胶囊），保证居中不重叠
+    View topHdr = recentsRoot.getChildCount() > 0 ? recentsRoot.getChildAt(0) : null;
+    int panelTopHdrH = (topHdr != null && topHdr.getHeight() > 0) ? topHdr.getHeight() : dp(40);
+    float cy = panelH / 2f;
+    int distUp = Math.round(cy - panelTopHdrH) - dp(10);
+    int distDown = Math.round((panelH - dp(62)) - cy) - dp(10);
+    int maxCh = 2 * Math.max(dp(70), Math.min(distUp, distDown));
+    int maxPh = Math.max(dp(70), Math.min(maxCh - headerH - it - ib, panelH - panelTopHdrH - dp(80)));
+    int maxPw = maxOuterW - ix * 2;
+    int ph = Math.min(maxPh, Math.round(maxPw / aspect));
+    int pw = Math.round(ph * aspect);
+    return new int[]{Math.max(dp(88), pw + ix * 2), headerH + it + ph + ib};
   }
 
   public void onShow() {
@@ -585,6 +678,9 @@ public class LauncherSmallPanels {
     recEmpty.setVisibility(empty ? View.VISIBLE : View.GONE);
     recList.setVisibility(empty ? View.GONE : View.VISIBLE);
     recAdapter.notifyDataSetChanged();
+    // 数据更新（如异步合并远端任务）后保持当前卡片居中，不留在左侧起始位
+    recList.post(() -> { updateSmallRecListPadding(); centerNearestSmallCard(false); });
+    recList.postDelayed(() -> { if (recentsRoot.getVisibility() == View.VISIBLE) centerNearestSmallCard(false); }, 140L);
   }
 
   private void captureCurrentSnapshot(Runnable onDone) {
@@ -669,6 +765,28 @@ public class LauncherSmallPanels {
     bg.setBackground(UiTheme.round(UiTheme.surfaceSubtle(ctx), dp(5)));
   }
 
+  private void styleSmallRecentContent(ItemLauncherRecentBinding row) {
+    row.getRoot().setPadding(0, 0, 0, 0);
+    View topBar = ((ViewGroup) row.getRoot()).getChildAt(0);
+    if (topBar != null) {
+      ViewGroup.LayoutParams tblp = topBar.getLayoutParams();
+      tblp.height = dp(34);
+      topBar.setLayoutParams(tblp);
+      topBar.setPadding(dp(8), 0, dp(3), 0);
+    }
+    android.widget.FrameLayout pf = row.cardPreviewFrame;
+    android.widget.LinearLayout.LayoutParams plp = (android.widget.LinearLayout.LayoutParams) pf.getLayoutParams();
+    plp.leftMargin = dp(5); plp.rightMargin = dp(5); plp.topMargin = dp(3); plp.bottomMargin = dp(5);
+    pf.setLayoutParams(plp);
+    pf.setBackground(UiTheme.round(UiTheme.surfaceSubtle(ctx), dp(9)));
+    pf.setOutlineProvider(new ViewOutlineProvider() {
+      @Override public void getOutline(View v, android.graphics.Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(9)); }
+    });
+    pf.setClipToOutline(true);
+    row.cardSnapshot.setScaleType(ImageView.ScaleType.FIT_CENTER);
+    row.cardPreviewFrame.setElevation(0f);
+  }
+
   private final class RecentsAdapter extends RecyclerView.Adapter<RecentsAdapter.VH> {
     class VH extends RecyclerView.ViewHolder {
       final ItemLauncherRecentBinding row;
@@ -688,7 +806,7 @@ public class LauncherSmallPanels {
 
       ViewGroup.LayoutParams rlp = row.getRoot().getLayoutParams();
       rlp.width = wh[0]; rlp.height = wh[1];
-      if (rlp instanceof ViewGroup.MarginLayoutParams) ((ViewGroup.MarginLayoutParams) rlp).setMargins(dp(5), dp(4), dp(5), dp(6)); // 左右外边距对称，保证包裹居中零偏移
+      if (rlp instanceof ViewGroup.MarginLayoutParams) ((ViewGroup.MarginLayoutParams) rlp).setMargins(smallCardMargin(), 0, smallCardMargin(), 0); // 左右外边距对称，槽位居中零偏移
       row.getRoot().setLayoutParams(rlp);
 
       int strokeCol = UiTheme.isAppNight(ctx) ? 0x4DFFFFFF : 0x33000000;
@@ -700,15 +818,7 @@ public class LauncherSmallPanels {
         }
       });
       row.getRoot().setClipToOutline(true);
-      row.cardSnapshot.setScaleType(ImageView.ScaleType.CENTER_CROP);
-
-      View topBar = ((ViewGroup) row.getRoot()).getChildAt(0);
-      if (topBar != null) {
-        ViewGroup.LayoutParams tblp = topBar.getLayoutParams();
-        tblp.height = dp(34);
-        topBar.setLayoutParams(tblp);
-        topBar.setPadding(dp(8), 0, dp(2), 0);
-      }
+      styleSmallRecentContent(row);
       ViewGroup.LayoutParams iblp = row.cardIconBg.getLayoutParams();
       iblp.width = dp(20); iblp.height = dp(20);
       row.cardIconBg.setLayoutParams(iblp);

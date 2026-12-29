@@ -12,22 +12,33 @@
     android:layout_marginTop="50dp"
     android:inputType="textVisiblePassword" />
 
-  <!-- 小窗外框：圆角 22dp，背景/描边/顶栏/底栏颜色在 SmallView.applyChromeTheme 按当前 App 主题动态刷新 -->
+  <!-- 小窗外框柔阴影底层（纯绘制不拦截触摸，位置大小由 SmallView 对齐 body 外扩） -->
+  <View
+    android:id="@+id/body_shadow"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:layout_gravity="top|start"
+    android:clickable="false"
+    android:focusable="false"
+    android:importantForAccessibility="no" />
+
+  <!-- 小窗外框：圆角 22dp，四周留 20dp 透明边距容纳柔和外阴影，避免被悬浮窗边界裁剪 -->
   <LinearLayout
     android:id="@+id/body"
     android:layout_width="wrap_content"
     android:layout_height="wrap_content"
     android:layout_gravity="top|start"
-    android:layout_margin="6dp"
+    android:layout_margin="20dp"
     android:background="@drawable/small_window_bg"
     android:elevation="0dp"
     android:orientation="vertical">
 
-    <!-- 34dp 标题栏：绿点 + 标题（可拖动/点击开菜单）+ 最小化为 Mini + 关闭，配色随主题 -->
+    <!-- 顶部标题栏已按需求默认且始终隐藏，仅保留顶部居中横杠句柄拖动/点开菜单（保留 ID 兼容） -->
     <LinearLayout
       android:id="@+id/bar"
       android:layout_width="match_parent"
       android:layout_height="34dp"
+      android:visibility="gone"
       android:background="@color/ui_surface_subtle"
       android:gravity="center_vertical"
       android:orientation="horizontal"
@@ -96,11 +107,12 @@
       android:layout_width="wrap_content"
       android:layout_height="wrap_content" />
 
-    <!-- 底部导航栏：收窄为 28dp 高（图标内边距 6dp），背景与图标色随主题 -->
+    <!-- 旧停靠底部导航栏已由小窗内悬浮胶囊替代：保留 ID 兼容但恒为 0 高隐藏 -->
     <LinearLayout
       android:id="@+id/nav_bar"
       android:layout_width="match_parent"
-      android:layout_height="28dp"
+      android:layout_height="0dp"
+      android:visibility="gone"
       android:background="@color/ui_surface_subtle"
       android:gravity="center_vertical"
       android:orientation="horizontal"
@@ -147,14 +159,14 @@
     </LinearLayout>
   </LinearLayout>
 
-  <!-- 隐藏导航时同步隐藏内嵌顶栏，改为画面顶部居中悬浮的细横线句柄：点击展开菜单、按住拖动小窗 -->
+  <!-- 顶部居中细横线句柄（常驻）：按住拖动小窗、点击展开菜单 -->
   <FrameLayout
     android:id="@+id/bar_line"
     android:layout_width="120dp"
     android:layout_height="26dp"
     android:layout_gravity="top|start"
     android:elevation="12dp"
-    android:visibility="gone">
+    android:visibility="visible">
 
     <View
       android:id="@+id/bar_line_pill"
@@ -163,6 +175,92 @@
       android:layout_gravity="center"
       android:focusable="false" />
   </FrameLayout>
+
+  <!-- 小窗内悬浮导航胶囊：样式/顺序与全屏一致（吸附/返回/主页/多任务/菜单），浮在窗口画面上 -->
+  <LinearLayout
+    android:id="@+id/launcher_nav_bar"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:layout_gravity="bottom|center_horizontal"
+    android:layout_marginBottom="14dp"
+    android:elevation="14dp"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="7dp"
+    android:paddingEnd="7dp"
+    android:visibility="gone">
+
+    <ImageView
+      android:id="@+id/nav_hide"
+      android:layout_width="46dp"
+      android:layout_height="46dp"
+      android:padding="11dp"
+      android:rotation="180"
+      android:scaleType="centerInside"
+      android:src="@drawable/ui_ic_chevron_right"
+      android:tint="@color/ui_primary_text" />
+
+    <ImageView
+      android:id="@+id/nav_back"
+      android:layout_width="46dp"
+      android:layout_height="46dp"
+      android:padding="10dp"
+      android:scaleType="centerInside"
+      android:src="@drawable/ui_ic_nav_triangle"
+      android:tint="@color/ui_primary_text" />
+
+    <ImageView
+      android:id="@+id/nav_home"
+      android:layout_width="46dp"
+      android:layout_height="46dp"
+      android:padding="10dp"
+      android:scaleType="centerInside"
+      android:src="@drawable/ui_ic_nav_circle"
+      android:tint="@color/ui_primary_text" />
+
+    <ImageView
+      android:id="@+id/nav_recents"
+      android:layout_width="46dp"
+      android:layout_height="46dp"
+      android:padding="10dp"
+      android:scaleType="centerInside"
+      android:src="@drawable/ui_ic_nav_square"
+      android:tint="@color/ui_primary_text" />
+
+    <ImageView
+      android:id="@+id/nav_menu"
+      android:layout_width="46dp"
+      android:layout_height="46dp"
+      android:padding="11dp"
+      android:scaleType="centerInside"
+      android:src="@drawable/ui_ic_more"
+      android:tint="@color/ui_primary_text" />
+  </LinearLayout>
+
+  <!-- 小窗吸附手柄：吸附在小窗自身左/右窗口边缘（随小窗移动/缩放一起走），16dp x 41dp -->
+  <ImageView
+    android:id="@+id/nav_edge_handle"
+    android:layout_width="16dp"
+    android:layout_height="41dp"
+    android:layout_gravity="top|start"
+    android:elevation="13dp"
+    android:padding="3dp"
+    android:rotation="180"
+    android:scaleType="centerInside"
+    android:src="@drawable/ui_ic_chevron_right"
+    android:visibility="gone" />
+
+  <!-- 菜单弹框外层的柔和阴影层：位于菜单下方（elevation 15 < bar_view 16），能同时投在小窗与背景上 -->
+  <View
+    android:id="@+id/menu_shadow"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:layout_gravity="top|start"
+    android:elevation="15dp"
+    android:clickable="false"
+    android:focusable="false"
+    android:importantForAccessibility="no"
+    android:visibility="gone" />
 
   <!-- 分组悬浮控制卡片容器：与小窗根视图叠加，关闭时 GONE -->
   <LinearLayout
@@ -180,8 +278,8 @@
     android:layout_width="36dp"
     android:layout_height="36dp"
     android:layout_gravity="top|start"
-    android:layout_marginStart="6dp"
-    android:layout_marginTop="40dp"
+    android:layout_marginStart="20dp"
+    android:layout_marginTop="20dp"
     android:elevation="10dp"
     android:focusable="false" />
 
@@ -190,8 +288,8 @@
     android:layout_width="36dp"
     android:layout_height="36dp"
     android:layout_gravity="top|end"
-    android:layout_marginEnd="6dp"
-    android:layout_marginTop="40dp"
+    android:layout_marginEnd="20dp"
+    android:layout_marginTop="20dp"
     android:elevation="10dp"
     android:focusable="false" />
 
@@ -200,8 +298,8 @@
     android:layout_width="36dp"
     android:layout_height="36dp"
     android:layout_gravity="bottom|start"
-    android:layout_marginStart="6dp"
-    android:layout_marginBottom="6dp"
+    android:layout_marginStart="20dp"
+    android:layout_marginBottom="20dp"
     android:elevation="10dp"
     android:focusable="false" />
 
@@ -210,8 +308,8 @@
     android:layout_width="36dp"
     android:layout_height="36dp"
     android:layout_gravity="bottom|end"
-    android:layout_marginEnd="6dp"
-    android:layout_marginBottom="6dp"
+    android:layout_marginEnd="20dp"
+    android:layout_marginBottom="20dp"
     android:elevation="10dp"
     android:focusable="false" />
 
