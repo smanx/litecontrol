@@ -43,6 +43,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import top.saymzx.easycontrol.app.BuildConfig;
 import top.saymzx.easycontrol.app.R;
 import top.saymzx.easycontrol.app.entity.AppData;
+import top.saymzx.easycontrol.app.ui.MaxHeightScrollView;
 import top.saymzx.easycontrol.app.ui.UiBottomSheetDialog;
 import top.saymzx.easycontrol.app.ui.UiTheme;
 
@@ -57,6 +58,7 @@ public final class UpdateHelper {
   private UpdateHelper() {}
 
   private static final String API_LATEST = "https://api.github.com/repos/smanx/litecontrol/releases/latest";
+  private static final String API_RELEASES = "https://api.github.com/repos/smanx/litecontrol/releases?per_page=40";
   private static final Handler UI = new Handler(Looper.getMainLooper());
   private static volatile boolean startupAutoCheckFired = false;
 
@@ -80,6 +82,13 @@ public final class UpdateHelper {
     public String version;
     public String apkUrl;
     public String notes;
+    public final List<NoteItem> notesList = new ArrayList<>();
+  }
+
+  public static final class NoteItem {
+    public final String version;
+    public final String body;
+    NoteItem(String version, String body) { this.version = version; this.body = body; }
   }
 
   private interface FetchCallback { void onResult(ReleaseInfo info); }
@@ -175,6 +184,7 @@ public final class UpdateHelper {
             }
             info.apkUrl = apkUrl;
             result = info;
+            fillAggregatedNotes(result);
           }
         }
       } catch (Exception ignored) {
@@ -199,10 +209,78 @@ public final class UpdateHelper {
     return new String(bos.toByteArray(), "UTF-8");
   }
 
+  /** 拉取从当前版本到最新版本之间的所有正式版 Release 说明（过滤 prerelease/manual 与草稿），失败时回退为最新一版说明。 */
+  private static void fillAggregatedNotes(ReleaseInfo latest) {
+    HttpURLConnection conn = null;
+    List<NoteItem> collected = new ArrayList<>();
+    try {
+      conn = (HttpURLConnection) new URL(API_RELEASES).openConnection();
+      conn.setRequestMethod("GET");
+      conn.setConnectTimeout(8000);
+      conn.setReadTimeout(8000);
+      conn.setUseCaches(false);
+      conn.setRequestProperty("Accept", "application/vnd.github+json");
+      conn.setRequestProperty("User-Agent", "LiteControl");
+      if (conn.getResponseCode() == 200) {
+        JSONArray arr = new JSONArray(readText(conn.getInputStream()));
+        for (int i = 0; i < arr.length(); i++) {
+          JSONObject o = arr.optJSONObject(i);
+          if (o == null || o.optBoolean("draft", false) || o.optBoolean("prerelease", false)) continue;
+          String tag = o.optString("tag_name", "").trim();
+          if (tag.isEmpty() || tag.startsWith("manual-")) continue;
+          String ver = tag.replaceFirst("^[vV]", "");
+          if (!isNewerVersion(ver, BuildConfig.VERSION_NAME)) continue;
+          if (isNewerVersion(ver, latest.version)) continue; // 不超过最新目标版本
+          boolean dup = false;
+          for (NoteItem it : collected) if (it.version.equals(ver)) { dup = true; break; }
+          if (dup) continue;
+          String body = cleanNoteBody(o.optString("body", ""));
+          collected.add(new NoteItem(ver, body));
+        }
+      }
+    } catch (Exception ignored) {
+    } finally {
+      if (conn != null) conn.disconnect();
+    }
+    collected.sort((a, b) -> compareVersionStrings(b.version, a.version)); // 新版本在前
+    latest.notesList.clear();
+    if (!collected.isEmpty()) {
+      latest.notesList.addAll(collected);
+    } else {
+      latest.notesList.add(new NoteItem(latest.version, cleanNoteBody(latest.notes)));
+    }
+  }
+
+  private static String cleanNoteBody(String raw) {
+    if (raw == null) return "";
+    String[] lines = raw.replace("\r", "").split("\n");
+    StringBuilder sb = new StringBuilder();
+    int blank = 0;
+    for (String rawLine : lines) {
+      String line = rawLine.trim();
+      if (line.isEmpty()) {
+        blank++;
+        if (blank <= 1 && sb.length() > 0) sb.append('\n');
+        continue;
+      }
+      if (line.contains("Full Changelog") || line.contains("完整变更记录")) continue;
+      if (line.matches("^-{3,}$|^\\*{3,}$|^_{3,}$")) continue; // 去掉 Markdown 分隔横线，避免显示成 '--' 残片
+      if (line.matches("^#{1,6}\\s*(更新内容|更新说明|What's Changed|Changelog).*$")) continue;
+      line = line.replace("**", "");
+      if (line.startsWith("- ")) line = "• " + line.substring(2).trim();
+      blank = 0;
+      sb.append(line).append('\n');
+    }
+    return sb.toString().trim();
+  }
+
   static boolean isNewerVersion(String remote, String current) {
-    if (remote == null || current == null) return false;
-    String r = remote.trim().replaceFirst("^[vV]", "");
-    String c = current.trim().replaceFirst("^[vV]", "");
+    return compareVersionStrings(remote, current) > 0;
+  }
+
+  private static int compareVersionStrings(String a, String b) {
+    String r = a == null ? "" : a.trim().replaceFirst("^[vV]", "");
+    String c = b == null ? "" : b.trim().replaceFirst("^[vV]", "");
     String[] rp = r.split("[._\\-]");
     String[] cp = c.split("[._\\-]");
     try {
@@ -210,11 +288,11 @@ public final class UpdateHelper {
       for (int i = 0; i < len; i++) {
         int rv = i < rp.length ? Integer.parseInt(rp[i].replaceAll("[^0-9].*$", "").isEmpty() ? "0" : rp[i].replaceAll("[^0-9].*$", "")) : 0;
         int cv = i < cp.length ? Integer.parseInt(cp[i].replaceAll("[^0-9].*$", "").isEmpty() ? "0" : cp[i].replaceAll("[^0-9].*$", "")) : 0;
-        if (rv != cv) return rv > cv;
+        if (rv != cv) return rv > cv ? 1 : -1;
       }
-      return false;
+      return 0;
     } catch (Exception e) {
-      return !r.equals(c);
+      return r.equals(c) ? 0 : (r.compareTo(c) > 0 ? 1 : -1);
     }
   }
 
@@ -250,10 +328,12 @@ public final class UpdateHelper {
     final ReleaseInfo info;
     final Handler h = UI;
     UiBottomSheetDialog sheet;
+    UiBottomSheetDialog sourceSheet;
     TextView secondaryBtn, primaryBtn, testStatusLabel, progressLabel;
     ProgressBar progressBar;
     LinearLayout progressBox;
-    LinearLayout sourceBox;
+    View sourceEntryRow;
+    TextView sourceNameTv, sourceLatTv;
     final LinearLayout[] rows = new LinearLayout[SOURCES.length];
     final TextView[] latencyTvs = new TextView[SOURCES.length];
     final View[] outerRings = new View[SOURCES.length];
@@ -283,7 +363,8 @@ public final class UpdateHelper {
     UpdateDialogSession(Activity activity, ReleaseInfo info) {
       this.activity = activity;
       this.info = info;
-      this.selectedIdx = Math.max(0, Math.min(SOURCES.length - 1, prefs().getInt("source_idx", 0)));
+      // 默认固定选择 GitHub 原始链接（索引 0），不沿用上次存储的镜像下标，也不因测速自动切走
+      this.selectedIdx = 0;
     }
 
     void show() {
@@ -297,123 +378,123 @@ public final class UpdateHelper {
       content.setOrientation(LinearLayout.VERTICAL);
       content.setPadding(UiTheme.dp(c, 18f), UiTheme.dp(c, 2f), UiTheme.dp(c, 18f), UiTheme.dp(c, 4f));
 
-      // 更新说明卡片（精简限 4 行）
-      String notes = cleanNotes(info.notes);
-      if (!notes.isEmpty()) {
-        TextView noteTv = new TextView(c);
-        noteTv.setText(notes);
-        noteTv.setTextSize(11.5f);
-        noteTv.setTextColor(UiTheme.textSecondary(c));
-        noteTv.setMaxLines(4);
-        noteTv.setEllipsize(TextUtils.TruncateAt.END);
-        noteTv.setLineSpacing(0, 1.12f);
-        noteTv.setPadding(UiTheme.dp(c, 10f), UiTheme.dp(c, 8f), UiTheme.dp(c, 10f), UiTheme.dp(c, 8f));
-        noteTv.setBackground(UiTheme.round(UiTheme.surfaceSubtle(c), UiTheme.dp(c, 11f)));
-        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        nlp.bottomMargin = UiTheme.dp(c, 12f);
-        noteTv.setLayoutParams(nlp);
-        content.addView(noteTv);
+      // 1) 多版本更新记录（当前版本 → 最新版本），限高卡片内上下滚动
+      List<NoteItem> blocks = info.notesList.isEmpty()
+        ? java.util.Collections.singletonList(new NoteItem(info.version, cleanNoteBody(info.notes)))
+        : info.notesList;
+      TextView notesLabel = new TextView(c);
+      notesLabel.setText(c.getString(R.string.ui_update_notes_count, blocks.size()));
+      notesLabel.setTextSize(12f);
+      notesLabel.setTypeface(Typeface.DEFAULT_BOLD);
+      notesLabel.setTextColor(UiTheme.primaryText(c));
+      LinearLayout.LayoutParams nlLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+      nlLp.leftMargin = UiTheme.dp(c, 2f);
+      nlLp.bottomMargin = UiTheme.dp(c, 6f);
+      notesLabel.setLayoutParams(nlLp);
+      content.addView(notesLabel);
+
+      LinearLayout notesInner = new LinearLayout(c);
+      notesInner.setOrientation(LinearLayout.VERTICAL);
+      notesInner.setPadding(UiTheme.dp(c, 11f), UiTheme.dp(c, 8f), UiTheme.dp(c, 11f), UiTheme.dp(c, 8f));
+      notesInner.setBackground(UiTheme.round(UiTheme.surfaceSubtle(c), UiTheme.dp(c, 11f)));
+      for (int i = 0; i < blocks.size(); i++) {
+        NoteItem item = blocks.get(i);
+        TextView verTv = new TextView(c);
+        verTv.setText("v" + item.version);
+        verTv.setTextSize(12.5f);
+        verTv.setTypeface(Typeface.DEFAULT_BOLD);
+        verTv.setTextColor(UiTheme.text(c));
+        notesInner.addView(verTv);
+
+        TextView bodyTv = new TextView(c);
+        bodyTv.setText(item.body.isEmpty() ? c.getString(R.string.ui_update_notes_empty_body) : item.body);
+        bodyTv.setTextSize(11.5f);
+        bodyTv.setTextColor(UiTheme.textSecondary(c));
+        bodyTv.setLineSpacing(0, 1.14f);
+        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bLp.topMargin = UiTheme.dp(c, 2f);
+        bodyTv.setLayoutParams(bLp);
+        notesInner.addView(bodyTv);
+
+        if (i < blocks.size() - 1) {
+          View sep = new View(c);
+          sep.setBackgroundColor(UiTheme.divider(c));
+          LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiTheme.strokePx(c, 1f));
+          sLp.topMargin = UiTheme.dp(c, 7f);
+          sLp.bottomMargin = UiTheme.dp(c, 7f);
+          sep.setLayoutParams(sLp);
+          notesInner.addView(sep);
+        }
       }
 
-      // 下载源标题 + 重新测速按钮
-      LinearLayout srcHeader = new LinearLayout(c);
-      srcHeader.setOrientation(LinearLayout.HORIZONTAL);
-      srcHeader.setGravity(Gravity.CENTER_VERTICAL);
-      TextView srcTitle = new TextView(c);
-      srcTitle.setText(R.string.ui_update_src_title);
-      srcTitle.setTextSize(13.5f);
-      srcTitle.setTypeface(Typeface.DEFAULT_BOLD);
-      srcTitle.setTextColor(UiTheme.text(c));
-      srcHeader.addView(srcTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+      MaxHeightScrollView notesScroll = new MaxHeightScrollView(c);
+      notesScroll.setMaxHeightPx(UiTheme.dp(c, 180f));
+      notesScroll.setFillViewport(false);
+      notesScroll.setVerticalScrollBarEnabled(true);
+      notesScroll.setScrollBarStyle(View.SCROLLBARS_INSIDE_OVERLAY);
+      notesScroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+      notesScroll.addView(notesInner, new android.widget.ScrollView.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+      // 手指在更新记录区域滑动时禁止外层抽屉抢手势，保证内层顺畅滚动
+      notesScroll.setOnTouchListener((v, ev) -> {
+        if (v.getParent() != null) {
+          int a = ev.getActionMasked();
+          if (a == android.view.MotionEvent.ACTION_DOWN) v.getParent().requestDisallowInterceptTouchEvent(true);
+          else if (a == android.view.MotionEvent.ACTION_UP || a == android.view.MotionEvent.ACTION_CANCEL)
+            v.getParent().requestDisallowInterceptTouchEvent(false);
+        }
+        return false;
+      });
+      LinearLayout.LayoutParams nsLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+      nsLp.bottomMargin = UiTheme.dp(c, 12f);
+      notesScroll.setLayoutParams(nsLp);
+      content.addView(notesScroll);
 
-      TextView reTest = new TextView(c);
-      reTest.setText(R.string.ui_update_retest);
-      reTest.setTextSize(12f);
-      reTest.setTextColor(UiTheme.primaryText(c));
-      reTest.setGravity(Gravity.CENTER);
-      int rPad = UiTheme.dp(c, 6f);
-      reTest.setPadding(rPad, rPad / 2, rPad, rPad / 2);
-      reTest.setBackground(UiTheme.rippleBorderless(UiTheme.color(c, R.color.ui_ripple_neutral)));
-      reTest.setOnClickListener(v -> { if (!downloading) startLatencyTests(); });
-      srcHeader.addView(reTest);
-      content.addView(srcHeader);
+      // 2) 下载源入口行：点击弹出二级下载源选择弹框
+      LinearLayout sourceEntry = new LinearLayout(c);
+      sourceEntry.setOrientation(LinearLayout.HORIZONTAL);
+      sourceEntry.setGravity(Gravity.CENTER_VERTICAL);
+      sourceEntry.setPadding(UiTheme.dp(c, 12f), UiTheme.dp(c, 11f), UiTheme.dp(c, 12f), UiTheme.dp(c, 11f));
+      sourceEntry.setBackground(UiTheme.rippleStroke(UiTheme.surfaceSubtle(c), UiTheme.dp(c, 12f),
+        UiTheme.divider(c), UiTheme.strokePx(c, 1f), UiTheme.color(c, R.color.ui_ripple_neutral)));
 
-      testStatusLabel = new TextView(c);
-      testStatusLabel.setText(R.string.ui_update_testing_sub);
-      testStatusLabel.setTextSize(11.5f);
-      testStatusLabel.setTextColor(UiTheme.textSecondary(c));
-      LinearLayout.LayoutParams tslLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-      tslLp.topMargin = UiTheme.dp(c, 2f);
-      tslLp.bottomMargin = UiTheme.dp(c, 8f);
-      testStatusLabel.setLayoutParams(tslLp);
-      content.addView(testStatusLabel);
+      TextView srcLabel = new TextView(c);
+      srcLabel.setText(R.string.ui_update_src_title);
+      srcLabel.setTextSize(13.5f);
+      srcLabel.setTypeface(Typeface.DEFAULT_BOLD);
+      srcLabel.setTextColor(UiTheme.text(c));
+      sourceEntry.addView(srcLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-      // 镜像列表
-      sourceBox = new LinearLayout(c);
-      sourceBox.setOrientation(LinearLayout.VERTICAL);
-      for (int i = 0; i < SOURCES.length; i++) {
-        final int idx = i;
-        LinearLayout row = new LinearLayout(c);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(UiTheme.dp(c, 10f), UiTheme.dp(c, 8f), UiTheme.dp(c, 10f), UiTheme.dp(c, 8f));
-        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rlp.bottomMargin = UiTheme.dp(c, 6f);
-        row.setLayoutParams(rlp);
-        row.setBackground(UiTheme.rippleBorderless(UiTheme.color(c, R.color.ui_ripple_neutral)));
+      sourceNameTv = new TextView(c);
+      sourceNameTv.setTextSize(13f);
+      sourceNameTv.setTypeface(Typeface.DEFAULT_BOLD);
+      sourceNameTv.setTextColor(UiTheme.primaryText(c));
+      sourceEntry.addView(sourceNameTv);
 
-        // 左侧 radio 圆环
-        FrameLayout radioBox = new FrameLayout(c);
-        LinearLayout.LayoutParams rbLp = new LinearLayout.LayoutParams(UiTheme.dp(c, 20f), UiTheme.dp(c, 20f));
-        rbLp.setMarginEnd(UiTheme.dp(c, 10f));
-        radioBox.setLayoutParams(rbLp);
-        View outer = new View(c);
-        FrameLayout.LayoutParams oLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-        outer.setLayoutParams(oLp);
-        View inner = new View(c);
-        FrameLayout.LayoutParams iLp = new FrameLayout.LayoutParams(UiTheme.dp(c, 10f), UiTheme.dp(c, 10f), Gravity.CENTER);
-        inner.setLayoutParams(iLp);
-        radioBox.addView(outer);
-        radioBox.addView(inner);
-        outerRings[i] = outer;
-        innerDots[i] = inner;
-        row.addView(radioBox);
+      sourceLatTv = new TextView(c);
+      sourceLatTv.setTextSize(11f);
+      sourceLatTv.setTextColor(UiTheme.textSecondary(c));
+      LinearLayout.LayoutParams slLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+      slLp.leftMargin = UiTheme.dp(c, 6f);
+      sourceLatTv.setLayoutParams(slLp);
+      sourceEntry.addView(sourceLatTv);
 
-        // 中间名称与副标题
-        LinearLayout labelCol = new LinearLayout(c);
-        labelCol.setOrientation(LinearLayout.VERTICAL);
-        TextView nameTv = new TextView(c);
-        nameTv.setText(SOURCES[i].label);
-        nameTv.setTextSize(13f);
-        nameTv.setTypeface(Typeface.DEFAULT_BOLD);
-        nameTv.setTextColor(UiTheme.text(c));
-        labelCol.addView(nameTv);
-        TextView subTv = new TextView(c);
-        subTv.setText(i == 0 ? R.string.ui_update_direct_sub : R.string.ui_update_mirror_sub);
-        subTv.setTextSize(10.5f);
-        subTv.setTextColor(UiTheme.textSecondary(c));
-        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        subLp.topMargin = UiTheme.dp(c, 1f);
-        subTv.setLayoutParams(subLp);
-        labelCol.addView(subTv);
-        row.addView(labelCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+      TextView arrowTv = new TextView(c);
+      arrowTv.setText("›");
+      arrowTv.setTextSize(20f);
+      arrowTv.setGravity(Gravity.CENTER);
+      arrowTv.setTextColor(UiTheme.textTertiary(c));
+      LinearLayout.LayoutParams aLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+      aLp.leftMargin = UiTheme.dp(c, 4f);
+      arrowTv.setLayoutParams(aLp);
+      sourceEntry.addView(arrowTv);
 
-        // 右侧延迟状态
-        TextView latTv = new TextView(c);
-        latTv.setText(R.string.ui_update_latency_testing);
-        latTv.setTextSize(12f);
-        latTv.setTypeface(Typeface.DEFAULT_BOLD);
-        latTv.setTextColor(UiTheme.textSecondary(c));
-        latTv.setGravity(Gravity.END);
-        latencies[i] = 0;
-        latencyTvs[i] = latTv;
-        row.addView(latTv);
-
-        row.setOnClickListener(v -> { if (!downloading) selectSource(idx); });
-        rows[i] = row;
-        sourceBox.addView(row);
-      }
-      content.addView(sourceBox);
+      sourceEntry.setOnClickListener(v -> { if (!downloading) showSourcePickerSheet(); });
+      sourceEntryRow = sourceEntry;
+      LinearLayout.LayoutParams seLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+      seLp.bottomMargin = UiTheme.dp(c, 8f);
+      sourceEntry.setLayoutParams(seLp);
+      content.addView(sourceEntry);
 
       // 下载进度区（初始隐藏）
       progressBox = new LinearLayout(c);
@@ -460,6 +541,7 @@ public final class UpdateHelper {
 
       sheet.setOnDismissListener(d -> {
         dismissed = true;
+        if (sourceSheet != null) sourceSheet.dismiss();
         if (downloading) downloadCanceled = true;
         pendingPermInstall[0] = false;
         h.removeCallbacks(installPermPoll);
@@ -483,23 +565,146 @@ public final class UpdateHelper {
       return layers;
     }
 
-    private static String cleanNotes(String raw) {
-      if (raw == null) return "";
-      String s = raw.replace("\r", "").replace("**", "").trim();
-      if (s.length() > 260) s = s.substring(0, 260) + "…";
-      return s;
+    // ===== 二级下载源选择弹框 =====
+    private void showSourcePickerSheet() {
+      if (downloading || !isAlive(activity)) return;
+      if (sourceSheet != null && sourceSheet.isShowing()) return;
+      Context c = activity;
+      sourceSheet = new UiBottomSheetDialog(c, false).setTitle(c.getString(R.string.ui_update_src_title));
+
+      LinearLayout srcContent = new LinearLayout(c);
+      srcContent.setOrientation(LinearLayout.VERTICAL);
+      srcContent.setPadding(UiTheme.dp(c, 18f), UiTheme.dp(c, 2f), UiTheme.dp(c, 18f), UiTheme.dp(c, 4f));
+
+      testStatusLabel = new TextView(c);
+      boolean allDone = true;
+      for (long ms : latencies) if (ms == 0) { allDone = false; break; }
+      testStatusLabel.setText(allDone ? R.string.ui_update_src_test_done : R.string.ui_update_testing_sub);
+      testStatusLabel.setTextSize(11.5f);
+      testStatusLabel.setTextColor(UiTheme.textSecondary(c));
+      LinearLayout.LayoutParams tslLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+      tslLp.bottomMargin = UiTheme.dp(c, 8f);
+      testStatusLabel.setLayoutParams(tslLp);
+      srcContent.addView(testStatusLabel);
+
+      for (int i = 0; i < SOURCES.length; i++) {
+        final int idx = i;
+        LinearLayout row = new LinearLayout(c);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(UiTheme.dp(c, 10f), UiTheme.dp(c, 8f), UiTheme.dp(c, 10f), UiTheme.dp(c, 8f));
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rlp.bottomMargin = UiTheme.dp(c, 6f);
+        row.setLayoutParams(rlp);
+
+        FrameLayout radioBox = new FrameLayout(c);
+        LinearLayout.LayoutParams rbLp = new LinearLayout.LayoutParams(UiTheme.dp(c, 20f), UiTheme.dp(c, 20f));
+        rbLp.setMarginEnd(UiTheme.dp(c, 10f));
+        radioBox.setLayoutParams(rbLp);
+        View outer = new View(c);
+        outer.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        View inner = new View(c);
+        inner.setLayoutParams(new FrameLayout.LayoutParams(UiTheme.dp(c, 10f), UiTheme.dp(c, 10f), Gravity.CENTER));
+        radioBox.addView(outer);
+        radioBox.addView(inner);
+        outerRings[i] = outer;
+        innerDots[i] = inner;
+        row.addView(radioBox);
+
+        LinearLayout labelCol = new LinearLayout(c);
+        labelCol.setOrientation(LinearLayout.VERTICAL);
+        TextView nameTv = new TextView(c);
+        nameTv.setText(SOURCES[i].label);
+        nameTv.setTextSize(13f);
+        nameTv.setTypeface(Typeface.DEFAULT_BOLD);
+        nameTv.setTextColor(UiTheme.text(c));
+        labelCol.addView(nameTv);
+        TextView subTv = new TextView(c);
+        subTv.setText(i == 0 ? R.string.ui_update_direct_sub : R.string.ui_update_mirror_sub);
+        subTv.setTextSize(10.5f);
+        subTv.setTextColor(UiTheme.textSecondary(c));
+        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        subLp.topMargin = UiTheme.dp(c, 1f);
+        subTv.setLayoutParams(subLp);
+        labelCol.addView(subTv);
+        row.addView(labelCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView latTv = new TextView(c);
+        latTv.setTextSize(12f);
+        latTv.setTypeface(Typeface.DEFAULT_BOLD);
+        latTv.setTextColor(UiTheme.textSecondary(c));
+        latTv.setGravity(Gravity.END);
+        bindLatencyText(latTv, c, latencies[i]);
+        latencyTvs[i] = latTv;
+        row.addView(latTv);
+
+        row.setOnClickListener(v -> {
+          if (downloading) return;
+          selectSource(idx);
+          dismissSourceSheet();
+        });
+        rows[i] = row;
+        srcContent.addView(row);
+      }
+
+      sourceSheet.addButtonView(activity.getString(R.string.ui_update_retest), UiBottomSheetDialog.BUTTON_SECONDARY,
+        (UiBottomSheetDialog.ButtonHandler) d -> {
+          if (!downloading) startLatencyTests();
+          return false;
+        });
+      sourceSheet.addButtonView(activity.getString(R.string.ui_update_choose_done), UiBottomSheetDialog.BUTTON_PRIMARY,
+        (UiBottomSheetDialog.ButtonHandler) d -> true);
+
+      sourceSheet.setScrollContent(srcContent, 440f);
+      sourceSheet.setOnDismissListener(d -> {
+        sourceSheet = null;
+        testStatusLabel = null;
+        clearSourceRowRefs();
+        applySelectionVisuals();
+      });
+      sourceSheet.show();
+      applySelectionVisuals();
+    }
+
+    private void dismissSourceSheet() {
+      if (sourceSheet != null) sourceSheet.dismiss();
+    }
+
+    private void clearSourceRowRefs() {
+      for (int i = 0; i < rows.length; i++) {
+        rows[i] = null;
+        latencyTvs[i] = null;
+        outerRings[i] = null;
+        innerDots[i] = null;
+      }
+    }
+
+    private void bindLatencyText(TextView tv, Context c, long ms) {
+      if (tv == null) return;
+      if (ms > 0) {
+        tv.setText(ms + " ms");
+        tv.setTextColor(ms < 800 ? UiTheme.success(c) : UiTheme.warning(c));
+      } else if (ms < 0) {
+        tv.setText(R.string.ui_update_unreachable);
+        tv.setTextColor(UiTheme.error(c));
+      } else {
+        tv.setText(R.string.ui_update_latency_testing);
+        tv.setTextColor(UiTheme.textSecondary(c));
+      }
     }
 
     private void selectSource(int idx) {
       selectedIdx = idx;
-      prefs().edit().putInt("source_idx", idx).apply();
       applySelectionVisuals();
     }
 
     private void applySelectionVisuals() {
       Context c = activity;
+      if (sourceNameTv != null) sourceNameTv.setText(SOURCES[selectedIdx].label);
+      if (sourceEntryRow != null) sourceEntryRow.setAlpha(downloading ? 0.55f : 1f);
+      updateMainSourceLatency();
       for (int i = 0; i < rows.length; i++) {
-        if (rows[i] == null) continue;
+        if (rows[i] == null || outerRings[i] == null || innerDots[i] == null) continue;
         boolean sel = i == selectedIdx;
         int bg = sel ? UiTheme.primarySoft(c) : UiTheme.surfaceSubtle(c);
         int stroke = sel ? UiTheme.primary(c) : UiTheme.divider(c);
@@ -515,17 +720,26 @@ public final class UpdateHelper {
       }
     }
 
+    private void updateMainSourceLatency() {
+      if (sourceLatTv == null) return;
+      bindLatencyText(sourceLatTv, activity, latencies[selectedIdx]);
+      sourceLatTv.setTextSize(11f);
+    }
+
     // ===== 并发测速 =====
     private void startLatencyTests() {
       if (dismissed) return;
       final int round = speedTestRound.incrementAndGet();
       Context c = activity;
-      testStatusLabel.setText(R.string.ui_update_testing_sub);
+      if (testStatusLabel != null) testStatusLabel.setText(R.string.ui_update_testing_sub);
       for (int i = 0; i < SOURCES.length; i++) {
-        latencyTvs[i].setText(R.string.ui_update_latency_testing);
-        latencyTvs[i].setTextColor(UiTheme.textSecondary(c));
+        if (latencyTvs[i] != null) {
+          latencyTvs[i].setText(R.string.ui_update_latency_testing);
+          latencyTvs[i].setTextColor(UiTheme.textSecondary(c));
+        }
         latencies[i] = 0;
       }
+      applySelectionVisuals();
       final AtomicInteger finished = new AtomicInteger(0);
       for (int i = 0; i < SOURCES.length; i++) {
         final int idx = i;
@@ -535,16 +749,8 @@ public final class UpdateHelper {
           h.post(() -> {
             if (dismissed || round != speedTestRound.get()) return;
             latencies[idx] = ms;
-            TextView tv = latencyTvs[idx];
-            if (tv != null) {
-              if (ms >= 0) {
-                tv.setText(ms + " ms");
-                tv.setTextColor(ms < 800 ? UiTheme.success(c) : UiTheme.warning(c));
-              } else {
-                tv.setText(R.string.ui_update_unreachable);
-                tv.setTextColor(UiTheme.error(c));
-              }
-            }
+            bindLatencyText(latencyTvs[idx], c, ms);
+            updateMainSourceLatency();
             if (finished.incrementAndGet() == SOURCES.length) onAllLatencyDone();
           });
         }, "update-latency-" + i).start();
@@ -553,17 +759,15 @@ public final class UpdateHelper {
 
     private void onAllLatencyDone() {
       if (dismissed) return;
-      // 若当前选中的源不可达，自动切到延迟最低的可用源
       int bestIdx = -1;
       long bestMs = Long.MAX_VALUE;
       for (int i = 0; i < latencies.length; i++) {
         if (latencies[i] >= 0 && latencies[i] < bestMs) { bestMs = latencies[i]; bestIdx = i; }
       }
-      testStatusLabel.setText(bestIdx >= 0 ? R.string.ui_update_src_test_done : R.string.ui_update_unreachable);
-      if (bestIdx >= 0 && latencies[selectedIdx] < 0 && !downloading) {
-        selectSource(bestIdx);
-        testStatusLabel.setText(R.string.ui_update_src_auto_best);
+      if (testStatusLabel != null) {
+        testStatusLabel.setText(bestIdx >= 0 ? R.string.ui_update_src_test_done : R.string.ui_update_unreachable);
       }
+      updateMainSourceLatency();
     }
 
     // ===== 自动下载与安装 =====

@@ -330,6 +330,9 @@
   <string name="ui_update_later">Later</string>
   <string name="ui_update_cancel_dl">Cancel download</string>
   <string name="ui_update_release_notes">Release notes</string>
+  <string name="ui_update_notes_count">Release notes (%1$d releases)</string>
+  <string name="ui_update_notes_empty_body">No detailed notes for this version</string>
+  <string name="ui_update_choose_done">Done</string>
   <string name="ui_perm_entry_title">Permissions &amp; background keep-alive</string>
   <string name="ui_perm_entry_sub">Runtime · battery whitelist · OEM background limits</string>
   <string name="ui_perm_page_title">Permission status</string>

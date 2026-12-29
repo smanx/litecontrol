@@ -331,6 +331,9 @@
   <string name="ui_update_later">暂不更新</string>
   <string name="ui_update_cancel_dl">取消下载</string>
   <string name="ui_update_release_notes">更新说明</string>
+  <string name="ui_update_notes_count">更新记录（%1$d 个版本）</string>
+  <string name="ui_update_notes_empty_body">本版本暂无详细文字说明</string>
+  <string name="ui_update_choose_done">完成</string>
   <string name="ui_perm_entry_title">权限与后台保活检测</string>
   <string name="ui_perm_entry_sub">运行权限 · 电池优化白名单 · 国产 ROM 后台限制</string>
   <string name="ui_perm_page_title">权限与后台检测</string>
