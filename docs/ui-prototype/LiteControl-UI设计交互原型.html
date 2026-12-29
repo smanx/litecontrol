@@ -432,16 +432,20 @@ button:focus-visible, [tabindex]:focus-visible, input:focus-visible {
 .lc-resident-strip .txt b { font-weight: 700; }
 .lc-resident-strip .txt small { display: block; color: var(--lc-text-2); font-size: 11px; margin-top: 1px; }
 
-.lc-app-row { display: flex; align-items: center; gap: 11px; padding: 9px 6px 9px 10px; border-radius: 16px; min-height: 66px; transition: background .15s ease; }
+.lc-app-row { display: flex; align-items: center; gap: 11px; padding: 8px 6px 8px 10px; border-radius: 16px; min-height: 80px; transition: background .15s ease; }
 .lc-app-row:hover { background: var(--lc-surface); }
 .lc-app-row:active { background: var(--lc-surface-3); transform: scale(.985); transition: transform .08s ease, background .08s ease; }
 .lc-app-icon {
   width: 44px; height: 44px; border-radius: 12px; flex: none; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 16px;
   box-shadow: inset 0 0 0 1px rgba(255,255,255,.14), 0 3px 8px rgba(0,0,0,.14); overflow: hidden; position: relative;
 }
+.lc-app-letter-icon { box-shadow: none; font-size: 17px; font-weight: 700; background: var(--lc-surface-2) !important; border: 1px solid var(--lc-border); }
 .lc-app-meta { flex: 1; min-width: 0; cursor: pointer; }
-.lc-app-name { font-size: 14.5px; font-weight: 600; color: var(--lc-text); display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.lc-app-name { font-size: 14.5px; font-weight: 600; color: var(--lc-text); display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lc-app-pkg { font-size: 11px; color: var(--lc-text-3); font-family: var(--sh-mono); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lc-app-ver-size { display: flex; align-items: center; gap: 9px; margin-top: 5px; white-space: nowrap; overflow: hidden; max-width: 100%; }
+.lc-app-ver-size .ver-pill { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 10px; font-weight: 700; line-height: 1.4; padding: 1px 6px; border-radius: 5px; background: var(--lc-primary-soft); color: var(--lc-primary-text); }
+.lc-app-ver-size .size-num { flex: none; font-size: 12.5px; line-height: 1.3; color: var(--lc-text); }
 .lc-cfg-badge { font-size: 9.5px; font-weight: 600; padding: 2px 5px; border-radius: 5px; background: var(--lc-primary-soft); color: var(--lc-primary-text); flex: none; }
 .lc-star-btn { color: var(--lc-text-3); }
 .lc-star-btn.on { color: var(--lc-warning); }
@@ -1418,13 +1422,17 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 18px;
 .land-app-grid::-webkit-scrollbar { display: none; }
 .device-frame.is-landscape .land-app-grid .lc-app-row {
   border: 1px solid var(--lc-border); border-radius: 13px; background: var(--lc-bg);
-  padding: 5px 6px; min-height: 52px; height: 52px; gap: 6px;
+  padding: 5px 6px; min-height: 64px; height: auto; gap: 6px;
 }
 .device-frame.is-landscape .land-app-grid .lc-app-row:hover { border-color: var(--lc-primary-border); }
 .device-frame.is-landscape .land-app-grid .lc-app-icon { width: 34px; height: 34px; border-radius: 9px; flex: none; }
+.device-frame.is-landscape .land-app-grid .lc-app-letter-icon { font-size: 14px; }
 .device-frame.is-landscape .land-app-grid .lc-app-icon svg { width: 18px; height: 18px; }
 .device-frame.is-landscape .land-app-grid .lc-app-name { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .device-frame.is-landscape .land-app-grid .lc-app-pkg { font-size: 9.5px; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.device-frame.is-landscape .land-app-grid .lc-app-ver-size { gap: 6px; margin-top: 2px; }
+.device-frame.is-landscape .land-app-grid .lc-app-ver-size .ver-pill { font-size: 9.5px; padding: 1px 5px; }
+.device-frame.is-landscape .land-app-grid .lc-app-ver-size .size-num { font-size: 11.5px; }
 .device-frame.is-landscape .land-app-grid .lc-cfg-badge { display: none; }
 .device-frame.is-landscape .land-app-grid .lc-app-row > .lc-icon-btn { width: 30px; min-width: 30px; height: 38px; border-radius: 8px; }
 
@@ -1893,20 +1901,20 @@ window.LC_CORE = (function () {
   ];
 
   const APPS = [
-    { name: 'OpenCode', pkg: 'ai.opencode.mobilecode', bg: 'linear-gradient(135deg,#0f172a,#1e293b)', glyph: 'terminal', color: '#38bdf8', size: '42.6 MB' },
-    { name: '哔哩哔哩', pkg: 'tv.danmaku.bili', bg: 'linear-gradient(135deg,#fb7299,#ff9ebb)', glyph: 'play', size: '118.4 MB' },
-    { name: '微信', pkg: 'com.tencent.mm', bg: 'linear-gradient(135deg,#07c160,#2de081)', glyph: 'send', size: '264.1 MB' },
-    { name: '网易云音乐', pkg: 'com.netease.cloudmusic', bg: 'linear-gradient(135deg,#e60026,#ff4d6d)', glyph: 'volume', size: '86.3 MB' },
-    { name: 'Chrome', pkg: 'com.android.chrome', bg: 'linear-gradient(135deg,#4285f4,#34a853)', glyph: 'globe', size: '96.2 MB' },
-    { name: '原神', pkg: 'com.miHoYo.Yuanshen', bg: 'linear-gradient(135deg,#e8c88a,#7fb3d5)', glyph: 'sparkles', size: '24.8 GB', cfg: '1280×720 · 90fps' },
-    { name: '高德地图', pkg: 'com.autonavi.minimap', bg: 'linear-gradient(135deg,#2563eb,#06b6d4)', glyph: 'globe', size: '198.5 MB' },
-    { name: '终端模拟器', pkg: 'com.termux', bg: 'linear-gradient(135deg,#111827,#374151)', glyph: 'terminal', size: '31.2 MB', cfg: '1080×2400 · 60fps' },
-    { name: '文件管理', pkg: 'com.android.documentsui', bg: 'linear-gradient(135deg,#3b82f6,#60a5fa)', glyph: 'folder', size: '18.7 MB' },
-    { name: '相机', pkg: 'com.google.android.GoogleCamera', bg: 'linear-gradient(135deg,#334155,#64748b)', glyph: 'sun', size: '74.1 MB' },
-    { name: '设置', pkg: 'com.android.settings', bg: 'linear-gradient(135deg,#64748b,#94a3b8)', glyph: 'settings', size: '12.4 MB' },
-    { name: '邮箱', pkg: 'com.google.android.gm', bg: 'linear-gradient(135deg,#ea4335,#fbbc05)', glyph: 'file', size: '64.9 MB' },
-    { name: '抖音', pkg: 'com.ss.android.ugc.aweme', bg: 'linear-gradient(135deg,#0f172a,#334155)', glyph: 'play', size: '152.8 MB' },
-    { name: '支付宝', pkg: 'com.eg.android.AlipayGphone', bg: 'linear-gradient(135deg,#1677ff,#4096ff)', glyph: 'shield', size: '136.2 MB' }
+    { name: 'OpenCode', pkg: 'ai.opencode.mobilecode', ver: '0.8.2', bg: 'linear-gradient(135deg,#0f172a,#1e293b)', glyph: 'terminal', color: '#38bdf8', size: '42.6 MB' },
+    { name: '哔哩哔哩', pkg: 'tv.danmaku.bili', ver: '8.12.0', bg: 'linear-gradient(135deg,#fb7299,#ff9ebb)', glyph: 'play', size: '118.4 MB' },
+    { name: '微信', pkg: 'com.tencent.mm', ver: '8.0.54', bg: 'linear-gradient(135deg,#07c160,#2de081)', glyph: 'send', size: '264.1 MB' },
+    { name: '网易云音乐', pkg: 'com.netease.cloudmusic', ver: '9.1.78', bg: 'linear-gradient(135deg,#e60026,#ff4d6d)', glyph: 'volume', size: '86.3 MB' },
+    { name: 'Chrome', pkg: 'com.android.chrome', ver: '131.0.6778', bg: 'linear-gradient(135deg,#4285f4,#34a853)', glyph: 'globe', size: '96.2 MB' },
+    { name: '原神', pkg: 'com.miHoYo.Yuanshen', ver: '5.2.0', bg: 'linear-gradient(135deg,#e8c88a,#7fb3d5)', glyph: 'sparkles', size: '24.8 GB', cfg: '1280×720 · 90fps' },
+    { name: '高德地图', pkg: 'com.autonavi.minimap', ver: '15.07.0', bg: 'linear-gradient(135deg,#2563eb,#06b6d4)', glyph: 'globe', size: '198.5 MB' },
+    { name: '终端模拟器', pkg: 'com.termux', ver: '0.118.0', bg: 'linear-gradient(135deg,#111827,#374151)', glyph: 'terminal', size: '31.2 MB', cfg: '1080×2400 · 60fps' },
+    { name: '文件管理', pkg: 'com.android.documentsui', ver: '14', bg: 'linear-gradient(135deg,#3b82f6,#60a5fa)', glyph: 'folder', size: '18.7 MB' },
+    { name: '相机', pkg: 'com.google.android.GoogleCamera', ver: '9.2.113', bg: 'linear-gradient(135deg,#334155,#64748b)', glyph: 'sun', size: '74.1 MB' },
+    { name: '设置', pkg: 'com.android.settings', ver: '14', bg: 'linear-gradient(135deg,#64748b,#94a3b8)', glyph: 'settings', size: '12.4 MB' },
+    { name: '邮箱', pkg: 'com.google.android.gm', ver: '2024.11.10', bg: 'linear-gradient(135deg,#ea4335,#fbbc05)', glyph: 'file', size: '64.9 MB' },
+    { name: '抖音', pkg: 'com.ss.android.ugc.aweme', ver: '32.1.0', bg: 'linear-gradient(135deg,#0f172a,#334155)', glyph: 'play', size: '152.8 MB' },
+    { name: '支付宝', pkg: 'com.eg.android.AlipayGphone', ver: '10.6.66', bg: 'linear-gradient(135deg,#1677ff,#4096ff)', glyph: 'shield', size: '136.2 MB' }
   ];
 
   const DEFAULT_SETTINGS = {
@@ -2057,6 +2065,43 @@ window.LC_CORE = (function () {
       ? `<span style="font-family:var(--sh-mono);font-weight:700;color:${app.color || '#38bdf8'};font-size:${size ? size * 0.36 : 15}px">&gt;_</span>`
       : icon(app.glyph, size && size <= 34 ? 'sm' : '');
     return `<span class="lc-app-icon" style="${style}">${inner}</span>`;
+  }
+
+  function appLetterIconHTML(app) {
+    const pkg = String(app.pkg || '');
+    let h = 0;
+    for (let i = 0; i < pkg.length; i++) h = (Math.imul(31, h) + pkg.charCodeAt(i)) | 0;
+    h ^= (h >>> 16);
+    const hueInt = ((h % 360) + 360) % 360;
+    const dark = !!document.querySelector('.device-frame.dark, .device-frame[data-theme="dark"]');
+    const s = (dark ? 0.64 : 0.72) + ((h >>> 8) & 3) * (dark ? 0.02 : 0.025);
+    let l = dark ? ((hueInt >= 38 && hueInt <= 175) ? 0.60 : 0.66) : ((hueInt >= 35 && hueInt <= 190) ? 0.38 : 0.44);
+    const hsl2rgb = (hh, ss, ll) => {
+      const c = (1 - Math.abs(2 * ll - 1)) * ss, hp = hh * 6, x = c * (1 - Math.abs((hp % 2) - 1));
+      let r1 = 0, g1 = 0, b1 = 0;
+      switch (Math.floor(hp)) {
+        case 0: r1 = c; g1 = x; break; case 1: r1 = x; g1 = c; break; case 2: g1 = c; b1 = x; break;
+        case 3: g1 = x; b1 = c; break; case 4: r1 = x; b1 = c; break; default: r1 = c; b1 = x; break;
+      }
+      const m = ll - c / 2;
+      return [Math.round((r1 + m) * 255), Math.round((g1 + m) * 255), Math.round((b1 + m) * 255)];
+    };
+    const lin = v => { const n = v / 255; return n <= 0.03928 ? n / 12.92 : Math.pow((n + 0.055) / 1.055, 2.4); };
+    const lum = rgb => 0.2126 * lin(rgb[0]) + 0.7152 * lin(rgb[1]) + 0.0722 * lin(rgb[2]);
+    const tileLum = lum(dark ? [28, 36, 51] : [238, 241, 248]);
+    let R = 0, G = 0, B = 0;
+    for (let k = 0; k < 60; k++) {
+      [R, G, B] = hsl2rgb(hueInt / 360, s, l);
+      const tl = lum([R, G, B]);
+      const cr = tl > tileLum ? (tl + 0.05) / (tileLum + 0.05) : (tileLum + 0.05) / (tl + 0.05);
+      if (cr >= 4.8) break;
+      l += dark ? 0.01 : -0.01;
+      l = Math.max(0.18, Math.min(0.85, l));
+    }
+    const nm = String(app.name || pkg || '?').trim();
+    const ch = String.fromCodePoint(nm.codePointAt(0));
+    const letter = /^[a-z]$/i.test(ch) ? ch.toUpperCase() : ch;
+    return `<span class="lc-app-icon lc-app-letter-icon" style="color:rgb(${R},${G},${B})">${letter}</span>`;
   }
 
   function wallpaperSVG() {
@@ -2451,10 +2496,11 @@ window.LC_MAIN = (function () {
       const fav = s.favs.includes(a.pkg);
       const cfg = s.independent[a.pkg];
       return `<div class="lc-app-row">
-        ${appIconHTML(a)}
+        ${appLetterIconHTML(a)}
         <button class="lc-app-meta" style="all:unset;cursor:pointer" data-act="cast-app" data-pkg="${a.pkg}" aria-label="单应用投屏 ${a.name}">
           <div class="lc-app-name">${a.name} ${cfg ? '<span class="lc-cfg-badge" title="已开启独立配置">独立配置</span>' : ''}</div>
           <div class="lc-app-pkg">${a.pkg}</div>
+          <div class="lc-app-ver-size">${a.ver ? `<span class="ver-pill">v${a.ver}</span>` : ''}<span class="size-num">${a.size || ''}</span></div>
         </button>
         <button class="lc-icon-btn lc-star-btn ${fav ? 'on' : ''}" data-act="toggle-fav" data-pkg="${a.pkg}" aria-label="${fav ? '取消收藏' : '收藏'} ${a.name}" aria-pressed="${fav}">${icon('star')}</button>
         <button class="lc-icon-btn" data-act="app-menu" data-pkg="${a.pkg}" aria-label="${a.name} 更多操作" aria-haspopup="dialog">${icon('more-vertical')}</button>

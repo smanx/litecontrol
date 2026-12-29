@@ -30,6 +30,18 @@
       android:layout_gravity="center"
       android:src="@drawable/ui_ic_apps"
       android:tint="@color/ui_primary_text" />
+
+    <TextView
+      android:id="@+id/app_icon_letter"
+      android:layout_width="match_parent"
+      android:layout_height="match_parent"
+      android:gravity="center"
+      android:maxLines="1"
+      android:textSize="17sp"
+      android:textStyle="bold"
+      android:visibility="gone"
+      tools:text="W"
+      tools:visibility="visible" />
   </FrameLayout>
 
   <LinearLayout
@@ -60,6 +72,40 @@
       android:textColor="@color/ui_text_secondary"
       android:textSize="12sp"
       tools:text="com.android.settings" />
+
+    <LinearLayout
+      android:id="@+id/app_meta_row"
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:layout_marginTop="5dp"
+      android:gravity="center_vertical"
+      android:orientation="horizontal"
+      android:visibility="gone"
+      tools:visibility="visible">
+
+      <TextView
+        android:id="@+id/app_ver_badge"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:maxLines="1"
+        android:paddingStart="6dp"
+        android:paddingTop="1dp"
+        android:paddingEnd="6dp"
+        android:paddingBottom="1dp"
+        android:textSize="10.5sp"
+        android:textStyle="bold"
+        tools:text="v14.16.0" />
+
+      <TextView
+        android:id="@+id/app_size"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="8dp"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:textSize="12.5sp"
+        tools:text="25.3 MB" />
+    </LinearLayout>
   </LinearLayout>
 
   <TextView

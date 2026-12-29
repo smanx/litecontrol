@@ -79,6 +79,8 @@ public class CastActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
 
   private final List<String> allPackages = new ArrayList<>();
   private final Map<String, String> nameOfPkg = new HashMap<>();
+  private final Map<String, String> versionOfPkg = new HashMap<>();
+  private final Map<String, String> sizeTextOfPkg = new HashMap<>();
   private final List<String> visiblePkgs = new ArrayList<>();
   private final List<AppStore.RecentApp> cachedRecents = new ArrayList<>();
   private final Map<String, String> cachedRecentNames = new HashMap<>();
@@ -132,6 +134,18 @@ public class CastActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
         if (savedLabels != null) {
           for (int i = 0; i < savedPkgs.size() && i < savedLabels.size(); i++) {
             nameOfPkg.put(savedPkgs.get(i), savedLabels.get(i));
+          }
+        }
+        java.util.ArrayList<String> savedVers = savedInstanceState.getStringArrayList("saved_app_versions");
+        if (savedVers != null) {
+          for (int i = 0; i < savedPkgs.size() && i < savedVers.size(); i++) {
+            versionOfPkg.put(savedPkgs.get(i), savedVers.get(i));
+          }
+        }
+        java.util.ArrayList<String> savedSizes = savedInstanceState.getStringArrayList("saved_app_sizes");
+        if (savedSizes != null) {
+          for (int i = 0; i < savedPkgs.size() && i < savedSizes.size(); i++) {
+            sizeTextOfPkg.put(savedPkgs.get(i), savedSizes.get(i));
           }
         }
         selectedTab = savedInstanceState.getInt("saved_selected_tab", TAB_ALL);
@@ -349,15 +363,24 @@ public class CastActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
       } else {
         allPackages.clear();
         nameOfPkg.clear();
+        versionOfPkg.clear();
+        sizeTextOfPkg.clear();
         for (String line : output.split("\\r?\\n")) {
           String t = line.trim();
           if (!t.startsWith("APP|")) continue;
-          String[] parts = t.split("\\|", 3);
+          // APP|包名|名称|版本|字节数；按 -1 拆分兼容旧版 3 段格式且不会把后续段并入名称
+          String[] parts = t.split("\\|", -1);
           if (parts.length < 2) continue;
           String pkg = parts[1].trim();
           if (pkg.isEmpty() || allPackages.contains(pkg)) continue;
           allPackages.add(pkg);
           nameOfPkg.put(pkg, parts.length >= 3 ? parts[2].trim() : "");
+          versionOfPkg.put(pkg, parts.length >= 4 ? parts[3].trim() : "");
+          long szBytes = 0;
+          if (parts.length >= 5) {
+            try { szBytes = Long.parseLong(parts[4].trim()); } catch (Throwable ignored) { }
+          }
+          sizeTextOfPkg.put(pkg, formatApkSize(szBytes));
         }
         Collections.sort(allPackages);
         appsLoaded = true;
@@ -377,6 +400,16 @@ public class CastActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     for (AppStore.RecentApp r : cachedRecents) {
       if (r.name != null && !r.name.isEmpty()) cachedRecentNames.put(r.pkg, r.name);
     }
+  }
+
+  /** 把安装包字节数格式化为紧凑的 B / KB / MB / GB 文本，供应用列表第三行直接展示。 */
+  private static String formatApkSize(long bytes) {
+    if (bytes <= 0) return "";
+    if (bytes < 1024) return bytes + " B";
+    if (bytes < 1024L * 1024) return Math.max(1L, Math.round(bytes / 1024.0)) + " KB";
+    double mb = bytes / (1024.0 * 1024.0);
+    if (mb < 1024) return String.format(java.util.Locale.ROOT, "%.1f MB", mb);
+    return String.format(java.util.Locale.ROOT, "%.1f GB", mb / 1024.0);
   }
 
   private String resolveName(String pkg) {
@@ -489,6 +522,13 @@ public class CastActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
       UiButtons.applyPressFeedback(row.appFavStar, 0.88f);
       row.appFavStar.setVisibility(View.VISIBLE);
       row.appMore.setVisibility(View.VISIBLE);
+      // 方案A定稿：包名浅灰弱化，第三行主题色版本胶囊 + 深色安装包大小
+      row.getRoot().setMinimumHeight(UiTheme.dp(CastActivity.this, 82f));
+      row.appPackage.setTextSize(11.5f);
+      row.appPackage.setTextColor(UiTheme.textTertiary(CastActivity.this));
+      row.appVerBadge.setBackground(UiTheme.round(UiTheme.primarySoft(CastActivity.this), UiTheme.dp(CastActivity.this, 5f)));
+      row.appVerBadge.setTextColor(UiTheme.primaryText(CastActivity.this));
+      row.appSize.setTextColor(UiTheme.text(CastActivity.this));
       return new AppVH(row);
     }
 
@@ -498,9 +538,9 @@ public class CastActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
       String name = resolveName(pkg);
       ItemCastAppBinding row = holder.row;
       android.view.ViewGroup.LayoutParams rlp = row.getRoot().getLayoutParams();
+      boolean multiCol = UiScreen.isLandscape(CastActivity.this) && castSpanCount > 1;
       if (rlp instanceof android.view.ViewGroup.MarginLayoutParams) {
         android.view.ViewGroup.MarginLayoutParams mlp = (android.view.ViewGroup.MarginLayoutParams) rlp;
-        boolean multiCol = UiScreen.isLandscape(CastActivity.this) && castSpanCount > 1;
         int sideMargin = UiTheme.dp(CastActivity.this, multiCol ? 6f : 12f);
         mlp.leftMargin = sideMargin;
         mlp.rightMargin = sideMargin;
@@ -509,8 +549,27 @@ public class CastActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
         row.getRoot().setLayoutParams(mlp);
       }
       row.appName.setText(name);
+      top.saymzx.easycontrol.app.ui.AppLetterIcon.apply(row.appIcon, row.appIconLetter, row.appIconBg, pkg, name);
       row.appPackage.setText(cachedResidentPkgs.contains(pkg)
         ? pkg + "  ·  " + getString(R.string.cast_resident_badge) : pkg);
+      String ver = versionOfPkg.get(pkg);
+      String szText = sizeTextOfPkg.get(pkg);
+      String verDisp = ver == null ? "" : ver.trim();
+      if (multiCol && verDisp.length() > 6) verDisp = verDisp.substring(0, 6) + "…";
+      // 横屏窄列微缩徽章/字号与间距，保证安装包大小（含单位）完整显示
+      row.appVerBadge.setTextSize(multiCol ? 10f : 10.5f);
+      row.appSize.setTextSize(multiCol ? 12f : 12.5f);
+      android.view.ViewGroup.LayoutParams szLp = row.appSize.getLayoutParams();
+      if (szLp instanceof android.view.ViewGroup.MarginLayoutParams) {
+        ((android.view.ViewGroup.MarginLayoutParams) szLp).setMarginStart(UiTheme.dp(CastActivity.this, multiCol ? 6f : 8f));
+      }
+      boolean hasVer = !verDisp.isEmpty();
+      boolean hasSize = szText != null && !szText.isEmpty();
+      row.appVerBadge.setText(hasVer ? "v" + verDisp : "");
+      row.appVerBadge.setVisibility(hasVer ? View.VISIBLE : View.GONE);
+      row.appSize.setText(hasSize ? szText : "");
+      row.appSize.setVisibility(hasSize ? View.VISIBLE : View.GONE);
+      row.appMetaRow.setVisibility(hasVer || hasSize ? View.VISIBLE : View.GONE);
       boolean hasCfg = AppStore.hasConfig(device.uuid, pkg);
       row.appCfgMark.setVisibility(hasCfg ? View.VISIBLE : View.GONE);
       if (hasCfg) {
@@ -798,6 +857,8 @@ public class CastActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
         String pkg = filtered.get(position);
         holder.row.appName.setText(labelOfPkg.get(pkg));
         holder.row.appPackage.setText(pkg);
+        holder.row.appMetaRow.setVisibility(View.GONE);
+        holder.row.appIconLetter.setVisibility(View.GONE);
         holder.row.getRoot().setOnClickListener(v -> {
           String apkPath = pathOfPkg.get(pkg);
           sheet.dismiss();
@@ -898,6 +959,14 @@ public class CastActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
       java.util.ArrayList<String> labels = new java.util.ArrayList<>();
       for (String p : allPackages) labels.add(nameOfPkg.get(p));
       outState.putStringArrayList("saved_app_labels", labels);
+      java.util.ArrayList<String> vers = new java.util.ArrayList<>();
+      java.util.ArrayList<String> sizes = new java.util.ArrayList<>();
+      for (String p : allPackages) {
+        vers.add(versionOfPkg.get(p));
+        sizes.add(sizeTextOfPkg.get(p));
+      }
+      outState.putStringArrayList("saved_app_versions", vers);
+      outState.putStringArrayList("saved_app_sizes", sizes);
       outState.putInt("saved_selected_tab", selectedTab);
       outState.putBoolean("saved_load_failed", loadFailed);
       if (b != null && b.castRecycler.getLayoutManager() instanceof LinearLayoutManager) {

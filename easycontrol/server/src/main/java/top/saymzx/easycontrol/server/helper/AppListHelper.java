@@ -1,7 +1,7 @@
 /*
- * 独立入口：由 app_process 启动，输出被控端所有应用（包名 + 应用名称）。
- * 输出格式每行：APP|<包名>|<应用名称>
- * 主控端据此在下拉列表中同时显示包名与名称，并支持模糊匹配。
+ * 独立入口：由 app_process 启动，输出被控端所有应用（包名 + 应用名称 + 版本名 + 安装包字节数）。
+ * 输出格式每行：APP|<包名>|<应用名称>|<版本名>|<安装包字节数（含分裂包）>
+ * 主控端据此在列表中显示包名、名称、版本与安装包大小，并支持模糊匹配。
  */
 package top.saymzx.easycontrol.server.helper;
 
@@ -33,8 +33,11 @@ public final class AppListHelper {
       }
       if (context == null) throw new IllegalStateException("no context");
       android.content.pm.PackageManager pm = context.getPackageManager();
-      java.util.List<android.content.pm.ApplicationInfo> apps = pm.getInstalledApplications(0);
-      for (android.content.pm.ApplicationInfo app : apps) {
+      // 一次批量取 PackageInfo（含 versionName 与 applicationInfo），避免逐包 IPC 查询
+      java.util.List<android.content.pm.PackageInfo> pkgs = pm.getInstalledPackages(0);
+      for (android.content.pm.PackageInfo pi : pkgs) {
+        android.content.pm.ApplicationInfo app = pi.applicationInfo;
+        if (app == null) continue;
         String name = "";
         try {
           CharSequence label = pm.getApplicationLabel(app);
@@ -43,7 +46,16 @@ public final class AppListHelper {
         }
         // 去掉可能导致解析错乱的换行/竖线
         name = name.replace("\n", " ").replace("\r", " ").replace("|", " ");
-        out("APP|" + app.packageName + "|" + name);
+        String ver = pi.versionName == null ? "" : pi.versionName.replace("\n", " ").replace("\r", " ").replace("|", " ").trim();
+        // 安装包大小：base.apk + split APK 文件元数据长度累加（只 stat 不读文件内容，微秒级）
+        long apkSize = 0;
+        try {
+          if (app.sourceDir != null) apkSize += new java.io.File(app.sourceDir).length();
+          if (app.splitSourceDirs != null) {
+            for (String sd : app.splitSourceDirs) if (sd != null) apkSize += new java.io.File(sd).length();
+          }
+        } catch (Throwable ignored) { }
+        out("APP|" + pi.packageName + "|" + name + "|" + ver + "|" + apkSize);
       }
     } catch (Throwable t) {
       Throwable root = t;

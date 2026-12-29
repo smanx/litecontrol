@@ -143,7 +143,8 @@ public final class QuickSwitchAppDialog {
       for (String line : output.split("\\r?\\n")) {
         String t = line.trim();
         if (!t.startsWith("APP|")) continue;
-        String[] parts = t.split("\\|", 3);
+        // 兼容新版 5 段格式 APP|包名|名称|版本|大小，按 -1 拆分确保 parts[2] 仅为应用名
+        String[] parts = t.split("\\|", -1);
         if (parts.length < 2) continue;
         String pkg = parts[1].trim();
         if (pkg.isEmpty() || allPackages.contains(pkg)) continue;
@@ -193,6 +194,7 @@ public final class QuickSwitchAppDialog {
     row.appPackage.setText(pkg);
     row.appPackage.setTextColor(UiTheme.textSecondary(context));
     row.appPackage.setTextSize(12f);
+    row.appMetaRow.setVisibility(View.GONE); // 快速切换弹窗保持紧凑两行布局
 
     boolean hasCfg = AppStore.hasConfig(storeUuid, pkg);
     row.appCfgMark.setVisibility(hasCfg ? View.VISIBLE : View.GONE);
@@ -208,9 +210,8 @@ public final class QuickSwitchAppDialog {
     row.getRoot().setBackground(UiTheme.ripple(UiTheme.surface(context), UiTheme.dp(context, 10f),
       UiTheme.color(context, R.color.ui_ripple_neutral)));
 
-    // 统一浅蓝主色图标容器，避免随机彩色
-    row.appIconBg.setBackground(UiTheme.round(UiTheme.primarySoft(context), UiTheme.dp(context, 11f)));
-    row.appIcon.setImageTintList(android.content.res.ColorStateList.valueOf(UiTheme.primary(context)));
+    // 与控制台主应用列表一致的中性细边底 + 包名哈希彩色首字图标（覆盖主页「单应用」与投屏菜单切换 APP 入口）
+    top.saymzx.easycontrol.app.ui.AppLetterIcon.apply(row.appIcon, row.appIconLetter, row.appIconBg, pkg, name);
 
     row.getRoot().setOnClickListener(v -> {
       sheet.dismiss();
