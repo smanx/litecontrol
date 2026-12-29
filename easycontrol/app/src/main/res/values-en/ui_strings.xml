@@ -31,8 +31,25 @@
   <string name="ui_empty_devices_hint">Add a phone with wireless debugging on your network, or connect via USB</string>
   <string name="ui_quick_mirror">Mirror</string>
   <string name="ui_quick_extend">Extend</string>
-  <string name="ui_quick_extend_cast">Extend</string>
-  <string name="ui_extend_blank_btn">Blank screen</string>
+  <string name="ui_quick_desktop_cast">Desktop</string>
+  <!-- Remote launcher mode (multiple apps sharing one extended display) -->
+  <string name="ui_launcher_subtitle">Desktop · tap an app to open</string>
+  <string name="ui_launcher_search_hint">Search remote apps</string>
+  <string name="ui_launcher_recents">Recent tasks</string>
+  <string name="ui_launcher_clear_all">Clear all</string>
+  <string name="ui_launcher_recent_empty">No recent tasks</string>
+  <string name="ui_launcher_back_to_desktop">Back to home</string>
+  <string name="ui_launcher_loading_app">Starting…</string>
+  <string name="ui_launcher_apps_loading">Loading apps…</string>
+  <string name="ui_launcher_mode_name">Remote launcher</string>
+  <string name="ui_launcher_fav_header">Favorites</string>
+  <string name="ui_launcher_all_header">All apps</string>
+  <string name="ui_launcher_fav_longpress_hint">Long-press icon for app menu</string>
+  <string name="ui_toast_fav_on">Added to favorites</string>
+  <string name="ui_toast_fav_off">Removed from favorites</string>
+  <string name="ui_launcher_menu">Menu</string>
+  <string name="ui_launcher_collapse_nav">Dock to screen edge</string>
+  <string name="ui_launcher_restore_nav">Expand floating navigation</string>
   <string name="ui_resident_apps_manage">Resident background apps</string>
   <string name="ui_resident_apps_empty">No apps running on resident virtual displays</string>
   <string name="ui_resident_stop_hint">Tap to stop background residency (closes the virtual display and app)</string>

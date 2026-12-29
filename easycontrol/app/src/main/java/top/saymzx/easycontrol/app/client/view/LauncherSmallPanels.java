@@ -1,0 +1,802 @@
+package top.saymzx.easycontrol.app.client.view;
+
+import android.graphics.Bitmap;
+import android.graphics.Typeface;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.view.Gravity;
+import android.view.LayoutInflater;
+import android.view.MotionEvent;
+import android.view.animation.OvershootInterpolator;
+import android.view.PixelCopy;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import androidx.annotation.NonNull;
+import androidx.recyclerview.widget.GridLayoutManager;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
+
+import java.io.File;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+import top.saymzx.easycontrol.app.R;
+import top.saymzx.easycontrol.app.client.Client;
+import top.saymzx.easycontrol.app.client.tools.ClientController;
+import top.saymzx.easycontrol.app.client.view.LauncherRecentStore.RecentCard;
+import top.saymzx.easycontrol.app.databinding.ItemLauncherRecentBinding;
+import top.saymzx.easycontrol.app.entity.AppData;
+import top.saymzx.easycontrol.app.entity.Device;
+import top.saymzx.easycontrol.app.helper.AppStore;
+import top.saymzx.easycontrol.app.helper.LauncherBridge;
+import top.saymzx.easycontrol.app.helper.RemoteAppAdmin;
+import top.saymzx.easycontrol.app.ui.AppLetterIcon;
+import top.saymzx.easycontrol.app.ui.UiButtons;
+import top.saymzx.easycontrol.app.ui.UiTheme;
+
+/**
+ * 远端启动器切到原生 SmallView 后，底部三键对应的主页/多任务面板。
+ * 直接盖在小窗视频区上方（与全屏桌面层盖住视频方式一致），多任务共享全屏同一份 recentCards/snapshots
+ * 并使用同一张卡片 XML，样式与全屏一致。窗口外壳（标题栏/缩放/最小化/菜单）全部由原生 SmallView 提供。
+ */
+public class LauncherSmallPanels {
+  public static final int S_DESKTOP = 0, S_APP = 1, S_RECENTS = 2;
+
+  private final Device device;
+  private final ClientController cc;
+  private final FrameLayout host;
+  private final android.content.Context ctx;
+  private final int panelBg, textMain, textSub;
+
+  private final LinearLayout homeRoot;
+  private final EditText searchInput;
+  private final RecyclerView appGrid;
+  private final AppGridAdapter appAdapter;
+  private final List<LauncherBridge.AppItem> allApps = new ArrayList<>();
+  private final List<GridRow> shownRows = new ArrayList<>();
+  private final Map<String, Bitmap> iconMap = new HashMap<>();
+  private boolean appsLoaded = false;
+
+  private final List<RecentCard> recentCards;
+  private final Map<String, Bitmap> snapshots;
+  private final LinearLayout recentsRoot;
+  private final RecyclerView recList;
+  private final RecentsAdapter recAdapter;
+  private final LinearLayout recEmpty;
+  private final android.os.Handler uiHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+  private int lastNonRecentsState = S_APP;
+
+  public LauncherSmallPanels(Device device, ClientController cc, FrameLayout host) {
+    this.device = device;
+    this.cc = cc;
+    this.host = host;
+    this.ctx = UiTheme.wrapContext(AppData.applicationContext);
+    this.panelBg = UiTheme.color(ctx, R.color.ui_bg);
+    this.textMain = UiTheme.text(ctx);
+    this.textSub = UiTheme.textSecondary(ctx);
+    this.recentCards = LauncherRecentStore.cards(device.getOriginUuid());
+    this.snapshots = LauncherRecentStore.snaps(device.getOriginUuid());
+
+    // ===== 主页层 =====
+    homeRoot = new LinearLayout(ctx);
+    homeRoot.setOrientation(LinearLayout.VERTICAL);
+    homeRoot.setBackgroundColor(panelBg);
+    homeRoot.setClickable(true);
+    homeRoot.setElevation(UiTheme.dp(ctx, 4f));
+
+    TextView homeTitle = new TextView(ctx);
+    homeTitle.setText("桌面投屏 · 点击打开应用");
+    homeTitle.setTextColor(textMain);
+    homeTitle.setTextSize(12f);
+    homeTitle.setTypeface(Typeface.DEFAULT_BOLD);
+    homeTitle.setPadding(dp(12), dp(6), dp(12), dp(2));
+    homeRoot.addView(homeTitle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+    searchInput = new EditText(ctx);
+    searchInput.setHint("搜索远端应用");
+    searchInput.setHintTextColor(textSub);
+    searchInput.setTextColor(textMain);
+    searchInput.setTextSize(11.5f);
+    searchInput.setSingleLine(true);
+    searchInput.setPadding(dp(10), 0, dp(10), 0);
+    searchInput.setBackground(UiTheme.roundStroke(UiTheme.surface(ctx), dp(10), UiTheme.divider(ctx), 2));
+    LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(30));
+    slp.leftMargin = dp(10); slp.rightMargin = dp(10); slp.topMargin = dp(2); slp.bottomMargin = dp(5);
+    homeRoot.addView(searchInput, slp);
+    searchInput.addTextChangedListener(new TextWatcher() {
+      @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+      @Override public void afterTextChanged(Editable s) {}
+      @Override public void onTextChanged(CharSequence s, int start, int before, int count) { rebuildShownApps(); }
+    });
+
+    appGrid = new RecyclerView(ctx);
+    GridLayoutManager glm = new GridLayoutManager(ctx, 4);
+    glm.setSpanSizeLookup(new GridLayoutManager.SpanSizeLookup() {
+      @Override public int getSpanSize(int position) {
+        if (position < 0 || position >= shownRows.size()) return 1;
+        return shownRows.get(position).isHeader() ? 4 : 1;
+      }
+    });
+    appGrid.setLayoutManager(glm);
+    appGrid.setOverScrollMode(View.OVER_SCROLL_NEVER);
+    appAdapter = new AppGridAdapter();
+    appGrid.setAdapter(appAdapter);
+    OverscrollBounce.attach(appGrid, true);
+    appGrid.setPadding(dp(4), 0, dp(4), dp(6));
+    appGrid.setClipToPadding(false);
+    homeRoot.addView(appGrid, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+    // ===== 多任务层 =====
+    recentsRoot = new LinearLayout(ctx);
+    recentsRoot.setOrientation(LinearLayout.VERTICAL);
+    recentsRoot.setBackgroundColor(panelBg);
+    recentsRoot.setClickable(true);
+    recentsRoot.setElevation(UiTheme.dp(ctx, 4f));
+    recentsRoot.setClipChildren(false);
+
+    LinearLayout recHeader = new LinearLayout(ctx);
+    recHeader.setOrientation(LinearLayout.HORIZONTAL);
+    recHeader.setGravity(Gravity.CENTER_VERTICAL);
+    recHeader.setPadding(dp(10), dp(5), dp(8), dp(2));
+    TextView recTitle = new TextView(ctx);
+    recTitle.setText("最近任务");
+    recTitle.setTextColor(textMain);
+    recTitle.setTextSize(12.5f);
+    recTitle.setTypeface(Typeface.DEFAULT_BOLD);
+    recHeader.addView(recTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+    TextView clearBtn = new TextView(ctx);
+    clearBtn.setText(R.string.ui_launcher_clear_all);
+    clearBtn.setTextSize(11f);
+    clearBtn.setTextColor(UiTheme.primaryText(ctx));
+    clearBtn.setGravity(Gravity.CENTER);
+    clearBtn.setSingleLine(true);
+    clearBtn.setMinHeight(0);
+    clearBtn.setMinWidth(0);
+    clearBtn.setPadding(dp(9), 0, dp(9), 0);
+    clearBtn.setBackground(UiTheme.rippleStroke(UiTheme.primarySoft(ctx), dp(8), UiTheme.primaryBorder(ctx),
+      UiTheme.strokePx(ctx, 1f), UiTheme.color(ctx, R.color.ui_ripple)));
+    clearBtn.setOnClickListener(v -> clearAllTasks());
+    LinearLayout.LayoutParams cbLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(26));
+    recHeader.addView(clearBtn, cbLp);
+    recentsRoot.addView(recHeader, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+    FrameLayout recBody = new FrameLayout(ctx);
+    recBody.setClipChildren(false);
+    recBody.setPadding(dp(10), dp(10), dp(10), dp(10));
+    recList = new RecyclerView(ctx);
+    recList.setLayoutManager(new LinearLayoutManager(ctx, LinearLayoutManager.HORIZONTAL, false));
+    recList.setClipToPadding(false);
+    recList.setClipChildren(false);
+    recList.setOverScrollMode(View.OVER_SCROLL_NEVER);
+    recAdapter = new RecentsAdapter();
+    recList.setAdapter(recAdapter);
+    OverscrollBounce.attach(recList, false);
+    recList.setPadding(0, 0, 0, 0);
+    // 宽度自适应内容 + Gravity.CENTER：单卡时列表收缩到卡片宽由父 FrameLayout 精确左右居中；多卡受父宽约束横向滚动
+    recBody.addView(recList, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+
+    recEmpty = new LinearLayout(ctx);
+    recEmpty.setOrientation(LinearLayout.VERTICAL);
+    recEmpty.setGravity(Gravity.CENTER);
+    recEmpty.setVisibility(View.GONE);
+    TextView emptyTv = new TextView(ctx);
+    emptyTv.setText(R.string.ui_launcher_recent_empty);
+    emptyTv.setTextColor(textSub);
+    emptyTv.setTextSize(11.5f);
+    recEmpty.addView(emptyTv);
+    TextView backHome = new TextView(ctx);
+    backHome.setText(R.string.ui_launcher_back_to_desktop);
+    backHome.setTextColor(textMain);
+    backHome.setTextSize(11f);
+    backHome.setGravity(Gravity.CENTER);
+    backHome.setBackground(UiTheme.round(UiTheme.primarySoft(ctx), dp(8)));
+    backHome.setTextColor(UiTheme.primaryText(ctx));
+    LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    blp.topMargin = dp(8);
+    backHome.setOnClickListener(v -> showHome());
+    recEmpty.addView(backHome, blp);
+    recBody.addView(recEmpty, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+    recentsRoot.addView(recBody, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+    host.addView(homeRoot, overlayLp());
+    host.addView(recentsRoot, overlayLp());
+    homeRoot.setVisibility(View.GONE);
+    recentsRoot.setVisibility(View.GONE);
+    cc.getTextureView().addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or_, ob) -> syncOverlaySize());
+    loadAppsIfNeeded();
+  }
+
+  private int dp(float v) { return UiTheme.dp(ctx, v); }
+
+  private FrameLayout.LayoutParams overlayLp() {
+    View sv = cc.getTextureView();
+    int w = sv.getWidth() > 0 ? sv.getWidth() : (sv.getLayoutParams() != null ? sv.getLayoutParams().width : 0);
+    int h = sv.getHeight() > 0 ? sv.getHeight() : (sv.getLayoutParams() != null ? sv.getLayoutParams().height : 0);
+    if (w <= 0) w = dp(240);
+    if (h <= 0) h = dp(400);
+    return new FrameLayout.LayoutParams(w, h, Gravity.CENTER); // 居中叠放在视频区正中央，绝不偏左/偏右
+  }
+
+  // 覆盖层严格用视频 View 的实际像素宽高，绝不参与 SmallView wrap_content 测量，保证窗口无黑边、底栏不挤出
+  private void syncOverlaySize() {
+    View sv = cc.getTextureView();
+    int w = sv.getWidth() > 0 ? sv.getWidth() : (sv.getLayoutParams() != null ? sv.getLayoutParams().width : 0);
+    int h = sv.getHeight() > 0 ? sv.getHeight() : (sv.getLayoutParams() != null ? sv.getLayoutParams().height : 0);
+    if (w <= 0 || h <= 0) return;
+    for (View v : new View[]{homeRoot, recentsRoot}) {
+      ViewGroup.LayoutParams lp = v.getLayoutParams();
+      if (lp != null && (lp.width != w || lp.height != h)) {
+        lp.width = w; lp.height = h;
+        v.setLayoutParams(lp);
+      }
+    }
+    if (recAdapter != null) recAdapter.notifyDataSetChanged(); // 尺寸变化后强制按新宽高重绑卡片
+  }
+
+  private int[] scaledCardWH() {
+    FrameLayout.LayoutParams ol = overlayLp();
+    int panelW = recentsRoot.getWidth() > 0 ? recentsRoot.getWidth() : ol.width;
+    View parentView = (View) recList.getParent();
+    int bodyH = parentView != null && parentView.getHeight() > 0
+      ? parentView.getHeight() - parentView.getPaddingTop() - parentView.getPaddingBottom()
+      : Math.max(dp(120), ol.height - dp(64));
+    int panelWInner = Math.max(dp(120), panelW - dp(20));
+    android.util.DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
+    int screenW = dm.widthPixels > 0 ? dm.widthPixels : 900;
+    int screenH = dm.heightPixels > 0 ? dm.heightPixels : 1600;
+    int fullW = Math.max(dp(170), Math.min(dp(300), (int) (screenW * 0.66f)));
+    int fullH = (int) (Math.max(dp(140), screenH - dp(112)) * 0.88f);
+    float aspect = (float) fullW / fullH; // 与全屏卡片一致的长宽比
+    int ch = (int) (bodyH * 0.88f);
+    int cw = (int) (ch * aspect);
+    if (cw > panelWInner) { cw = panelWInner; ch = (int) (cw / aspect); }
+    return new int[]{Math.max(dp(88), cw), Math.max(dp(120), ch)};
+  }
+
+  public void onShow() {
+    if (homeRoot.getParent() != host) host.addView(homeRoot, overlayLp());
+    if (recentsRoot.getParent() != host) host.addView(recentsRoot, overlayLp());
+    syncOverlaySize();
+    int st = cc != null ? cc.launcherUiState : S_APP;
+    if (st == S_DESKTOP) showHome();
+    else if (st == S_RECENTS) showRecents();
+    else showApp();
+    uiHandler.postDelayed(() -> { syncOverlaySize(); recAdapter.notifyDataSetChanged(); }, 220L);
+    uiHandler.postDelayed(() -> { syncOverlaySize(); recAdapter.notifyDataSetChanged(); }, 520L);
+  }
+
+  public void hide() {
+    if (homeRoot.getParent() == host) host.removeView(homeRoot);
+    if (recentsRoot.getParent() == host) host.removeView(recentsRoot);
+    homeRoot.setVisibility(View.GONE);
+    recentsRoot.setVisibility(View.GONE);
+  }
+
+  public void showApp() {
+    homeRoot.setVisibility(View.GONE);
+    recentsRoot.setVisibility(View.GONE);
+    if (cc != null) cc.launcherUiState = S_APP;
+    attachTransitionCover();
+  }
+
+  private ImageView transitionCover;
+  private void attachTransitionCover() {
+    if (transitionCover != null && transitionCover.getParent() instanceof ViewGroup) {
+      ((ViewGroup) transitionCover.getParent()).removeView(transitionCover);
+      transitionCover = null;
+    }
+    Bitmap bmp = sTransitionFrameRef.getAndSet(null); // 一次性消费，用完即取空
+    long ts = sTransitionFrameTime.get();
+    if (bmp == null || bmp.isRecycled() || System.currentTimeMillis() - ts > 4000L || cc == null) return;
+    final long baseFrameAt = cc.getLastRenderedFrameAtMs();
+    ImageView cover = new ImageView(ctx);
+    cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+    cover.setImageBitmap(bmp);
+    FrameLayout.LayoutParams ol = overlayLp();
+    transitionCover = cover;
+    host.addView(cover, 1, new FrameLayout.LayoutParams(ol.width, ol.height)); // index 1 在 surfaceView(0) 上方、面板下方
+    final long startAt = System.currentTimeMillis();
+    final Runnable[] poll = new Runnable[1];
+    poll[0] = () -> {
+      if (cover.getParent() != host) return;
+      if (cc.getLastRenderedFrameAtMs() > baseFrameAt || System.currentTimeMillis() - startAt > 1100L) {
+        cover.animate().alpha(0f).setDuration(130L).withEndAction(() -> {
+          try { if (cover.getParent() == host) host.removeView(cover); } catch (Exception ignored) {}
+          if (transitionCover == cover) transitionCover = null;
+        }).start();
+      } else {
+        uiHandler.postDelayed(poll[0], 45L);
+      }
+    };
+    uiHandler.postDelayed(poll[0], 60L);
+  }
+
+  static final java.util.concurrent.atomic.AtomicReference<Bitmap> sTransitionFrameRef = new java.util.concurrent.atomic.AtomicReference<>();
+  static final java.util.concurrent.atomic.AtomicLong sTransitionFrameTime = new java.util.concurrent.atomic.AtomicLong(0L);
+
+  public void showHome() {
+    syncOverlaySize();
+    recentsRoot.setVisibility(View.GONE);
+    homeRoot.setVisibility(View.VISIBLE);
+    homeRoot.bringToFront();
+    if (cc != null) cc.launcherUiState = S_DESKTOP;
+    loadAppsIfNeeded();
+  }
+
+  public void showRecents() {
+    syncOverlaySize();
+    int cur = cc != null ? cc.launcherUiState : S_APP;
+    if (cur != S_RECENTS) lastNonRecentsState = cur == S_APP ? S_APP : S_DESKTOP;
+    homeRoot.setVisibility(View.GONE);
+    if (cc != null) cc.launcherUiState = S_RECENTS;
+    recentsRoot.setVisibility(View.VISIBLE);
+    recentsRoot.bringToFront();
+    captureCurrentSnapshot(() -> { if (recentsRoot.getVisibility() == View.VISIBLE) recAdapter.notifyDataSetChanged(); });
+    refreshTasks();
+    updateRecentsVisibility();
+  }
+
+  public void onNavHome() { showHome(); }
+
+  public void onNavRecents() {
+    if (cc != null && cc.launcherUiState == S_RECENTS) {
+      if (lastNonRecentsState == S_APP) showApp(); else showHome();
+    } else showRecents();
+  }
+
+  public void onNavBack() {
+    int cur = cc != null ? cc.launcherUiState : S_APP;
+    if (cur == S_RECENTS) {
+      if (lastNonRecentsState == S_APP) showApp(); else showHome();
+    } else if (cur == S_DESKTOP) {
+      showApp();
+    } else {
+      cc.handleAction("buttonBack", null, 0);
+    }
+  }
+
+  private void launchApp(String pkg, String name) {
+    if (device == null) return;
+    AppStore.addRecent(device.getOriginUuid(), pkg, name);
+    LauncherRecentStore.bump(recentCards, pkg, name);
+    if (cc != null) cc.launcherCurrentPkg = pkg;
+    recAdapter.notifyDataSetChanged();
+    showApp();
+    Client.switchAppWhenReady(device.uuid, pkg, 12000L, null);
+  }
+
+  private void loadAppsIfNeeded() {
+    if (appsLoaded || device == null) return;
+    LauncherBridge.loadLauncherApps(device, apps -> {
+      appsLoaded = true;
+      allApps.clear();
+      allApps.addAll(apps);
+      rebuildShownApps();
+      File cacheDir = LauncherBridge.iconCacheDir(ctx, device, apps);
+      List<String> pkgs = new ArrayList<>();
+      for (LauncherBridge.AppItem a : apps) pkgs.add(a.pkg);
+      LauncherBridge.fetchIcons(device, pkgs, cacheDir, icons -> {
+        iconMap.putAll(icons);
+        appAdapter.notifyDataSetChanged();
+        recAdapter.notifyDataSetChanged();
+      });
+    });
+  }
+
+  // 网格行：分区标题行（收藏/全部应用）或 APP 格子
+  private static final class GridRow {
+    String title, hint;
+    LauncherBridge.AppItem app;
+    static GridRow header(String title, String hint) { GridRow r = new GridRow(); r.title = title; r.hint = hint; return r; }
+    static GridRow ofApp(LauncherBridge.AppItem a) { GridRow r = new GridRow(); r.app = a; return r; }
+    boolean isHeader() { return app == null; }
+  }
+
+  private void rebuildShownApps() {
+    String kw = String.valueOf(searchInput.getText()).trim().toLowerCase(Locale.ROOT);
+    shownRows.clear();
+    Map<String, LauncherBridge.AppItem> byPkg = new HashMap<>();
+    for (LauncherBridge.AppItem a : allApps) byPkg.put(a.pkg, a);
+    if (!kw.isEmpty()) {
+      // 搜索态：平铺匹配结果，不显示分区标题（与全屏一致）
+      for (LauncherBridge.AppItem a : allApps) {
+        if (a.name.toLowerCase(Locale.ROOT).contains(kw) || a.pkg.toLowerCase(Locale.ROOT).contains(kw)) {
+          shownRows.add(GridRow.ofApp(a));
+        }
+      }
+    } else {
+      // 收藏在最上面（无收藏则隐藏标题），下面才是全部应用（与全屏规则一致）
+      List<LauncherBridge.AppItem> favs = new ArrayList<>();
+      if (device != null) {
+        for (String pkg : AppStore.getFavorites(device.getOriginUuid())) {
+          LauncherBridge.AppItem a = byPkg.get(pkg);
+          if (a != null) favs.add(a);
+        }
+      }
+      if (!favs.isEmpty()) {
+        shownRows.add(GridRow.header("收藏", "长按图标打开菜单"));
+        for (LauncherBridge.AppItem a : favs) shownRows.add(GridRow.ofApp(a));
+      }
+      shownRows.add(GridRow.header("全部应用", "长按图标打开菜单"));
+      for (LauncherBridge.AppItem a : allApps) shownRows.add(GridRow.ofApp(a));
+    }
+    appAdapter.notifyDataSetChanged();
+  }
+
+  private final class AppGridAdapter extends RecyclerView.Adapter<AppGridAdapter.VH> {
+    class VH extends RecyclerView.ViewHolder {
+      FrameLayout iconBg;
+      ImageView icon;
+      TextView letter, name, title, hint;
+      VH(View v) {
+        super(v);
+        if (v instanceof LinearLayout && ((LinearLayout) v).getOrientation() == LinearLayout.HORIZONTAL) {
+          return; // 标题行在 onCreate 已装配好
+        }
+        LinearLayout col = (LinearLayout) v;
+        iconBg = new FrameLayout(ctx);
+        icon = new ImageView(ctx);
+        iconBg.addView(icon, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        letter = new TextView(ctx);
+        letter.setGravity(Gravity.CENTER);
+        letter.setTextSize(15f);
+        letter.setTypeface(Typeface.DEFAULT_BOLD);
+        iconBg.addView(letter, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        col.addView(iconBg, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        name = new TextView(ctx);
+        name.setTextSize(10f);
+        name.setTextColor(textMain);
+        name.setSingleLine(true);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        name.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        nlp.topMargin = dp(2);
+        col.addView(name, nlp);
+      }
+    }
+    @Override public int getItemViewType(int position) { return shownRows.get(position).isHeader() ? 1 : 0; }
+
+    @Override public VH onCreateViewHolder(ViewGroup parent, int viewType) {
+      if (viewType == 1) {
+        LinearLayout bar = new LinearLayout(ctx);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(10), dp(6), dp(10), dp(2));
+        TextView tv = new TextView(ctx);
+        tv.setTextSize(12f);
+        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        bar.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView hv = new TextView(ctx);
+        hv.setTextSize(9.5f);
+        hv.setTextColor(textSub);
+        bar.addView(hv);
+        RecyclerView.LayoutParams rlp = new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bar.setLayoutParams(rlp);
+        VH holder = new VH(bar);
+        holder.title = tv;
+        holder.hint = hv;
+        return holder;
+      }
+      LinearLayout cell = new LinearLayout(ctx);
+      cell.setOrientation(LinearLayout.VERTICAL);
+      cell.setGravity(Gravity.CENTER_HORIZONTAL);
+      cell.setPadding(dp(3), dp(4), dp(3), dp(4));
+      cell.setClickable(true);
+      return new VH(cell);
+    }
+
+    @Override public void onBindViewHolder(VH h, int pos) {
+      GridRow row = shownRows.get(pos);
+      if (row.isHeader()) {
+        h.title.setText(row.title);
+        h.title.setTextColor("收藏".equals(row.title) ? UiTheme.primaryText(ctx) : textSub);
+        h.hint.setText(row.hint != null ? row.hint : "");
+        return;
+      }
+      LauncherBridge.AppItem item = row.app;
+      h.name.setText(item.name);
+      Bitmap bmp = iconMap.get(item.pkg);
+      if (bmp != null) AppLetterIcon.applyBitmap(h.icon, h.letter, h.iconBg, bmp);
+      else AppLetterIcon.apply(h.icon, h.letter, h.iconBg, item.pkg, item.name);
+      bindSmallGridTouch(h.itemView, item.pkg, item.name);
+    }
+    @Override public int getItemCount() { return shownRows.size(); }
+  }
+
+  private void bindSmallGridTouch(View v, final String pkg, final String name) {
+    v.setClickable(true);
+    final int slop = android.view.ViewConfiguration.get(ctx).getScaledTouchSlop();
+    v.setOnTouchListener(new View.OnTouchListener() {
+      float downX, downY;
+      boolean moved, lpReady;
+      final Runnable lpTask = new Runnable() {
+        @Override public void run() {
+          if (!moved) {
+            lpReady = true; // 长按到点立即弹菜单，不等抬手
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+            android.app.Activity act = AppData.mainActivity;
+            if (act != null) {
+              try { RemoteAppAdmin.showAppMenu(act, device, pkg, name, new HashSet<>(), () -> rebuildShownApps()); } catch (Exception ignored) {}
+            }
+          }
+        }
+      };
+      private void resetScale(View view) {
+        view.animate().cancel();
+        view.animate().scaleX(1f).scaleY(1f).setDuration(120L).start();
+      }
+      @Override public boolean onTouch(View view, MotionEvent e) {
+        switch (e.getActionMasked()) {
+          case MotionEvent.ACTION_DOWN:
+            uiHandler.removeCallbacks(lpTask);
+            moved = false; lpReady = false;
+            downX = e.getX(); downY = e.getY();
+            view.animate().cancel();
+            view.animate().scaleX(0.9f).scaleY(0.9f).setDuration(85L).start();
+            uiHandler.postDelayed(lpTask, 480L);
+            return true;
+          case MotionEvent.ACTION_MOVE:
+            if (!moved) {
+              float dx = e.getX() - downX, dy = e.getY() - downY;
+              boolean out = e.getX() < -slop || e.getX() > view.getWidth() + slop || e.getY() < -slop || e.getY() > view.getHeight() + slop;
+              if (dx * dx + dy * dy > slop * slop || out) {
+                moved = true; lpReady = false;
+                uiHandler.removeCallbacks(lpTask);
+                resetScale(view);
+              }
+            }
+            return true;
+          case MotionEvent.ACTION_UP:
+            uiHandler.removeCallbacks(lpTask);
+            if (lpReady) {
+              resetScale(view); // 菜单已在按住到点时弹出，抬手仅复位不重复触发
+            } else if (!moved) {
+              view.animate().cancel();
+              view.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(90L).start();
+              launchApp(pkg, name);
+            } else resetScale(view);
+            lpReady = false;
+            return true;
+          case MotionEvent.ACTION_CANCEL:
+            uiHandler.removeCallbacks(lpTask);
+            lpReady = false; moved = true;
+            resetScale(view);
+            return true;
+        }
+        return false;
+      }
+    });
+  }
+
+  private void updateRecentsVisibility() {
+    boolean empty;
+    synchronized (recentCards) { empty = recentCards.isEmpty(); }
+    recEmpty.setVisibility(empty ? View.VISIBLE : View.GONE);
+    recList.setVisibility(empty ? View.GONE : View.VISIBLE);
+    recAdapter.notifyDataSetChanged();
+  }
+
+  private void captureCurrentSnapshot(Runnable onDone) {
+    String fgPkg = cc != null ? cc.launcherCurrentPkg : "";
+    if (fgPkg == null || fgPkg.isEmpty()) { if (onDone != null) onDone.run(); return; }
+    View v = cc.getTextureView();
+    if (!(v instanceof android.view.SurfaceView) || android.os.Build.VERSION.SDK_INT < 26
+        || v.getWidth() <= 0 || v.getHeight() <= 0) { if (onDone != null) onDone.run(); return; }
+    android.view.SurfaceView sv = (android.view.SurfaceView) v;
+    if (sv.getHolder() == null || sv.getHolder().getSurface() == null || !sv.getHolder().getSurface().isValid()) {
+      if (onDone != null) onDone.run(); return;
+    }
+    try {
+      final Bitmap raw = Bitmap.createBitmap(sv.getWidth(), sv.getHeight(), Bitmap.Config.ARGB_8888);
+      PixelCopy.request(sv, raw, result -> {
+        Bitmap out = null;
+        if (result == PixelCopy.SUCCESS) {
+          int tw = Math.min(360, raw.getWidth());
+          int th = Math.max(1, Math.round(raw.getHeight() * (tw / (float) Math.max(1, raw.getWidth()))));
+          Bitmap scaled = Bitmap.createScaledBitmap(raw, tw, th, true);
+          if (scaled != raw) raw.recycle();
+          out = scaled;
+        } else raw.recycle();
+        if (out != null) snapshots.put(fgPkg, out);
+        if (onDone != null) uiHandler.post(onDone);
+      }, uiHandler);
+    } catch (Throwable ignored) {
+      if (onDone != null) onDone.run();
+    }
+  }
+
+  private void refreshTasks() {
+    Map<String, String> names = new HashMap<>();
+    for (LauncherBridge.AppItem a : allApps) names.put(a.pkg, a.name);
+    updateRecentsVisibility();
+    int vdId = cc != null ? cc.getTargetImeDisplayId() : -1;
+    if (vdId > 0) { queryAndMerge(vdId, names); return; }
+    LauncherBridge.resolveNewestSessionVd(device, id -> { if (id > 0) queryAndMerge(id, names); });
+  }
+
+  private void queryAndMerge(int dispId, Map<String, String> names) {
+    LauncherBridge.listVdTasks(device, dispId, tasks -> {
+      LauncherRecentStore.mergeRemote(recentCards, tasks, names);
+      updateRecentsVisibility();
+    });
+  }
+
+  private void dismissCardAt(int pos, RecentCard card) {
+    if (pos < 0 || pos >= recentCards.size()) return;
+    recentCards.remove(pos);
+    snapshots.remove(card.pkg);
+    recAdapter.notifyItemRemoved(pos);
+    recAdapter.notifyItemRangeChanged(pos, recentCards.size());
+    updateRecentsVisibility();
+    List<String> tokens = new ArrayList<>();
+    tokens.add(card.taskId + ":" + card.pkg);
+    LauncherBridge.removeTasks(device, tokens, null);
+  }
+
+  private void clearAllTasks() {
+    List<String> tokens = new ArrayList<>();
+    synchronized (recentCards) {
+      for (RecentCard c : recentCards) tokens.add(c.taskId + ":" + c.pkg);
+      recentCards.clear();
+    }
+    snapshots.clear();
+    recAdapter.notifyDataSetChanged();
+    updateRecentsVisibility();
+    LauncherBridge.removeTasks(device, tokens, null);
+  }
+
+  private void bindCardIcon(ImageView icon, TextView letter, FrameLayout bg, String pkg, String name) {
+    Bitmap bmp = iconMap.get(pkg);
+    if (bmp != null) { AppLetterIcon.applyBitmap(icon, letter, bg, bmp); return; }
+    icon.setVisibility(View.GONE);
+    letter.setVisibility(View.VISIBLE);
+    String label = name != null && !name.isEmpty() ? name : pkg;
+    letter.setText(label.substring(0, 1).toUpperCase(Locale.ROOT));
+    letter.setTextSize(11f);
+    letter.setTextColor(UiTheme.primaryText(ctx));
+    letter.setTranslationY(0f);
+    bg.setBackground(UiTheme.round(UiTheme.surfaceSubtle(ctx), dp(5)));
+  }
+
+  private final class RecentsAdapter extends RecyclerView.Adapter<RecentsAdapter.VH> {
+    class VH extends RecyclerView.ViewHolder {
+      final ItemLauncherRecentBinding row;
+      VH(ItemLauncherRecentBinding r) { super(r.getRoot()); row = r; }
+    }
+
+    @NonNull @Override public VH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+      return new VH(ItemLauncherRecentBinding.inflate(LayoutInflater.from(parent.getContext()), parent, false));
+    }
+
+    @Override public void onBindViewHolder(@NonNull VH holder, int position) {
+      RecentCard card = recentCards.get(position);
+      int[] wh = scaledCardWH();
+      float k = wh[1] / 800f;
+      int radius = Math.max(dp(10), (int) (dp(18) * Math.max(0.6f, k)));
+      ItemLauncherRecentBinding row = holder.row;
+
+      ViewGroup.LayoutParams rlp = row.getRoot().getLayoutParams();
+      rlp.width = wh[0]; rlp.height = wh[1];
+      if (rlp instanceof ViewGroup.MarginLayoutParams) ((ViewGroup.MarginLayoutParams) rlp).setMargins(dp(5), dp(4), dp(5), dp(6)); // 左右外边距对称，保证包裹居中零偏移
+      row.getRoot().setLayoutParams(rlp);
+
+      int strokeCol = UiTheme.isAppNight(ctx) ? 0x4DFFFFFF : 0x33000000;
+      row.getRoot().setBackground(UiTheme.roundStroke(UiTheme.surface(ctx), radius, strokeCol, Math.max(2, dp(1f))));
+      row.getRoot().setElevation(dp(6));
+      row.getRoot().setOutlineProvider(new ViewOutlineProvider() {
+        @Override public void getOutline(View view, android.graphics.Outline outline) {
+          outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), radius);
+        }
+      });
+      row.getRoot().setClipToOutline(true);
+      row.cardSnapshot.setScaleType(ImageView.ScaleType.CENTER_CROP);
+
+      View topBar = ((ViewGroup) row.getRoot()).getChildAt(0);
+      if (topBar != null) {
+        ViewGroup.LayoutParams tblp = topBar.getLayoutParams();
+        tblp.height = dp(34);
+        topBar.setLayoutParams(tblp);
+        topBar.setPadding(dp(8), 0, dp(2), 0);
+      }
+      ViewGroup.LayoutParams iblp = row.cardIconBg.getLayoutParams();
+      iblp.width = dp(20); iblp.height = dp(20);
+      row.cardIconBg.setLayoutParams(iblp);
+      ViewGroup.MarginLayoutParams titleLp = (ViewGroup.MarginLayoutParams) row.cardTitle.getLayoutParams();
+      titleLp.leftMargin = dp(6);
+      row.cardTitle.setLayoutParams(titleLp);
+      row.cardTitle.setTextSize(11f);
+      ViewGroup.LayoutParams clp = row.cardClose.getLayoutParams();
+      clp.width = dp(26); clp.height = dp(26);
+      row.cardClose.setLayoutParams(clp);
+      row.cardClose.setPadding(dp(6), dp(6), dp(6), dp(6));
+      row.cardPlaceholder.setTextSize(11f);
+
+      row.cardTitle.setText(card.name);
+      bindCardIcon(row.cardIcon, row.cardIconLetter, row.cardIconBg, card.pkg, card.name);
+      Bitmap snap = snapshots.get(card.pkg);
+      if (snap != null && !snap.isRecycled()) {
+        row.cardSnapshot.setVisibility(View.VISIBLE);
+        row.cardSnapshot.setImageBitmap(snap);
+        row.cardPlaceholder.setVisibility(View.GONE);
+      } else {
+        row.cardSnapshot.setVisibility(View.GONE);
+        row.cardPlaceholder.setVisibility(View.VISIBLE);
+        row.cardPlaceholder.setText(card.name);
+      }
+
+      row.cardClose.setOnClickListener(v -> {
+        int pos = holder.getAdapterPosition();
+        if (pos >= 0 && pos < recentCards.size()) {
+          row.getRoot().animate().alpha(0f).setDuration(150L).withEndAction(() -> {
+            row.getRoot().setAlpha(1f);
+            dismissCardAt(pos, card);
+          }).start();
+        }
+      });
+      row.getRoot().setOnClickListener(v -> launchApp(card.pkg, card.name));
+      row.cardSnapshot.setOnTouchListener((v, e) -> handleSwipeTouch(e, row.getRoot(), holder, card));
+    }
+
+    private float touchDownX, touchDownY;
+    private boolean verticalDragging = false;
+    private boolean tapCandidate = false;
+
+    private boolean handleSwipeTouch(MotionEvent e, View cardRoot, VH holder, RecentCard card) {
+      int touchSlop = dp(10);
+      switch (e.getActionMasked()) {
+        case MotionEvent.ACTION_DOWN:
+          touchDownX = e.getRawX(); touchDownY = e.getRawY();
+          verticalDragging = false; tapCandidate = true;
+          cardRoot.animate().cancel();
+          return true;
+        case MotionEvent.ACTION_MOVE:
+          float dx = e.getRawX() - touchDownX, dy = e.getRawY() - touchDownY;
+          if (!verticalDragging && dy < -touchSlop && Math.abs(dy) > Math.abs(dx)) {
+            verticalDragging = true; tapCandidate = false;
+            if (cardRoot.getParent() != null) cardRoot.getParent().requestDisallowInterceptTouchEvent(true);
+          }
+          if (verticalDragging) { cardRoot.setTranslationY(Math.min(0f, dy)); return true; }
+          if (Math.abs(dx) > touchSlop && Math.abs(dx) > Math.abs(dy)) { tapCandidate = false; return false; }
+          return true;
+        case MotionEvent.ACTION_UP:
+          if (verticalDragging) {
+            float totalDy = e.getRawY() - touchDownY;
+            verticalDragging = false;
+            if (totalDy < -dp(56)) {
+              int pos = holder.getAdapterPosition();
+              cardRoot.animate().translationY(totalDy - dp(160)).alpha(0f).setDuration(170L)
+                .withEndAction(() -> {
+                  cardRoot.setTranslationY(0f); cardRoot.setAlpha(1f);
+                  if (pos >= 0 && pos < recentCards.size()) dismissCardAt(pos, card);
+                }).start();
+            } else {
+              cardRoot.animate().translationY(0f).setDuration(160L).setInterpolator(new OvershootInterpolator(1.5f)).start();
+            }
+            return true;
+          }
+          if (tapCandidate) { launchApp(card.pkg, card.name); return true; }
+          return false;
+        case MotionEvent.ACTION_CANCEL:
+          verticalDragging = false; tapCandidate = false;
+          cardRoot.animate().translationY(0f).setDuration(160L).start();
+          break;
+      }
+      return false;
+    }
+
+    @Override public int getItemCount() {
+      synchronized (recentCards) { return recentCards.size(); }
+    }
+  }
+}

@@ -27,69 +27,6 @@
       android:gravity="center"
       android:orientation="horizontal" />
 
-    <LinearLayout
-      android:id="@+id/nav_bar"
-      android:layout_width="match_parent"
-      android:layout_height="40dp"
-      android:background="@color/ui_surface"
-      android:elevation="4dp"
-      android:gravity="center"
-      android:orientation="horizontal">
-
-      <!-- 返回（左）、主页（正中）、多任务（右）：固定宽按钮 + 4 个等权重 Space，使左右边缘与相邻按钮间共 4 个间隙严格相等 -->
-      <Space
-        android:layout_width="0dp"
-        android:layout_height="match_parent"
-        android:layout_weight="1" />
-
-      <ImageView
-        android:id="@+id/button_back"
-        android:layout_width="56dp"
-        android:layout_height="match_parent"
-        android:background="?android:attr/selectableItemBackground"
-        android:contentDescription="@string/ui_panel_back"
-        android:focusable="false"
-        android:padding="8dp"
-        android:src="@drawable/ui_ic_back"
-        android:tint="@color/ui_text" />
-
-      <Space
-        android:layout_width="0dp"
-        android:layout_height="match_parent"
-        android:layout_weight="1" />
-
-      <ImageView
-        android:id="@+id/button_home"
-        android:layout_width="56dp"
-        android:layout_height="match_parent"
-        android:background="?android:attr/selectableItemBackground"
-        android:contentDescription="@string/ui_panel_home"
-        android:focusable="false"
-        android:padding="8dp"
-        android:src="@drawable/ui_ic_home"
-        android:tint="@color/ui_text" />
-
-      <Space
-        android:layout_width="0dp"
-        android:layout_height="match_parent"
-        android:layout_weight="1" />
-
-      <ImageView
-        android:id="@+id/button_switch"
-        android:layout_width="56dp"
-        android:layout_height="match_parent"
-        android:background="?android:attr/selectableItemBackground"
-        android:contentDescription="@string/ui_panel_recents"
-        android:focusable="false"
-        android:padding="8dp"
-        android:src="@drawable/ui_ic_recents"
-        android:tint="@color/ui_text" />
-
-      <Space
-        android:layout_width="0dp"
-        android:layout_height="match_parent"
-        android:layout_weight="1" />
-    </LinearLayout>
   </LinearLayout>
 
   <!-- 导航栏显示时：左下角独立的 3 点菜单键（悬浮在左下角，不打乱三个导航键的 1:1:1 均分） -->
@@ -137,6 +74,7 @@
     android:padding="11dp"
     android:src="@drawable/ui_ic_more"
     android:tint="#E6FFFFFF"
+    android:visibility="gone"
     tools:ignore="ContentDescription" />
 
   <!-- 贴边小按钮：16×44 窄条（左右竖、上下横），内含 3 个连续小点，3秒闲置半透明 -->
@@ -158,6 +96,80 @@
       android:src="@drawable/floating_more_edge_dots"
       android:tint="#E6FFFFFF" />
   </FrameLayout>
+
+  <!-- 镜像全屏底部悬浮导航胶囊：样式与按钮顺序完全对齐桌面投屏（吸附/返回/主页/多任务/菜单） -->
+  <LinearLayout
+    android:id="@+id/launcher_nav_bar"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:layout_gravity="bottom|center_horizontal"
+    android:layout_marginBottom="14dp"
+    android:elevation="12dp"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="7dp"
+    android:paddingEnd="7dp">
+
+    <ImageView
+      android:id="@+id/nav_hide"
+      android:layout_width="46dp"
+      android:layout_height="46dp"
+      android:padding="11dp"
+      android:rotation="180"
+      android:scaleType="centerInside"
+      android:src="@drawable/ui_ic_chevron_right"
+      android:tint="@color/ui_primary_text" />
+
+    <ImageView
+      android:id="@+id/nav_back"
+      android:layout_width="46dp"
+      android:layout_height="46dp"
+      android:padding="10dp"
+      android:scaleType="centerInside"
+      android:src="@drawable/ui_ic_nav_triangle"
+      android:tint="@color/ui_primary_text" />
+
+    <ImageView
+      android:id="@+id/nav_home"
+      android:layout_width="46dp"
+      android:layout_height="46dp"
+      android:padding="10dp"
+      android:scaleType="centerInside"
+      android:src="@drawable/ui_ic_nav_circle"
+      android:tint="@color/ui_primary_text" />
+
+    <ImageView
+      android:id="@+id/nav_recents"
+      android:layout_width="46dp"
+      android:layout_height="46dp"
+      android:padding="10dp"
+      android:scaleType="centerInside"
+      android:src="@drawable/ui_ic_nav_square"
+      android:tint="@color/ui_primary_text" />
+
+    <ImageView
+      android:id="@+id/nav_menu"
+      android:layout_width="46dp"
+      android:layout_height="46dp"
+      android:padding="11dp"
+      android:scaleType="centerInside"
+      android:src="@drawable/ui_ic_more"
+      android:tint="@color/ui_primary_text" />
+  </LinearLayout>
+
+  <!-- 悬浮导航栏吸附到屏幕边缘后的恢复小手柄（16dp x 41dp） -->
+  <ImageView
+    android:id="@+id/nav_edge_handle"
+    android:layout_width="16dp"
+    android:layout_height="41dp"
+    android:layout_gravity="center_vertical|end"
+    android:elevation="10dp"
+    android:padding="3dp"
+    android:rotation="180"
+    android:scaleType="centerInside"
+    android:src="@drawable/ui_ic_chevron_right"
+    android:tint="@color/ui_primary_text"
+    android:visibility="gone" />
 
   <!-- 分组悬浮控制卡片容器：关闭时必须保持 GONE，不影响帧延迟 -->
   <LinearLayout

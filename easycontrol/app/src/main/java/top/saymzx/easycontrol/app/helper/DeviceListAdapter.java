@@ -33,9 +33,9 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import top.saymzx.easycontrol.app.DeviceDetailActivity;
 import top.saymzx.easycontrol.app.R;
+import top.saymzx.easycontrol.app.client.view.RemoteLauncherActivity;
 import top.saymzx.easycontrol.app.client.Client;
 import top.saymzx.easycontrol.app.client.tools.AdbTools;
-import top.saymzx.easycontrol.app.client.view.QuickSwitchAppDialog;
 import top.saymzx.easycontrol.app.databinding.ItemDevicesItemBinding;
 import top.saymzx.easycontrol.app.entity.AppData;
 import top.saymzx.easycontrol.app.entity.CastMode;
@@ -283,8 +283,7 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
 
     b.getRoot().setOnClickListener(v -> {
       if (sortMode) return;
-      // 控制台中间页已取消：点首页卡片直接镜像投屏（与「镜像」快捷按钮一致）
-      launchMode(device, CastMode.MIRROR);
+      openDesktopCast(device); // 点卡片与「桌面投屏」按钮均进入桌面投屏模式
     });
     b.getRoot().setOnLongClickListener(v -> {
       if (sortMode) return true;
@@ -326,17 +325,16 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
     b.btnExtendLabel.setTextColor(UiTheme.text(ctx));
     b.btnMirrorIcon.setColorFilter(UiTheme.primaryText(ctx));
     b.btnExtendIcon.setColorFilter(UiTheme.textSecondary(ctx));
-    b.btnExtendArrow.setColorFilter(UiTheme.textSecondary(ctx));
 
     b.btnMirror.setOnClickListener(v -> launchMode(device, CastMode.MIRROR));
-    b.btnExtend.setOnClickListener(v -> showExtendModeSheet(device));
+    b.btnExtend.setOnClickListener(v -> { if (!sortMode) openDesktopCast(device); });
   }
 
-  /** 扩展投屏融合入口：只弹一个弹框，顶部空扩展屏、下方直接应用列表，点任意项一键启动。 */
-  private void showExtendModeSheet(Device device) {
-    QuickSwitchAppDialog.showForExtend(activity, device, false,
-      () -> launchMode(device, CastMode.EXTEND),
-      (pkg, name) -> launchApp(device, pkg, name));
+  /** 桌面投屏入口：进入单块共享虚拟屏的本地启动器桌面模式（RemoteLauncherActivity）。 */
+  private void openDesktopCast(Device device) {
+    Intent intent = new Intent(activity, RemoteLauncherActivity.class);
+    intent.putExtra("uuid", device.uuid);
+    activity.startActivity(intent);
   }
 
   private void moveDevice(Device target, int delta) {
@@ -466,19 +464,6 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
     Client.startDevice(d, null, activity);
   }
 
-  public void launchApp(Device source, String pkg, String name) {
-    if (pkg == null || pkg.isEmpty()) return;
-    Device base = AppData.dbHelper.getByUUID(source.uuid);
-    if (base == null) base = source;
-    Device d = base.clone(UUID.randomUUID().toString());
-    String storeUuid = source.getOriginUuid();
-    d.ephemeral = true;
-    d.castMode = CastMode.APP;
-    d.startApp = pkg;
-    AppStore.applyConfig(d, AppStore.getConfig(storeUuid, pkg));
-    AppStore.addRecent(storeUuid, pkg, name == null ? pkg : name);
-    Client.startDevice(d, null, activity);
-  }
 
   // ===== 长按/更多菜单 =====
 

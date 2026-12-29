@@ -49,6 +49,28 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
 
   // 悬浮控制按钮：中间时半透明可拖动、单击展开控制条；靠近屏幕边缘时吸附边缘并缩成小按钮
   private boolean navBarShown = true;
+  private static final float FNAV_ALPHA_ACTIVE = 0.72f;
+  private static final float FNAV_ALPHA_IDLE = 0.34f;
+  private static final float FHANDLE_ALPHA_ACTIVE = 0.88f;
+  private static final float FHANDLE_ALPHA_IDLE = 0.55f;
+  private final android.os.Handler fnavHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+  private boolean fnavDragging = false;
+  private float fnavDownX, fnavDownY, fnavStartTx, fnavStartTy;
+  private int fnavTouchSlop = 10;
+  private final Runnable fnavIdleDimTask = new Runnable() {
+    @Override public void run() {
+      if (activityFullBinding == null || isFinishing() || isDestroyed()) return;
+      if (activityFullBinding.barView != null && activityFullBinding.barView.getVisibility() == View.VISIBLE) return;
+      if (activityFullBinding.launcherNavBar.getVisibility() == View.VISIBLE) {
+        activityFullBinding.launcherNavBar.animate().cancel();
+        activityFullBinding.launcherNavBar.animate().alpha(FNAV_ALPHA_IDLE).setDuration(280L).start();
+      }
+      if (activityFullBinding.navEdgeHandle.getVisibility() == View.VISIBLE) {
+        activityFullBinding.navEdgeHandle.animate().cancel();
+        activityFullBinding.navEdgeHandle.animate().alpha(FHANDLE_ALPHA_IDLE).setDuration(280L).start();
+      }
+    }
+  };
   private boolean moreMoved = false;
   private float moreDownX, moreDownY;         // 按下时的屏幕坐标（rawX/rawY）
   private int moreBaseLeft, moreBaseTop;       // 按下时按钮的 margin
@@ -112,8 +134,7 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
     // 若旋转前面板开着，重新按当前按钮位置摆放菜单，避免菜单跑出屏幕
     if (activityFullBinding.barView.getVisibility() == View.VISIBLE && !moreCollapsed) {
       activityFullBinding.barView.post(() -> {
-        View anchor = activityFullBinding.buttonMoreFixed.getVisibility() == View.VISIBLE
-          ? activityFullBinding.buttonMoreFixed : activityFullBinding.buttonMore;
+        View anchor = activityFullBinding.navMenu;
         if (activityFullBinding.barView.getVisibility() == View.VISIBLE) showMenuBeside(anchor);
       });
     }
@@ -163,17 +184,11 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
 
   // 根据导航条显隐与贴边缩小状态刷新悬浮按钮形态
   private void refreshFloatingMoreVisibility() {
-    if (navBarShown) {
-      activityFullBinding.buttonMoreFixed.setVisibility(View.VISIBLE);
-      activityFullBinding.buttonHideNavFixed.setVisibility(View.VISIBLE);
-      activityFullBinding.buttonMore.setVisibility(View.GONE);
-      activityFullBinding.buttonMoreEdge.setVisibility(View.GONE);
-    } else {
-      activityFullBinding.buttonMoreFixed.setVisibility(View.GONE);
-      activityFullBinding.buttonHideNavFixed.setVisibility(View.GONE);
-      activityFullBinding.buttonMore.setVisibility(moreCollapsed ? View.GONE : View.VISIBLE);
-      activityFullBinding.buttonMoreEdge.setVisibility(moreCollapsed ? View.VISIBLE : View.GONE);
-    }
+    // 镜像全屏菜单与底栏统一由桌面投屏同款悬浮胶囊承担，旧三点/贴边/角标按钮一律隐藏不干扰
+    activityFullBinding.buttonMoreFixed.setVisibility(View.GONE);
+    activityFullBinding.buttonHideNavFixed.setVisibility(View.GONE);
+    activityFullBinding.buttonMore.setVisibility(View.GONE);
+    activityFullBinding.buttonMoreEdge.setVisibility(View.GONE);
   }
 
   // 吸附到边缘并缩小为贴边小按钮
@@ -318,6 +333,7 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
   // 把分组悬浮卡片定位到触发按钮旁边：下方优先，放不下放上方/侧边，最后钳制在屏幕内
   private void showMenuBeside(View anchor) {
     cancelPendingAutoKb(); // 展开菜单时立即取消任何待执行的本机键盘弹出检查
+    fnavHandler.removeCallbacks(fnavIdleDimTask);
     android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
     getWindowManager().getDefaultDisplay().getMetrics(dm);
     int sw = dm.widthPixels, sh = dm.heightPixels;
@@ -372,6 +388,7 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
     activityFullBinding.barView.animate().cancel();
     activityFullBinding.barView.setVisibility(View.GONE);
     wakeMore();
+    scheduleFnavIdleDim();
   }
 
   // 悬浮按钮位置记忆：横竖屏分别保存/恢复，下次进入全屏回到上次位置
@@ -431,12 +448,9 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
     activityFullBinding.barView.setVisibility(View.GONE);
     autoRotate = AppData.setting.getAutoRotate();
     buildControlPanel();
+    setupFloatingNavBar();
     applyNavBarOrientation();
-    setNavBarHide(clientController.isNavBarShown());
-    if (!Objects.equals(device.startApp, "")) {
-      activityFullBinding.buttonHome.setVisibility(View.GONE);
-      activityFullBinding.buttonSwitch.setVisibility(View.GONE);
-    }
+    setNavBarHide(true);
     // 按键监听
     setButtonListener();
     // 点击投屏画面区域时若菜单展开则关闭（返回 false 不消费事件，不影响画面触摸透传）
@@ -573,6 +587,7 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
 
   @Override
   protected void onDestroy() {
+    fnavHandler.removeCallbacks(fnavIdleDimTask);
     try { unregisterReceiver(screenOffReceiver); } catch (Exception ignored) {}
     if (clientController != null) clientController.detachFreezeHint((android.view.ViewGroup) activityFullBinding.getRoot());
     super.onDestroy();
@@ -697,16 +712,12 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
     activityFullBinding.getRoot().postDelayed(this::clampMoreButtonToScreen, 150L);
     // 横竖屏切换后重建控制面板，确保横屏紧凑三段抽屉与竖屏完整面板形态正确
     buildControlPanel();
-    if (controlPanel != null && activityFullBinding.navBar != null) {
-      controlPanel.setNavBarState(activityFullBinding.navBar.getVisibility() != View.GONE, menuContext);
-    }
+    if (controlPanel != null) controlPanel.setNavBarState(true, menuContext);
     if (activityFullBinding != null) {
       activityFullBinding.textureViewLayout.post(this::updateMaxSize);
       // 旋转前面板处于打开态时，尺寸形态已切换，必须重新按当前横竖屏测量定位，避免沿用竖屏 topMargin 溢出底部
       if (activityFullBinding.barView.getVisibility() == View.VISIBLE) {
-        View anchor = activityFullBinding.buttonMoreFixed.getVisibility() == View.VISIBLE
-          ? activityFullBinding.buttonMoreFixed
-          : (activityFullBinding.buttonMore.getVisibility() == View.VISIBLE ? activityFullBinding.buttonMore : activityFullBinding.buttonMoreEdge);
+        View anchor = activityFullBinding.navMenu;
         activityFullBinding.barView.post(() -> {
           if (activityFullBinding.barView.getVisibility() == View.VISIBLE) showMenuBeside(anchor);
         });
@@ -770,10 +781,7 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
   // 构建分组悬浮控制卡片（仅绑定动作，不影响解码/网络/SurfaceView 管线）
   private void buildControlPanel() {
     controlPanel = new CastControlPanel(menuContext, device, true, new CastControlPanel.Listener() {
-      @Override public void onToApp() {
-        clientController.handleAction("changeToApp", null, 0);
-        hideMenu();
-      }
+      @Override public void onToApp() { /* 菜单已移除转单应用入口 */ }
 
       @Override public void onMini() {
         hideMenu();
@@ -796,8 +804,8 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
       }
 
       @Override public void onToggleNavBar() {
-        setNavBarHide(activityFullBinding.navBar.getVisibility() == View.GONE);
-        hideMenu();
+        // 与桌面投屏一致：菜单里的隐藏导航不影响悬浮胶囊本身，保持常驻可见
+        if (controlPanel != null) controlPanel.setNavBarState(true, menuContext);
       }
 
       @Override public void onToggleAutoRotate() {
@@ -846,6 +854,7 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
         switchKeyboardMode();
       }
     });
+    controlPanel.setToAppTileVisible(false); // 镜像全屏菜单移除「转单应用」
     controlPanel.setLightState(light, menuContext);
     controlPanel.setAutoRotateState(autoRotate, menuContext);
     controlPanel.setStatsController(clientController);
@@ -854,9 +863,7 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
       boolean wasOpen = activityFullBinding.barView.getVisibility() == View.VISIBLE;
       buildControlPanel();
       if (wasOpen) {
-        View anchor = activityFullBinding.buttonMoreFixed.getVisibility() == View.VISIBLE
-          ? activityFullBinding.buttonMoreFixed
-          : (activityFullBinding.buttonMore.getVisibility() == View.VISIBLE ? activityFullBinding.buttonMore : activityFullBinding.buttonMoreEdge);
+        View anchor = activityFullBinding.navMenu;
         showMenuBeside(anchor);
       }
     });
@@ -868,118 +875,205 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
   // 单一 XML 同时支持竖屏底部导航栏与横屏左侧竖向导航栏，避免维护两份布局漏 ID
   private void applyNavBarOrientation() {
     if (activityFullBinding == null) return;
-    boolean land = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+    // 底栏已改为悬浮胶囊叠在画面上：内容容器铺满整个全屏，不再给底部/侧边停靠栏让位
     LinearLayout body = activityFullBinding.bodyLayout;
-    LinearLayout navBar = activityFullBinding.navBar;
-    body.setOrientation(land ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
-    navBar.setOrientation(land ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
-    body.removeView(navBar);
-    if (land) {
-      LinearLayout.LayoutParams navLp = new LinearLayout.LayoutParams(
-        UiTheme.dp(this, 40f), LinearLayout.LayoutParams.MATCH_PARENT);
-      body.addView(navBar, 0, navLp);
-      navBar.setPadding(0, UiTheme.dp(this, 20f), 0, UiTheme.dp(this, 44f));
-      activityFullBinding.textureViewLayout.setLayoutParams(new LinearLayout.LayoutParams(
-        0, LinearLayout.LayoutParams.MATCH_PARENT, 1f));
-      android.widget.FrameLayout.LayoutParams mfLp = new android.widget.FrameLayout.LayoutParams(
-        UiTheme.dp(this, 40f), UiTheme.dp(this, 40f), android.view.Gravity.BOTTOM | android.view.Gravity.START);
-      activityFullBinding.buttonMoreFixed.setLayoutParams(mfLp);
-      activityFullBinding.buttonMoreFixed.setBackground(UiTheme.ripple(UiTheme.surface(this), 0f,
-        UiTheme.color(this, R.color.ui_ripple_neutral)));
-    } else {
-      LinearLayout.LayoutParams navLp = new LinearLayout.LayoutParams(
-        LinearLayout.LayoutParams.MATCH_PARENT, UiTheme.dp(this, 40f));
-      body.addView(navBar, navLp);
-      navBar.setPadding(0, 0, 0, 0);
-      activityFullBinding.textureViewLayout.setLayoutParams(new LinearLayout.LayoutParams(
-        LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
-      android.widget.FrameLayout.LayoutParams mfLp = new android.widget.FrameLayout.LayoutParams(
-        UiTheme.dp(this, 44f), UiTheme.dp(this, 40f), android.view.Gravity.BOTTOM | android.view.Gravity.START);
-      activityFullBinding.buttonMoreFixed.setLayoutParams(mfLp);
-      activityFullBinding.buttonMoreFixed.setBackground(UiTheme.ripple(UiTheme.surface(this), 0f,
-        UiTheme.color(this, R.color.ui_ripple_neutral)));
-    }
-    for (int i = 0; i < navBar.getChildCount(); i++) {
-      View child = navBar.getChildAt(i);
-      LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) child.getLayoutParams();
-      boolean spacer = child instanceof android.widget.Space;
-      if (land) {
-        lp.width = LinearLayout.LayoutParams.MATCH_PARENT;
-        lp.height = spacer ? 0 : UiTheme.dp(this, 56f);
-      } else {
-        lp.width = spacer ? 0 : UiTheme.dp(this, 56f);
-        lp.height = LinearLayout.LayoutParams.MATCH_PARENT;
-      }
-      lp.weight = spacer ? 1f : 0f;
-      child.setLayoutParams(lp);
-    }
-    // 右下角快捷隐藏导航按钮：横竖屏统一贴右下角，样式底色与左下角菜单键一致
-    android.widget.FrameLayout.LayoutParams hideLp = new android.widget.FrameLayout.LayoutParams(
-      UiTheme.dp(this, 40f), UiTheme.dp(this, 40f), android.view.Gravity.BOTTOM | android.view.Gravity.END);
-    activityFullBinding.buttonHideNavFixed.setLayoutParams(hideLp);
-    activityFullBinding.buttonHideNavFixed.setBackground(UiTheme.ripple(UiTheme.surface(this), 0f,
-      UiTheme.color(this, R.color.ui_ripple_neutral)));
+    body.setOrientation(LinearLayout.VERTICAL);
+    activityFullBinding.textureViewLayout.setLayoutParams(new LinearLayout.LayoutParams(
+      LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+    refreshFloatingMoreVisibility();
   }
 
   // 设置导航栏与悬浮入口监听（菜单按钮统一在 buildControlPanel 中绑定）
   private void setButtonListener() {
-    activityFullBinding.buttonBack.setOnClickListener(v -> clientController.handleAction("buttonBack", null, 0));
-    activityFullBinding.buttonHome.setOnClickListener(v -> clientController.handleAction("buttonHome", null, 0));
-    activityFullBinding.buttonSwitch.setOnClickListener(v -> clientController.handleAction("buttonSwitch", null, 0));
-    // 悬浮控制按钮：中间状态单击 toggle 菜单、按住拖动；靠近边缘吸附成 16×44 贴边小按钮
-    activityFullBinding.buttonMore.setOnTouchListener((v, event) -> {
-      android.view.ViewGroup.MarginLayoutParams lp =
-        (android.view.ViewGroup.MarginLayoutParams) v.getLayoutParams();
-      switch (event.getActionMasked()) {
-        case MotionEvent.ACTION_DOWN:
-          wakeMore();
-          moreMoved = false;
-          moreDownX = event.getRawX();
-          moreDownY = event.getRawY();
-          moreBaseLeft = lp.leftMargin;
-          moreBaseTop = lp.topMargin;
+    setupFloatingNavBar();
+  }
+
+  private void setupFloatingNavBar() {
+    if (activityFullBinding == null) return;
+    // 与桌面投屏完全一致的胶囊外观、按钮涟漪、恢复手柄样式与透明度计时
+    activityFullBinding.navMenu.setContentDescription(getString(R.string.ui_launcher_menu));
+    activityFullBinding.navHide.setContentDescription(getString(R.string.ui_launcher_collapse_nav));
+    activityFullBinding.navEdgeHandle.setContentDescription(getString(R.string.ui_launcher_restore_nav));
+    activityFullBinding.navBack.setBackground(UiTheme.rippleBorderless(UiTheme.color(this, R.color.ui_ripple_neutral)));
+    activityFullBinding.navHome.setBackground(UiTheme.rippleBorderless(UiTheme.color(this, R.color.ui_ripple_neutral)));
+    activityFullBinding.navRecents.setBackground(UiTheme.rippleBorderless(UiTheme.color(this, R.color.ui_ripple_neutral)));
+    activityFullBinding.navMenu.setBackground(UiTheme.rippleBorderless(UiTheme.color(this, R.color.ui_ripple_neutral)));
+    activityFullBinding.navHide.setBackground(UiTheme.rippleBorderless(UiTheme.color(this, R.color.ui_ripple_neutral)));
+    activityFullBinding.launcherNavBar.setBackground(UiTheme.roundStroke(UiTheme.surface(this), UiTheme.dp(this, 24f),
+      UiTheme.divider(this), UiTheme.strokePx(this, 1f)));
+    activityFullBinding.launcherNavBar.setElevation(UiTheme.dp(this, 12f));
+    activityFullBinding.launcherNavBar.setClipToOutline(true);
+    activityFullBinding.navEdgeHandle.setBackground(UiTheme.round(UiTheme.primary(this), UiTheme.dp(this, 10f)));
+    activityFullBinding.navEdgeHandle.setImageTintList(android.content.res.ColorStateList.valueOf(android.graphics.Color.WHITE));
+    activityFullBinding.navEdgeHandle.setPadding(UiTheme.dp(this, 2f), UiTheme.dp(this, 3f), UiTheme.dp(this, 2f), UiTheme.dp(this, 3f));
+    activityFullBinding.navEdgeHandle.setOnClickListener(v -> restoreFnavFromEdge());
+    activityFullBinding.navEdgeHandle.setOnTouchListener(this::onFnavEdgeHandleTouch);
+    // 功能与桌面投屏一致：吸附、返回、主页、多任务、菜单（菜单复用当前镜像面板弹出逻辑）
+    activityFullBinding.navHide.setOnClickListener(v -> { touchFnav(); collapseFnavToEdge(); });
+    activityFullBinding.navBack.setOnClickListener(v -> { touchFnav(); if (clientController != null) clientController.handleAction("buttonBack", null, 0); });
+    activityFullBinding.navHome.setOnClickListener(v -> { touchFnav(); if (clientController != null) clientController.handleAction("buttonHome", null, 0); });
+    activityFullBinding.navRecents.setOnClickListener(v -> { touchFnav(); if (clientController != null) clientController.handleAction("buttonSwitch", null, 0); });
+    activityFullBinding.navMenu.setOnClickListener(v -> { touchFnav(); toggleMenu(v); });
+
+    // 非空 startApp（单应用直进全屏）时保留原逻辑不显示主页/多任务按钮；镜像时五个键全显示
+    boolean singleAppStart = device != null && !Objects.equals(device.startApp, "");
+    activityFullBinding.navHome.setVisibility(singleAppStart ? View.GONE : View.VISIBLE);
+    activityFullBinding.navRecents.setVisibility(singleAppStart ? View.GONE : View.VISIBLE);
+    activityFullBinding.launcherNavBar.setVisibility(View.VISIBLE);
+    activityFullBinding.navEdgeHandle.setVisibility(View.GONE);
+    activityFullBinding.launcherNavBar.setAlpha(FNAV_ALPHA_ACTIVE);
+    activityFullBinding.launcherNavBar.setTranslationX(0f);
+    activityFullBinding.launcherNavBar.setTranslationY(0f);
+
+    fnavTouchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
+    View.OnTouchListener barDrag = this::onFnavBarDragTouch;
+    activityFullBinding.launcherNavBar.setOnTouchListener(barDrag);
+    activityFullBinding.navMenu.setOnTouchListener(barDrag);
+    activityFullBinding.navBack.setOnTouchListener(barDrag);
+    activityFullBinding.navHome.setOnTouchListener(barDrag);
+    activityFullBinding.navRecents.setOnTouchListener(barDrag);
+    activityFullBinding.navHide.setOnTouchListener(barDrag);
+    scheduleFnavIdleDim();
+    refreshFloatingMoreVisibility();
+  }
+
+  private void scheduleFnavIdleDim() {
+    fnavHandler.removeCallbacks(fnavIdleDimTask);
+    fnavHandler.postDelayed(fnavIdleDimTask, 3000L);
+  }
+
+  private void touchFnav() {
+    if (activityFullBinding == null) return;
+    if (activityFullBinding.launcherNavBar.getAlpha() < FNAV_ALPHA_ACTIVE - 0.02f) {
+      activityFullBinding.launcherNavBar.animate().cancel();
+      activityFullBinding.launcherNavBar.animate().alpha(FNAV_ALPHA_ACTIVE).setDuration(140L).start();
+    }
+    if (activityFullBinding.navEdgeHandle.getAlpha() < FHANDLE_ALPHA_ACTIVE - 0.02f) {
+      activityFullBinding.navEdgeHandle.animate().cancel();
+      activityFullBinding.navEdgeHandle.animate().alpha(FHANDLE_ALPHA_ACTIVE).setDuration(140L).start();
+    }
+    scheduleFnavIdleDim();
+  }
+
+  private boolean onFnavBarDragTouch(View v, MotionEvent e) {
+    switch (e.getActionMasked()) {
+      case MotionEvent.ACTION_DOWN:
+        touchFnav();
+        fnavDragging = false;
+        fnavDownX = e.getRawX();
+        fnavDownY = e.getRawY();
+        fnavStartTx = activityFullBinding.launcherNavBar.getTranslationX();
+        fnavStartTy = activityFullBinding.launcherNavBar.getTranslationY();
+        return false; // 不消费 DOWN，短按仍触发按钮 click
+      case MotionEvent.ACTION_MOVE: {
+        float dx = e.getRawX() - fnavDownX, dy = e.getRawY() - fnavDownY;
+        if (!fnavDragging && (Math.abs(dx) > fnavTouchSlop || Math.abs(dy) > fnavTouchSlop)) {
+          fnavDragging = true;
+          v.setPressed(false);
+          if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(true);
+        }
+        if (fnavDragging) {
+          scheduleFnavIdleDim();
+          applyClampedFnavTranslation(fnavStartTx + dx, fnavStartTy + dy);
           return true;
-        case MotionEvent.ACTION_MOVE:
-          wakeMore();
-          if (Math.abs(event.getRawX() - moreDownX) > touchSlop
-              || Math.abs(event.getRawY() - moreDownY) > touchSlop) moreMoved = true;
-          if (moreMoved) {
-            int[] screen = getFullScreenSize();
-            int btn = PublicTools.dp2px(MORE_BTN_SIZE_DP);
-            lp.leftMargin = clampInt((int) (moreBaseLeft + event.getRawX() - moreDownX), 0, Math.max(0, screen[0] - btn));
-            lp.topMargin = clampInt((int) (moreBaseTop + event.getRawY() - moreDownY), 0, Math.max(0, screen[1] - btn));
-            v.setLayoutParams(lp);
-          }
-          return true;
-        case MotionEvent.ACTION_UP:
-          wakeMore();
-          if (moreMoved) {
-            int side = nearestEdgeSide();
-            if (side != EDGE_NONE) collapseMoreToEdge(side);
-            else {
-              saveMorePos();
-              wakeMore();
-            }
-            moreMoved = false;
-          } else {
-            toggleMenu(v);
-          }
-          return true;
-        case MotionEvent.ACTION_CANCEL:
-          if (moreMoved) {
-            int side = nearestEdgeSide();
-            if (side != EDGE_NONE) collapseMoreToEdge(side);
-            else saveMorePos();
-            moreMoved = false;
-          }
-          wakeMore();
-          return true;
+        }
+        return false;
       }
-      return true;
-    });
-    activityFullBinding.buttonMoreEdge.setOnClickListener(v -> expandMoreFromEdge(false));
-    activityFullBinding.buttonMoreFixed.setOnClickListener(v -> toggleMenu(v));
-    activityFullBinding.buttonHideNavFixed.setOnClickListener(v -> { if (navBarShown) setNavBarHide(false); });
+      case MotionEvent.ACTION_UP:
+      case MotionEvent.ACTION_CANCEL:
+        if (fnavDragging) { fnavDragging = false; return true; }
+        return false;
+    }
+    return false;
+  }
+
+  private void applyClampedFnavTranslation(float tx, float ty) {
+    View bar = activityFullBinding.launcherNavBar;
+    View root = (View) activityFullBinding.getRoot();
+    if (root.getWidth() <= 0 || root.getHeight() <= 0) { bar.setTranslationX(tx); bar.setTranslationY(ty); return; }
+    int margin = UiTheme.dp(this, 6f);
+    float minTx = margin - bar.getLeft(), maxTx = root.getWidth() - margin - bar.getRight();
+    float minTy = margin - bar.getTop(), maxTy = root.getHeight() - margin - bar.getBottom();
+    bar.setTranslationX(Math.max(minTx, Math.min(maxTx, tx)));
+    bar.setTranslationY(Math.max(minTy, Math.min(maxTy, ty)));
+  }
+
+  private void collapseFnavToEdge() {
+    if (activityFullBinding == null || activityFullBinding.navEdgeHandle.getVisibility() == View.VISIBLE) return;
+    hideMenu();
+    int rootW = activityFullBinding.getRoot().getWidth(), rootH = activityFullBinding.getRoot().getHeight();
+    if (rootW <= 0 || rootH <= 0) return;
+    float cx = activityFullBinding.launcherNavBar.getLeft() + activityFullBinding.launcherNavBar.getWidth() / 2f + activityFullBinding.launcherNavBar.getTranslationX();
+    float cy = activityFullBinding.launcherNavBar.getTop() + activityFullBinding.launcherNavBar.getHeight() / 2f + activityFullBinding.launcherNavBar.getTranslationY();
+    boolean dockLeft = cx < rootW / 2f;
+    activityFullBinding.launcherNavBar.setVisibility(View.GONE);
+    int hw = UiTheme.dp(this, 16f), hh = UiTheme.dp(this, 41f);
+    android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(hw, hh, android.view.Gravity.TOP | android.view.Gravity.START);
+    lp.leftMargin = dockLeft ? UiTheme.dp(this, 2f) : Math.max(0, rootW - hw - UiTheme.dp(this, 2f));
+    lp.topMargin = Math.max(UiTheme.dp(this, 16f), Math.min(rootH - hh - UiTheme.dp(this, 16f), (int) (cy - hh / 2f)));
+    activityFullBinding.navEdgeHandle.setLayoutParams(lp);
+    activityFullBinding.navEdgeHandle.setRotation(dockLeft ? 0f : 180f);
+    activityFullBinding.navEdgeHandle.setVisibility(View.VISIBLE);
+    activityFullBinding.navEdgeHandle.setAlpha(FHANDLE_ALPHA_ACTIVE);
+    scheduleFnavIdleDim();
+  }
+
+  private boolean fnavHandleDragging = false;
+  private float fnavHandleDownRawY = 0f, fnavHandleStartTop = 0f;
+
+  // 镜像全屏吸附态边缘手柄：按住可沿屏幕左/右边缘上下拖动（始终贴边），轻点则展开还原胶囊
+  private boolean onFnavEdgeHandleTouch(View v, MotionEvent e) {
+    if (activityFullBinding == null) return false;
+    switch (e.getActionMasked()) {
+      case MotionEvent.ACTION_DOWN:
+        touchFnav();
+        fnavHandleDragging = false;
+        fnavHandleDownRawY = e.getRawY();
+        fnavHandleStartTop = ((android.widget.FrameLayout.LayoutParams) v.getLayoutParams()).topMargin;
+        return false;
+      case MotionEvent.ACTION_MOVE: {
+        float dy = e.getRawY() - fnavHandleDownRawY;
+        int slop = fnavTouchSlop > 0 ? fnavTouchSlop : UiTheme.dp(this, 8f);
+        if (!fnavHandleDragging && Math.abs(dy) > slop) {
+          fnavHandleDragging = true;
+          v.setPressed(false);
+          if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(true);
+        }
+        if (fnavHandleDragging) {
+          touchFnav();
+          android.widget.FrameLayout.LayoutParams lp = (android.widget.FrameLayout.LayoutParams) v.getLayoutParams();
+          View root = (View) activityFullBinding.getRoot();
+          int rootH = root.getHeight() > 0 ? root.getHeight() : getResources().getDisplayMetrics().heightPixels;
+          int minM = UiTheme.dp(this, 16f);
+          int maxTop = Math.max(minM, rootH - lp.height - minM);
+          lp.topMargin = Math.max(minM, Math.min(maxTop, Math.round(fnavHandleStartTop + dy)));
+          v.setLayoutParams(lp);
+          return true;
+        }
+        return false;
+      }
+      case MotionEvent.ACTION_UP:
+      case MotionEvent.ACTION_CANCEL:
+        if (fnavHandleDragging) {
+          fnavHandleDragging = false;
+          touchFnav();
+          return true; // 拖动结束不触发点击展开
+        }
+        return false;
+    }
+    return false;
+  }
+
+  private void restoreFnavFromEdge() {
+    if (activityFullBinding == null || activityFullBinding.launcherNavBar.getVisibility() == View.VISIBLE) return;
+    activityFullBinding.navEdgeHandle.setVisibility(View.GONE);
+    activityFullBinding.launcherNavBar.setVisibility(View.VISIBLE);
+    activityFullBinding.launcherNavBar.setAlpha(FNAV_ALPHA_ACTIVE);
+    scheduleFnavIdleDim();
+    activityFullBinding.launcherNavBar.setAlpha(0f);
+    activityFullBinding.launcherNavBar.setScaleX(0.85f);
+    activityFullBinding.launcherNavBar.setScaleY(0.85f);
+    activityFullBinding.launcherNavBar.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(220L).start();
   }
 
   // 快速切换应用：与设备投屏页 APP 列表同一套展示逻辑（收藏 / 最近运行 / 所有应用 + 关键词筛选）
@@ -992,27 +1086,13 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
 
   // 导航栏显隐：悬浮按钮与导航条互斥——导航条显示时隐藏悬浮按钮，隐藏导航条时才出现
   private void setNavBarHide(boolean isShow) {
-    navBarShown = isShow;
-    clientController.setNavBarShown(isShow);
-    activityFullBinding.navBar.setVisibility(isShow ? View.VISIBLE : View.GONE);
-    if (controlPanel != null) controlPanel.setNavBarState(isShow, menuContext);
+    navBarShown = true;
+    clientController.setNavBarShown(true);
+    activityFullBinding.launcherNavBar.setVisibility(View.VISIBLE);
+    if (controlPanel != null) controlPanel.setNavBarState(true, menuContext);
     activityFullBinding.textureViewLayout.post(this::updateMaxSize);
-    // 悬浮按钮与导航条互斥：导航条显示时用固定三点按钮展开控制条，隐藏后才用悬浮按钮
-    AppData.uiHandler.removeCallbacks(fadeMoreRunnable);
     refreshFloatingMoreVisibility();
-    if (!isShow) {
-      // 隐藏导航条后若悬浮钮仍是贴边细窄条，先恢复为完整圆形悬浮钮，避免用户找不到菜单入口
-      if (moreCollapsed) expandMoreFromEdge(false);
-      wakeMore();
-      // 每次悬浮按钮因隐藏导航条而出现时播放醒目特效（弹性放大 + 扩散光环 + 前1.5秒高亮）
-      playFloatingMoreAppearEffect();
-      // 首次隐藏导航条时提示一次用法
-      android.content.SharedPreferences tips = getSharedPreferences("easycontrol_tips", MODE_PRIVATE);
-      if (!tips.getBoolean("floating_more", false)) {
-        Toast.makeText(this, getString(R.string.ui_float_more_tip), Toast.LENGTH_LONG).show();
-        tips.edit().putBoolean("floating_more", true).apply();
-      }
-    }
+    touchFnav();
   }
 
   /** 悬浮按钮出现特效：带回冲的弹性放大 + 连续 3 圈向外扩散淡出的光环波，并让按钮保持 1.5 秒全亮后再恢复闲置淡化。 */

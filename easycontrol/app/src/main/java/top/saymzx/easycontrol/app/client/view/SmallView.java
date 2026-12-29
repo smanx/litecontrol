@@ -42,6 +42,7 @@ public class SmallView extends ViewOutlineProvider {
   private boolean light = true;
   private PerfHud perfHud;
   private CastControlPanel controlPanel;
+  private LauncherSmallPanels launcherPanels;
   private Context menuContext;
   // 四角拖动缩放中：期间禁用 checkSizeAndSite 的自动位置钳制，
   // 否则每 2 秒的自动修正会在拖动中途把窗口跳走，松手后又跳回，表现为拖动过程错乱。
@@ -198,6 +199,11 @@ public class SmallView extends ViewOutlineProvider {
     registerOverlay(smallView.getRoot());
     topOverlay = new java.lang.ref.WeakReference<>(smallView.getRoot()); // 新显示的窗口即顶层
     smallView.textureViewLayout.addView(clientController.getTextureView(), 0);
+    if (device.launcherHosted) {
+      // 远端启动器切到 SmallView：底栏主页/多任务用共享面板，顶栏/缩放/最小化/菜单均由原生 SmallView 提供
+      if (launcherPanels == null) launcherPanels = new LauncherSmallPanels(device, clientController, smallView.textureViewLayout);
+      launcherPanels.onShow();
+    }
     clientController.attachFreezeHint(smallView.getRoot());
     // 性能信息 HUD：覆盖在投屏画面顶部，可拖动；SmallView 对象复用，仅重新挂载并注册
     if (perfHud == null) perfHud = new PerfHud(AppData.applicationContext);
@@ -210,6 +216,7 @@ public class SmallView extends ViewOutlineProvider {
   }
 
   public void hide() {
+    if (launcherPanels != null) launcherPanels.hide();
     if (device == null || clientController == null) return;
     clientController.detachFreezeHint(smallView.getRoot());
     try {
@@ -491,17 +498,17 @@ public class SmallView extends ViewOutlineProvider {
       }
 
       @Override public void onNavBack() {
-        clientController.handleAction("buttonBack", null, 0);
+        navBackAction();
         hideMenu();
       }
 
       @Override public void onNavHome() {
-        clientController.handleAction("buttonHome", null, 0);
+        navHomeAction();
         hideMenu();
       }
 
       @Override public void onNavRecents() {
-        clientController.handleAction("buttonSwitch", null, 0);
+        navRecentsAction();
         hideMenu();
       }
 
@@ -537,9 +544,24 @@ public class SmallView extends ViewOutlineProvider {
 
   // 小窗底部导航键监听（菜单动作统一由 CastControlPanel 处理）
   private void setButtonListener() {
-    smallView.buttonBack.setOnClickListener(v -> clientController.handleAction("buttonBack", null, 0));
-    smallView.buttonHome.setOnClickListener(v -> clientController.handleAction("buttonHome", null, 0));
-    smallView.buttonSwitch.setOnClickListener(v -> clientController.handleAction("buttonSwitch", null, 0));
+    smallView.buttonBack.setOnClickListener(v -> navBackAction());
+    smallView.buttonHome.setOnClickListener(v -> navHomeAction());
+    smallView.buttonSwitch.setOnClickListener(v -> navRecentsAction());
+  }
+
+  private void navBackAction() {
+    if (device.launcherHosted && launcherPanels != null) launcherPanels.onNavBack();
+    else clientController.handleAction("buttonBack", null, 0);
+  }
+
+  private void navHomeAction() {
+    if (device.launcherHosted && launcherPanels != null) launcherPanels.onNavHome();
+    else clientController.handleAction("buttonHome", null, 0);
+  }
+
+  private void navRecentsAction() {
+    if (device.launcherHosted && launcherPanels != null) launcherPanels.onNavRecents();
+    else clientController.handleAction("buttonSwitch", null, 0);
   }
 
   private void showSwitchAppDialog() {
@@ -902,7 +924,8 @@ public class SmallView extends ViewOutlineProvider {
 
   private void updateTitleBarText() {
     if (smallView.barTitle == null || device == null) return;
-    String modeShort = device.castMode == top.saymzx.easycontrol.app.entity.CastMode.MIRROR
+    String modeShort = device.launcherHosted ? getStringSafe(R.string.ui_quick_desktop_cast)
+      : device.castMode == top.saymzx.easycontrol.app.entity.CastMode.MIRROR
       ? getStringSafe(R.string.ui_quick_mirror)
       : device.castMode == top.saymzx.easycontrol.app.entity.CastMode.EXTEND
         ? getStringSafe(R.string.ui_quick_extend) : getStringSafe(R.string.cast_app);

@@ -109,6 +109,8 @@ public class Device {
   public int castMode = CastMode.MIRROR;
   // 临时投屏配置：由投屏方式选择临时 clone 出来，close 时不写回设备默认配置
   public boolean ephemeral = false;
+  // 由 RemoteLauncherActivity 内嵌全屏容器托管：不自动创建小窗/全屏窗口、不弹默认连接 loading、不弹悬浮窗权限引导
+  public boolean launcherHosted = false;
   // 设备身份 id：同一设备可有多个投屏实例，每个实例 uuid 不同，但 originUuid 相同（不写数据库）
   public String originUuid = null;
 
@@ -116,6 +118,16 @@ public class Device {
     this.uuid = uuid;
     this.type = type;
     this.name = uuid;
+    // 新建对象默认填入本机分辨率与 PPI（不再留空）；从数据库读取的旧记录随后会被 cursor 中的实际值覆盖
+    try {
+      android.util.DisplayMetrics dm = top.saymzx.easycontrol.app.helper.PublicTools.getScreenSize();
+      if (dm == null || dm.widthPixels <= 0) dm = top.saymzx.easycontrol.app.entity.AppData.applicationContext.getResources().getDisplayMetrics();
+      if (dm != null && dm.widthPixels > 0 && dm.heightPixels > 0) {
+        this.customResolutionWidth = dm.widthPixels;
+        this.customResolutionHeight = dm.heightPixels;
+        if (dm.densityDpi > 0) this.ppi = dm.densityDpi;
+      }
+    } catch (Throwable ignored) {}
   }
 
   // 设备身份 id：clone 出来的实例返回原始设备 uuid，否则返回自身 uuid
@@ -196,6 +208,7 @@ public class Device {
     newDevice.sortOrder = sortOrder;
     newDevice.castMode = castMode;
     newDevice.ephemeral = ephemeral;
+    newDevice.launcherHosted = launcherHosted;
     newDevice.originUuid = getOriginUuid();
     return newDevice;
   }

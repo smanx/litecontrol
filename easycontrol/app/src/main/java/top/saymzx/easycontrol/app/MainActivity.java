@@ -238,32 +238,21 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     settingsBtn.setOnClickListener(v -> startActivity(new Intent(this, SetActivity.class)));
     row.addView(settingsBtn);
 
-    // 主色「+ 添加设备」按钮：中文为图标+文字胶囊；英文为纯「+」图标方块按钮，避免英文文案过长挤压顶栏
-    boolean isEn = "en".equals(AppData.setting.getLocale());
+    // 主页右上角「添加设备」按钮默认只显示「+」图标，不显示文字（中英文一致）
     LinearLayout addBtn = new LinearLayout(this);
     addBtn.setOrientation(LinearLayout.HORIZONTAL);
     addBtn.setGravity(Gravity.CENTER);
-    addBtn.setPadding(UiTheme.dp(this, isEn ? 0f : 13f), 0, UiTheme.dp(this, isEn ? 0f : 14f), 0);
+    addBtn.setPadding(0, 0, 0, 0);
     addBtn.setContentDescription(getString(R.string.ui_add_device));
-    LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
-      isEn ? UiTheme.dp(this, 44f) : ViewGroup.LayoutParams.WRAP_CONTENT, UiTheme.dp(this, 44f));
+    LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(UiTheme.dp(this, 44f), UiTheme.dp(this, 44f));
     addBtn.setLayoutParams(alp);
     addBtn.setBackground(UiTheme.ripple(UiTheme.primary(this), UiTheme.dp(this, 13f), UiTheme.color(this, R.color.ui_primary_pressed)));
     android.widget.ImageView plusIv = new android.widget.ImageView(this);
     plusIv.setImageResource(R.drawable.ui_ic_add);
     plusIv.setColorFilter(UiTheme.color(this, R.color.ui_on_primary));
-    LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
-      UiTheme.dp(this, isEn ? 20f : 16f), UiTheme.dp(this, isEn ? 20f : 16f));
-    plp.setMarginEnd(UiTheme.dp(this, isEn ? 0f : 5f));
+    LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(UiTheme.dp(this, 20f), UiTheme.dp(this, 20f));
     plusIv.setLayoutParams(plp);
     addBtn.addView(plusIv);
-    TextView addTxt = new TextView(this);
-    addTxt.setText(R.string.ui_add_device);
-    addTxt.setTextSize(13.5f);
-    addTxt.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-    addTxt.setTextColor(UiTheme.color(this, R.color.ui_on_primary));
-    addTxt.setVisibility(isEn ? View.GONE : View.VISIBLE);
-    addBtn.addView(addTxt);
     addBtn.setOnClickListener(v -> showQuickAddSheet("", false));
     row.addView(addBtn);
     return row;
@@ -608,7 +597,8 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     String name = inst != null ? inst.name : getString(R.string.ui_mode_unknown);
     int mode = Client.getCastMode(instanceUuid);
     boolean isMirror = mode == top.saymzx.easycontrol.app.entity.CastMode.MIRROR;
-    String modeShort = isMirror ? getString(R.string.ui_quick_mirror)
+    String modeShort = inst != null && inst.launcherHosted ? getString(R.string.ui_quick_desktop_cast)
+      : isMirror ? getString(R.string.ui_quick_mirror)
       : mode == top.saymzx.easycontrol.app.entity.CastMode.EXTEND ? getString(R.string.ui_quick_extend)
       : getString(R.string.cast_app);
     String currentApp = Client.getCurrentApp(instanceUuid);

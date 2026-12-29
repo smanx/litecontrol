@@ -284,6 +284,11 @@ public class Adb {
     return open("shell:", true);
   }
 
+  // 直接执行指定 shell 命令的非交互流（无 PTY 提示符与输入回显），用于持续 stdin/stdout 协议守护进程
+  public BufferStream execShell(String cmd) throws InterruptedException {
+    return open("shell:" + cmd, true);
+  }
+
   public BufferStream tcpForward(int port) throws IOException, InterruptedException {
     BufferStream bufferStream = open("tcp:" + port, true);
     if (bufferStream.isClosed()) throw new IOException("error forward");

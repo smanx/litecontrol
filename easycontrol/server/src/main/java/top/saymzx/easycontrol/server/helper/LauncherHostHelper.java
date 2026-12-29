@@ -1,0 +1,397 @@
+/*
+ * 独立入口：由 app_process 以 shell(uid 2000) 身份运行，为「远端启动器」模式提供：
+ * 1) icons <结果txt路径> <边长px>：导出被控所有带桌面入口(LAUNCHER)应用的真实图标 PNG Base64 行 ICON|pkg|base64（纯 ASCII，UTF-8 文件）。
+ * 2) tasks <结果txt路径> <displayId>：查询指定虚拟屏上存活的任务列表，按最近使用顺序输出 TASK|taskId|pkg 行。
+ * 3) remove <结果txt路径> <taskId:pkg> ...：按 taskId 移除任务（失败/无 taskId 时降级 force-stop 对应 pkg）。
+ */
+package top.saymzx.easycontrol.server.helper;
+
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.drawable.Drawable;
+import android.os.IBinder;
+import android.util.Base64;
+
+import java.io.BufferedWriter;
+import java.io.ByteArrayOutputStream;
+import java.io.FileOutputStream;
+import java.io.OutputStreamWriter;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+public final class LauncherHostHelper {
+  public static void main(String[] args) {
+    try {
+      Class<?> vm = Class.forName("dalvik.system.VMRuntime");
+      Object rt = vm.getMethod("getRuntime").invoke(null);
+      vm.getMethod("setHiddenApiExemptions", String[].class).invoke(rt, (Object) new String[]{"L"});
+    } catch (Throwable ignored) {}
+
+    if (args != null && args.length >= 1 && "switch_daemon".equals(args[0])) {
+      try { runSwitchDaemon(); } catch (Throwable ignored) {}
+      return;
+    }
+    if (args == null || args.length < 2) return;
+    String mode = args[0];
+    String outFile = args[1];
+    try {
+      if ("icons".equals(mode)) {
+        exportIcons(outFile, args.length >= 3 ? Integer.parseInt(args[2]) : 96);
+      } else if ("tasks".equals(mode)) {
+        listTasks(outFile, Integer.parseInt(args[2]));
+      } else if ("remove".equals(mode)) {
+        removeTasks(outFile, args);
+      } else if ("front".equals(mode) && args.length >= 3) {
+        // front <outFile> <pkg> [displayId]：把指定包在本会话 VD 上的后台存活任务整体 moveTaskToFront 提前台（不重启不杀进程）
+        int disp = args.length >= 4 ? Integer.parseInt(args[3]) : -1;
+        frontTask(outFile, args[2], disp);
+      }
+    } catch (Throwable t) {
+      String msg = t.toString();
+      if (msg == null) msg = t.getClass().getSimpleName();
+      msg = msg.replace("|", " ").replace("\n", " ").replace("\r", " ");
+      if (msg.length() > 140) msg = msg.substring(0, 140);
+      final String errMsg = msg;
+      try { writeLines(outFile, Collections.singletonList("ERR|" + errMsg)); } catch (Throwable ignored) {}
+    }
+  }
+
+  private static Context getContext() throws Exception {
+    Context ctx = null;
+    try {
+      Object app = Class.forName("android.app.AppGlobals").getMethod("getInitialApplication").invoke(null);
+      if (app instanceof Context) ctx = (Context) app;
+    } catch (Throwable ignored) {}
+    if (ctx == null) {
+      try { android.os.Looper.prepare(); } catch (Throwable ignored) {}
+      Class<?> at = Class.forName("android.app.ActivityThread");
+      Object sys = at.getMethod("systemMain").invoke(null);
+      ctx = (Context) at.getMethod("getSystemContext").invoke(sys);
+    }
+    return ctx;
+  }
+
+  private static Set<String> launchablePackages(PackageManager pm) {
+    Set<String> set = new HashSet<>();
+    try {
+      Intent it = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+      List<ResolveInfo> list = pm.queryIntentActivities(it, 0);
+      if (list != null) {
+        for (ResolveInfo ri : list) {
+          if (ri != null && ri.activityInfo != null && ri.activityInfo.packageName != null)
+            set.add(ri.activityInfo.packageName);
+        }
+      }
+    } catch (Throwable ignored) {}
+    return set;
+  }
+
+  private static void exportIcons(String outFile, int sizePx) throws Exception {
+    Context ctx = getContext();
+    PackageManager pm = ctx.getPackageManager();
+    Set<String> launchable = launchablePackages(pm);
+    List<String> pkgs = new ArrayList<>(launchable);
+    Collections.sort(pkgs);
+
+    List<String> out = new ArrayList<>();
+    for (String pkg : pkgs) {
+      try {
+        Drawable d = pm.getApplicationIcon(pkg);
+        if (d == null) continue;
+        int s = Math.max(48, Math.min(192, sizePx));
+        Bitmap bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(bmp);
+        d.setBounds(0, 0, s, s);
+        d.draw(canvas);
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        bmp.compress(Bitmap.CompressFormat.PNG, 90, baos);
+        bmp.recycle();
+        String b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);
+        out.add("ICON|" + pkg + "|" + b64);
+      } catch (Throwable ignored) {}
+    }
+    writeLines(outFile, out);
+  }
+
+  private static Object activityTaskProxy() throws Exception {
+    IBinder binder = (IBinder) Class.forName("android.os.ServiceManager").getMethod("getService", String.class)
+      .invoke(null, "activity_task");
+    if (binder != null) {
+      String[] names = {"android.app.IActivityTaskManager$Stub", "android.os.IActivityTaskManager$Stub"};
+      for (String n : names) {
+        try {
+          Class<?> stub = Class.forName(n);
+          return stub.getMethod("asInterface", IBinder.class).invoke(null, binder);
+        } catch (Throwable ignored) {}
+      }
+    }
+    return null;
+  }
+
+  @SuppressWarnings("unchecked")
+  private static List<Object> getTasksRaw(Object proxy, int max) throws Exception {
+    Method best = null;
+    for (Method m : proxy.getClass().getMethods()) {
+      if (!"getTasks".equals(m.getName())) continue;
+      int pc = m.getParameterTypes().length;
+      if (pc >= 2 && pc <= 4) {
+        if (best == null || pc > best.getParameterTypes().length) best = m;
+      }
+    }
+    if (best == null) return new ArrayList<>();
+    Class<?>[] types = best.getParameterTypes();
+    Object[] vals = new Object[types.length];
+    for (int i = 0; i < types.length; i++) {
+      if (types[i] == int.class || types[i] == Integer.class) vals[i] = i == 0 ? max : 0;
+      else if (types[i] == boolean.class || types[i] == Boolean.class) vals[i] = false; // 不开启 filterOnlyVisibleRecents，保留后台任务
+      else vals[i] = null;
+    }
+    Object r = best.invoke(proxy, vals);
+    if (r instanceof List) return (List<Object>) r;
+    return new ArrayList<>();
+  }
+
+  private static int intField(Object o, String name, int fallback) {
+    try { Field f = o.getClass().getField(name); return f.getInt(o); } catch (Throwable t) { return fallback; }
+  }
+
+  private static Object objField(Object o, String name) {
+    try { Field f = o.getClass().getField(name); return f.get(o); } catch (Throwable t) { return null; }
+  }
+
+  private static String defaultHomePkg() {
+    try {
+      Context ctx = getContext();
+      Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
+      android.content.pm.ResolveInfo ri = ctx.getPackageManager().resolveActivity(home, 0);
+      if (ri != null && ri.activityInfo != null) return ri.activityInfo.packageName;
+    } catch (Throwable ignored) {}
+    return "com.android.launcher";
+  }
+
+  private static void listTasks(String outFile, int displayId) throws Exception {
+    List<String> lines = new ArrayList<>();
+    String homePkg = defaultHomePkg();
+    boolean queriedOk = false;
+    try {
+      Object proxy = activityTaskProxy();
+      if (proxy != null) {
+        List<Object> tasks = getTasksRaw(proxy, 100);
+        queriedOk = true;
+        for (Object t : tasks) {
+          try {
+            if (t == null) continue;
+            int disp = intField(t, "displayId", -1);
+            if (disp != -1 && disp != displayId) continue;
+            Object topComp = objField(t, "topActivity");
+            if (topComp == null) topComp = objField(t, "baseActivity");
+            String pkg = null;
+            if (topComp != null) pkg = (String) topComp.getClass().getMethod("getPackageName").invoke(topComp);
+            if (pkg == null || pkg.isEmpty() || "com.android.systemui".equals(pkg) || pkg.equals(homePkg)) continue;
+            int taskId = intField(t, "taskId", -1);
+            if (taskId <= 0) continue;
+            lines.add("TASK|" + taskId + "|" + pkg);
+          } catch (Throwable ignored) {}
+        }
+      }
+    } catch (Throwable err) {
+      queriedOk = false;
+    }
+    if (!queriedOk) {
+      lines = listTasksByDumpsys(displayId, homePkg);
+    }
+    writeLines(outFile, lines);
+  }
+
+  private static List<String> listTasksByDumpsys(int displayId, String homePkg) {
+    List<String> out = new ArrayList<>();
+    java.io.BufferedReader br = null;
+    try {
+      Process p = Runtime.getRuntime().exec(new String[]{"dumpsys", "activity", "activities"});
+      br = new java.io.BufferedReader(new java.io.InputStreamReader(p.getInputStream(), "UTF-8"));
+      int curDisp = -1;
+      Set<String> seenPkg = new HashSet<>();
+      java.util.regex.Pattern dispP = java.util.regex.Pattern.compile("Display #(\\d+)");
+      java.util.regex.Pattern dispIdP = java.util.regex.Pattern.compile("displayId=(\\d+)");
+      java.util.regex.Pattern pkgP = java.util.regex.Pattern.compile("ActivityRecord\\{[^}]*?\\s([a-zA-Z0-9_.]+)/[^}\\s]+");
+      java.util.regex.Pattern taskP = java.util.regex.Pattern.compile("\\bt(\\d+)\\b|#(\\d+)\\b");
+      String line;
+      while ((line = br.readLine()) != null) {
+        java.util.regex.Matcher dm = dispP.matcher(line);
+        if (dm.find()) { curDisp = Integer.parseInt(dm.group(1)); continue; }
+        java.util.regex.Matcher dmi = dispIdP.matcher(line);
+        if (dmi.find()) curDisp = Integer.parseInt(dmi.group(1));
+        if (curDisp != displayId || !line.contains("ActivityRecord{")) continue;
+        java.util.regex.Matcher pm = pkgP.matcher(line);
+        if (!pm.find()) continue;
+        String pkg = pm.group(1);
+        if (pkg == null || seenPkg.contains(pkg) || (homePkg != null && homePkg.equals(pkg))) continue;
+        int taskId = -1;
+        java.util.regex.Matcher tm = taskP.matcher(line);
+        if (tm.find()) {
+          String g = tm.group(1) != null ? tm.group(1) : tm.group(2);
+          try { taskId = Integer.parseInt(g); } catch (Exception ignored) {}
+        }
+        seenPkg.add(pkg);
+        out.add("TASK|" + taskId + "|" + pkg);
+      }
+      try { p.waitFor(); } catch (Exception ignored) {}
+    } catch (Throwable ignored) {
+    } finally {
+      if (br != null) try { br.close(); } catch (Exception ignored) {}
+    }
+    return out;
+  }
+
+  private static void removeTasks(String outFile, String[] args) throws Exception {
+    Object proxy = null;
+    try { proxy = activityTaskProxy(); } catch (Throwable ignored) {}
+    Method removeM = null;
+    if (proxy != null) {
+      try { removeM = proxy.getClass().getMethod("removeTask", int.class); } catch (Throwable ignored) {}
+    }
+    List<String> out = new ArrayList<>();
+    for (int i = 2; i < args.length; i++) {
+      String token = args[i];
+      int colon = token.indexOf(':');
+      int taskId = -1;
+      String pkg = "";
+      try {
+        if (colon > 0) {
+          taskId = Integer.parseInt(token.substring(0, colon));
+          pkg = token.substring(colon + 1);
+        } else taskId = Integer.parseInt(token);
+      } catch (Throwable ignored) {}
+      boolean removed = false;
+      if (taskId > 0 && removeM != null) {
+        try { removeM.invoke(proxy, taskId); removed = true; } catch (Throwable ignored) {}
+      }
+      if (!removed && pkg != null && pkg.matches("[a-zA-Z0-9._]+")) {
+        try {
+          Runtime.getRuntime().exec(new String[]{"am", "force-stop", pkg}).waitFor();
+          removed = true;
+        } catch (Throwable ignored) {}
+      }
+      out.add("RES|" + taskId + "|" + (removed ? "1" : "0"));
+    }
+    writeLines(outFile, out);
+  }
+
+  // 会话级常驻任务切换守护：单次启动后复用同一 IActivityTaskManager 代理与 Method 缓存循环处理 stdin 命令。
+  // 协议：启动就绪输出 READY；之后每行读 "<pkg> <displayId>"，回复 "OK" 或 "NO" 并 flush；stdin EOF 立即退出。
+  private static void runSwitchDaemon() throws Exception {
+    Object proxy = null;
+    try { proxy = activityTaskProxy(); } catch (Throwable ignored) {}
+    Method frontM = findMoveFrontMethod(proxy);
+    System.out.print("READY\n");
+    System.out.flush();
+    java.io.BufferedReader br = new java.io.BufferedReader(new java.io.InputStreamReader(System.in, "UTF-8"));
+    String line;
+    while ((line = br.readLine()) != null) {
+      line = line.trim();
+      if (line.isEmpty()) continue;
+      boolean ok = false;
+      try {
+        String[] parts = line.split("\\s+");
+        String pkg = parts[0];
+        int disp = parts.length >= 2 ? Integer.parseInt(parts[1]) : -1;
+        if (proxy != null && frontM != null) ok = tryMoveFront(proxy, frontM, pkg, disp);
+      } catch (Throwable ignored) {}
+      System.out.print(ok ? "OK\n" : "NO\n");
+      System.out.flush();
+    }
+  }
+
+  private static Method findMoveFrontMethod(Object proxy) {
+    if (proxy == null) return null;
+    Method best = null;
+    for (Method m : proxy.getClass().getMethods()) {
+      if (!"moveTaskToFront".equals(m.getName())) continue;
+      if (best == null || m.getParameterTypes().length > best.getParameterTypes().length) best = m;
+    }
+    return best;
+  }
+
+  private static void frontTask(String outFile, String pkg, int displayId) throws Exception {
+    Object proxy = null;
+    try { proxy = activityTaskProxy(); } catch (Throwable ignored) {}
+    Method frontM = findMoveFrontMethod(proxy);
+    boolean moved = tryMoveFront(proxy, frontM, pkg, displayId);
+    List<String> lines = new ArrayList<>();
+    lines.add(moved ? "MOVED|1" : "NOMOVE|0");
+    writeLines(outFile, lines);
+  }
+
+  // dispFilter: >0 指定 displayId；-2 任意非主屏(displayId != 0)；其它值仅要求非 display 0 或匹配
+  private static int findTaskForPkg(List<Object> tasks, String pkg, int dispFilter) {
+    for (Object t : tasks) {
+      try {
+        if (t == null) continue;
+        int disp = intField(t, "displayId", -1);
+        if (dispFilter > 0) { if (disp != -1 && disp != dispFilter) continue; }
+        else if (dispFilter == -2) { if (disp == 0) continue; }
+        Object comp = objField(t, "topActivity");
+        if (comp == null) comp = objField(t, "baseActivity");
+        String topPkg = comp != null ? (String) comp.getClass().getMethod("getPackageName").invoke(comp) : null;
+        if (!pkg.equals(topPkg)) {
+          Object base = objField(t, "baseActivity");
+          String basePkg = base != null ? (String) base.getClass().getMethod("getPackageName").invoke(base) : null;
+          if (!pkg.equals(basePkg)) continue;
+        }
+        int tid = intField(t, "taskId", -1);
+        if (tid > 0) return tid;
+      } catch (Throwable ignored) {}
+    }
+    return -1;
+  }
+
+  private static boolean tryMoveFront(Object proxy, Method best, String pkg, int displayId) {
+    try {
+      if (proxy == null || best == null || pkg == null || pkg.isEmpty()) return false;
+      List<Object> tasks = getTasksRaw(proxy, 100);
+      int chosenTaskId = findTaskForPkg(tasks, pkg, displayId > 0 ? displayId : -2);
+      if (chosenTaskId <= 0 && displayId > 0) {
+        // 传入的 displayId 可能是旧的 resident/历史编号：兜底找该包在非主屏虚拟屏上的最近存活任务
+        chosenTaskId = findTaskForPkg(tasks, pkg, -2);
+      }
+      if (chosenTaskId <= 0) return false;
+      boolean[] forceTries = {true, false};
+      for (boolean force : forceTries) {
+        try {
+          Class<?>[] types = best.getParameterTypes();
+          Object[] vals = new Object[types.length];
+          int intCount = 0;
+          for (int i = 0; i < types.length; i++) {
+            if (types[i] == int.class || types[i] == Integer.class) vals[i] = (intCount++ == 0) ? chosenTaskId : 0;
+            else if (types[i] == boolean.class || types[i] == Boolean.class) vals[i] = force;
+            else if ("android.os.Bundle".equals(types[i].getName()))
+              vals[i] = Class.forName("android.os.Bundle").getConstructor().newInstance();
+            else if (types[i] == String.class) vals[i] = "com.android.shell";
+            else vals[i] = null;
+          }
+          Object r = best.invoke(proxy, vals);
+          if (r instanceof Number && ((Number) r).intValue() < 0) continue;
+          return true;
+        } catch (Throwable ignored) {}
+      }
+    } catch (Throwable ignored) {}
+    return false;
+  }
+
+  private static void writeLines(String path, List<String> lines) throws Exception {
+    BufferedWriter w = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(path), "UTF-8"));
+    for (String l : lines) { w.write(l); w.write('\n'); }
+    w.flush();
+    w.close();
+  }
+}

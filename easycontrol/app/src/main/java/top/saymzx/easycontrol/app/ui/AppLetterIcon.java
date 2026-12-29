@@ -35,6 +35,15 @@ public final class AppLetterIcon {
     centerInkVertically(letterView, letter);
   }
 
+  /** 切换到真实远端图标 Bitmap（隐藏首字占位与方块底）。 */
+  public static void applyBitmap(ImageView iconView, TextView letterView, FrameLayout bgView, android.graphics.Bitmap bitmap) {
+    if (bitmap == null || iconView == null || letterView == null || bgView == null) return;
+    bgView.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+    letterView.setVisibility(android.view.View.GONE);
+    iconView.setImageBitmap(bitmap);
+    iconView.setVisibility(android.view.View.VISIBLE);
+  }
+
   private static boolean isCjk(String s) {
     if (s == null || s.isEmpty()) return false;
     int cp = s.codePointAt(0);

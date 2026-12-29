@@ -1,0 +1,410 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  xmlns:tools="http://schemas.android.com/tools"
+  android:id="@+id/root_frame"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent"
+  android:background="@color/ui_bg">
+
+  <LinearLayout
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical">
+
+    <FrameLayout
+      android:layout_width="match_parent"
+      android:layout_height="0dp"
+      android:layout_weight="1">
+
+      <!-- 桌面页：标题 + 搜索 + 全部远端 APP 网格 -->
+      <LinearLayout
+        android:id="@+id/desktop_layer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/ui_bg"
+        android:orientation="vertical">
+
+        <LinearLayout
+          android:layout_width="match_parent"
+          android:layout_height="wrap_content"
+          android:gravity="center_vertical"
+          android:orientation="horizontal"
+          android:paddingStart="18dp"
+          android:paddingTop="10dp"
+          android:paddingEnd="10dp"
+          android:paddingBottom="4dp">
+
+          <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+              android:id="@+id/launcher_title"
+              android:layout_width="wrap_content"
+              android:layout_height="wrap_content"
+              android:textColor="@color/ui_text"
+              android:textSize="19sp"
+              android:textStyle="bold"
+              tools:text="设备名" />
+
+            <TextView
+              android:layout_width="wrap_content"
+              android:layout_height="wrap_content"
+              android:layout_marginTop="2dp"
+              android:text="@string/ui_launcher_subtitle"
+              android:textColor="@color/ui_text_secondary"
+              android:textSize="11.5sp" />
+          </LinearLayout>
+
+          <ImageView
+            android:id="@+id/refresh_apps_btn"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:contentDescription="@string/ui_console_refresh_apps"
+            android:padding="10dp"
+            android:src="@drawable/ui_ic_refresh" />
+        </LinearLayout>
+
+        <LinearLayout
+          android:layout_width="match_parent"
+          android:layout_height="44dp"
+          android:layout_marginStart="16dp"
+          android:layout_marginTop="2dp"
+          android:layout_marginEnd="16dp"
+          android:layout_marginBottom="4dp"
+          android:background="@drawable/ui_input_search_bg"
+          android:gravity="center_vertical"
+          android:orientation="horizontal"
+          android:paddingStart="12dp"
+          android:paddingEnd="4dp">
+
+          <ImageView
+            android:layout_width="18dp"
+            android:layout_height="18dp"
+            android:src="@drawable/ui_ic_search"
+            android:tint="@color/ui_text_secondary" />
+
+          <EditText
+            android:id="@+id/launcher_search"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:background="@null"
+            android:ellipsize="end"
+            android:hint="@string/ui_launcher_search_hint"
+            android:maxLines="1"
+            android:singleLine="true"
+            android:textColor="@color/ui_text"
+            android:textColorHint="@color/ui_text_secondary"
+            android:textSize="14sp" />
+
+          <ImageView
+            android:id="@+id/launcher_search_clear"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:contentDescription="@string/ui_console_search_clear"
+            android:padding="9dp"
+            android:src="@drawable/ui_ic_close"
+            android:visibility="gone" />
+        </LinearLayout>
+
+        <FrameLayout
+          android:layout_width="match_parent"
+          android:layout_height="0dp"
+          android:layout_weight="1">
+
+          <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/app_grid"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:alpha="0"
+            android:clipToPadding="false"
+            android:overScrollMode="never"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="78dp" />
+
+          <TextView
+            android:id="@+id/grid_empty_text"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:text="@string/device_no_app_match"
+            android:textColor="@color/ui_text_secondary"
+            android:textSize="13.5sp"
+            android:visibility="gone" />
+        </FrameLayout>
+      </LinearLayout>
+
+      <!-- 远端 APP 全屏画面页 -->
+      <FrameLayout
+        android:id="@+id/app_layer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@android:color/black"
+        android:visibility="gone">
+
+        <FrameLayout
+          android:id="@+id/surface_box"
+          android:layout_width="match_parent"
+          android:layout_height="match_parent"
+          android:background="@android:color/black"
+          android:gravity="center" />
+
+        <LinearLayout
+          android:id="@+id/splash_cover"
+          android:layout_width="match_parent"
+          android:layout_height="match_parent"
+          android:background="@color/ui_bg"
+          android:gravity="center"
+          android:orientation="vertical"
+          android:visibility="gone">
+
+          <FrameLayout
+            android:id="@+id/splash_icon_bg"
+            android:layout_width="64dp"
+            android:layout_height="64dp">
+
+            <ImageView
+              android:id="@+id/splash_icon"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent"
+              android:scaleType="centerInside"
+              android:visibility="gone" />
+
+            <TextView
+              android:id="@+id/splash_icon_letter"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent"
+              android:gravity="center"
+              android:textSize="28sp" />
+          </FrameLayout>
+
+          <TextView
+            android:id="@+id/splash_name"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:textColor="@color/ui_text"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+          <TextView
+            android:id="@+id/splash_hint"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="@string/ui_launcher_loading_app"
+            android:textColor="@color/ui_text_secondary"
+            android:textSize="12.5sp" />
+        </LinearLayout>
+      </FrameLayout>
+
+      <!-- 最近任务（多任务卡片）页 -->
+      <LinearLayout
+        android:id="@+id/recents_layer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/ui_bg"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <LinearLayout
+          android:layout_width="match_parent"
+          android:layout_height="wrap_content"
+          android:gravity="center_vertical"
+          android:minHeight="44dp"
+          android:orientation="horizontal"
+          android:paddingStart="20dp"
+          android:paddingTop="6dp"
+          android:paddingEnd="14dp">
+
+          <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/ui_launcher_recents"
+            android:textColor="@color/ui_text"
+            android:textSize="17sp"
+            android:textStyle="bold" />
+
+          <TextView
+            android:id="@+id/clear_all_btn"
+            android:layout_width="wrap_content"
+            android:layout_height="34dp"
+            android:gravity="center"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
+            android:text="@string/ui_launcher_clear_all"
+            android:textSize="13sp" />
+        </LinearLayout>
+
+        <FrameLayout
+          android:layout_width="match_parent"
+          android:layout_height="0dp"
+          android:layout_weight="1">
+
+          <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/recent_list"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:clipToPadding="false"
+            android:overScrollMode="never"
+            android:paddingStart="0dp"
+            android:paddingEnd="0dp" />
+
+          <LinearLayout
+            android:id="@+id/recent_empty"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <TextView
+              android:layout_width="wrap_content"
+              android:layout_height="wrap_content"
+              android:text="@string/ui_launcher_recent_empty"
+              android:textColor="@color/ui_text_secondary"
+              android:textSize="14sp" />
+
+            <TextView
+              android:id="@+id/recent_back_home_btn"
+              android:layout_width="wrap_content"
+              android:layout_height="wrap_content"
+              android:layout_marginTop="14dp"
+              android:gravity="center"
+              android:paddingStart="18dp"
+              android:paddingTop="8dp"
+              android:paddingEnd="18dp"
+              android:paddingBottom="8dp"
+              android:text="@string/ui_launcher_back_to_desktop"
+              android:textSize="13.5sp" />
+          </LinearLayout>
+        </FrameLayout>
+      </LinearLayout>
+    </FrameLayout>
+
+  </LinearLayout>
+
+  <!-- 列表加载中：相对整个投屏窗口 root_frame 正中间居中的裸 Loading（无卡片/弹框背景），加载完成后直接替换为列表 -->
+  <LinearLayout
+    android:id="@+id/grid_loading"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:layout_gravity="center"
+    android:background="@android:color/transparent"
+    android:gravity="center_horizontal"
+    android:orientation="vertical">
+
+    <ProgressBar
+      android:layout_width="36dp"
+      android:layout_height="36dp"
+      android:indeterminate="true"
+      android:indeterminateTint="@color/ui_primary" />
+
+    <TextView
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:layout_marginTop="14dp"
+      android:text="@string/ui_launcher_apps_loading"
+      android:textColor="@color/ui_text_secondary"
+      android:textSize="13.5sp" />
+  </LinearLayout>
+
+  <!-- 菜单展开时的轻遮罩（点外部关闭菜单） -->
+  <View
+    android:id="@+id/menu_scrim"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#33000000"
+    android:visibility="gone" />
+
+  <!-- 悬浮导航胶囊：按钮集中在中部，左侧菜单 / 中间三大金刚 / 右侧隐藏吸附，支持拖动 -->
+  <LinearLayout
+    android:id="@+id/launcher_nav_bar"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:layout_gravity="bottom|center_horizontal"
+    android:layout_marginBottom="14dp"
+    android:elevation="12dp"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="7dp"
+    android:paddingEnd="7dp">
+
+    <ImageView
+      android:id="@+id/nav_hide"
+      android:layout_width="46dp"
+      android:layout_height="46dp"
+      android:padding="11dp"
+      android:rotation="180"
+      android:scaleType="centerInside"
+      android:src="@drawable/ui_ic_chevron_right"
+      android:tint="@color/ui_primary_text" />
+
+    <ImageView
+      android:id="@+id/nav_back"
+      android:layout_width="46dp"
+      android:layout_height="46dp"
+      android:padding="10dp"
+      android:scaleType="centerInside"
+      android:src="@drawable/ui_ic_nav_triangle"
+      android:tint="@color/ui_primary_text" />
+
+    <ImageView
+      android:id="@+id/nav_home"
+      android:layout_width="46dp"
+      android:layout_height="46dp"
+      android:padding="10dp"
+      android:scaleType="centerInside"
+      android:src="@drawable/ui_ic_nav_circle"
+      android:tint="@color/ui_primary_text" />
+
+    <ImageView
+      android:id="@+id/nav_recents"
+      android:layout_width="46dp"
+      android:layout_height="46dp"
+      android:padding="10dp"
+      android:scaleType="centerInside"
+      android:src="@drawable/ui_ic_nav_square"
+      android:tint="@color/ui_primary_text" />
+
+    <ImageView
+      android:id="@+id/nav_menu"
+      android:layout_width="46dp"
+      android:layout_height="46dp"
+      android:padding="11dp"
+      android:scaleType="centerInside"
+      android:src="@drawable/ui_ic_more"
+      android:tint="@color/ui_primary_text" />
+  </LinearLayout>
+
+  <!-- 菜单栏弹出容器（内容与之前扩展投屏的 CastControlPanel 一致） -->
+  <FrameLayout
+    android:id="@+id/menu_popup"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:elevation="16dp"
+    android:visibility="gone" />
+
+  <!-- 吸附到屏幕边缘后的恢复小手柄 -->
+  <ImageView
+    android:id="@+id/nav_edge_handle"
+    android:layout_width="16dp"
+    android:layout_height="41dp"
+    android:layout_gravity="center_vertical|end"
+    android:elevation="10dp"
+    android:padding="3dp"
+    android:rotation="180"
+    android:scaleType="centerInside"
+    android:src="@drawable/ui_ic_chevron_right"
+    android:tint="@color/ui_primary_text"
+    android:visibility="gone" />
+</FrameLayout>

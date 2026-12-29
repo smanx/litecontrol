@@ -82,6 +82,17 @@ public class CastControlPanel {
   private final TileRefs navBarTile;
   private final TileRefs lightTile;
   private TileRefs autoRotateTile;
+  private TileRefs quickSwitchTile;
+
+  /** 按面板实例隐藏/显示「快速切换」磁贴（GONE 不占行内空间）；默认显示不影响其它宿主面板。 */
+  public void setQuickSwitchTileVisible(boolean visible) {
+    if (quickSwitchTile != null) quickSwitchTile.root.setVisibility(visible ? View.VISIBLE : View.GONE);
+  }
+
+  /** 按面板实例隐藏/显示「转单应用」磁贴（默认保持原样，不影响小窗等其它面板）。 */
+  public void setToAppTileVisible(boolean visible) {
+    if (appTile != null) appTile.root.setVisibility(visible ? View.VISIBLE : View.GONE);
+  }
 
   public CastControlPanel(Context context, Device device, boolean fullMode, Listener listener) {
     // 用最新 App 主题包装 Context：即使宿主 FullActivity/旧 MainActivity 未 recreate，资源 uiMode 也保持最新深浅色
@@ -132,7 +143,8 @@ public class CastControlPanel {
     LinearLayout titleCol = new LinearLayout(context);
     titleCol.setOrientation(LinearLayout.VERTICAL);
     headerTitle = new TextView(context);
-    int modeRes = device.castMode == CastMode.MIRROR ? R.string.ui_panel_mode_mirror
+    int modeRes = device.launcherHosted ? R.string.ui_quick_desktop_cast
+      : device.castMode == CastMode.MIRROR ? R.string.ui_panel_mode_mirror
       : (device.castMode == CastMode.EXTEND ? R.string.ui_panel_mode_extend : R.string.ui_panel_mode_app);
     headerTitle.setText((device.name != null && !device.name.isEmpty() ? device.name : "") + " · " + context.getString(modeRes));
     headerTitle.setTextSize(13.5f);
@@ -230,7 +242,7 @@ public class CastControlPanel {
     } else {
       navBarTile = addTile(context, row3, R.drawable.ui_ic_navbar, context.getString(R.string.ui_panel_hide_nav),
         STYLE_NORMAL, listener::onToggleNavBar);
-      addTile(context, row3, R.drawable.ui_ic_apps,
+      quickSwitchTile = addTile(context, row3, R.drawable.ui_ic_apps,
         context.getString(R.string.ui_panel_quick_switch), STYLE_ACCENT, listener::onQuickSwitchApp);
     }
     if (landscape) rearrangeToTwoColGrid(groupNavBox);

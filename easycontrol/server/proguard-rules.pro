@@ -31,6 +31,9 @@
 -keep class top.saymzx.easycontrol.server.helper.ScreenOffControlHelper {
     main(java.lang.String[]);
 }
+-keep class top.saymzx.easycontrol.server.helper.LauncherHostHelper {
+    main(java.lang.String[]);
+}
 -keep class android.content.IOnPrimaryClipChangedListener{*;}
 -keep class android.view.IRotationWatcher{*;}
 -keep class top.saymzx.easycontrol.server.helper.FakeContext{*;}

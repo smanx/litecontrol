@@ -1,0 +1,1754 @@
+package top.saymzx.easycontrol.app.client.view;
+
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.view.PixelCopy;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
+import android.os.Bundle;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.view.Gravity;
+import android.view.LayoutInflater;
+import android.view.MotionEvent;
+import android.view.SurfaceView;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
+import android.view.animation.OvershootInterpolator;
+import android.view.animation.PathInterpolator;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.annotation.NonNull;
+import androidx.recyclerview.widget.DefaultItemAnimator;
+import androidx.recyclerview.widget.GridLayoutManager;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
+
+import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import top.saymzx.easycontrol.app.R;
+import top.saymzx.easycontrol.app.client.Client;
+import top.saymzx.easycontrol.app.client.tools.ClientController;
+import top.saymzx.easycontrol.app.databinding.ActivityRemoteLauncherBinding;
+import top.saymzx.easycontrol.app.databinding.ItemLauncherAppBinding;
+import top.saymzx.easycontrol.app.databinding.ItemLauncherRecentBinding;
+import top.saymzx.easycontrol.app.entity.AppData;
+import top.saymzx.easycontrol.app.entity.CastMode;
+import top.saymzx.easycontrol.app.entity.Device;
+import top.saymzx.easycontrol.app.helper.AppStore;
+import top.saymzx.easycontrol.app.helper.LauncherBridge;
+import top.saymzx.easycontrol.app.helper.RemoteAppAdmin;
+import top.saymzx.easycontrol.app.client.view.LauncherRecentStore.RecentCard;
+import top.saymzx.easycontrol.app.helper.ScreenOnManager;
+import top.saymzx.easycontrol.app.helper.ViewTools;
+import top.saymzx.easycontrol.app.ui.AppLetterIcon;
+import top.saymzx.easycontrol.app.ui.LcActivity;
+import top.saymzx.easycontrol.app.ui.MaxHeightScrollView;
+import top.saymzx.easycontrol.app.ui.UiButtons;
+import top.saymzx.easycontrol.app.ui.UiTheme;
+
+/**
+ * 全新「远端启动器」投屏模式（属于扩展投屏家族，只能全屏运行）：
+ * - 只建立 1 个会话、1 块扩展屏虚拟屏、1 条视频流；所有远端 APP 都在这一块虚拟屏的任务栈内前后台切换。
+ * - 本地原生启动器桌面（远端真实图标 + 首字占位）→ 点图标缩放动画全屏打开该 APP（复用 switchApp 不重建流、不 force-stop）。
+ * - 底部常驻三大金刚键（返回 / 主页 / 多任务）；多任务为横向卡片流 + 离开前真实画面快照，支持点切、上滑或点 × 移除、全部清除。
+ */
+public class RemoteLauncherActivity extends LcActivity {
+  private static final int S_DESKTOP = 0, S_APP = 1, S_RECENTS = 2;
+
+  private ActivityRemoteLauncherBinding b;
+  private Device device;
+  private String deviceName = "";
+  private String sessionUuid;
+  private volatile int sessionVdDisplayId = -1;
+  private ClientController clientController;
+  private volatile boolean streamConnected = false;
+  private boolean connectingSession = false;
+  private boolean keepSessionOnDestroy = false;
+  private String pendingOpenPkg = null;
+
+  private int uiState = S_DESKTOP;
+  private int beforeRecents = S_DESKTOP;
+  private String currentAppPkg = "";
+
+  private final List<LauncherBridge.AppItem> allApps = new ArrayList<>();
+  // 桌面网格展示项：分组标题（code: 1=收藏 2=最近运行 3=全部应用）或应用项
+  private static final class RowItem {
+    final int headerCode; // 0 表示应用
+    final LauncherBridge.AppItem app;
+    RowItem(int headerCode, LauncherBridge.AppItem app) { this.headerCode = headerCode; this.app = app; }
+    static RowItem header(int code) { return new RowItem(code, null); }
+    static RowItem ofApp(LauncherBridge.AppItem a) { return new RowItem(0, a); }
+    boolean isHeader() { return headerCode != 0; }
+  }
+  private final List<RowItem> gridItems = new ArrayList<>();
+  private final Map<String, LauncherBridge.AppItem> appByPkg = new HashMap<>();
+  private final Map<String, Bitmap> iconMap = new HashMap<>();
+  private boolean appsLoaded = false;
+
+  private List<RecentCard> recentCards = new ArrayList<>();
+  private Map<String, Bitmap> snapshots = new HashMap<>();
+
+  private AppGridAdapter appAdapter;
+  private RecentAdapter recentAdapter;
+  private int recentCardW = 0, recentCardH = 0;
+  private final android.os.Handler mainHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+
+  // 悬浮导航栏状态：菜单元数据、拖动偏移、边缘吸附
+  private CastControlPanel launcherPanel;
+  private boolean menuOpen = false;
+  private boolean menuLightOn = true;
+  private boolean menuAutoRotate = false;
+  private boolean barDragging = false;
+  private float barDownX, barDownY, barStartTx, barStartTy;
+  private int barTouchSlop = 10;
+  // 悬浮栏两级透明度：平时半透 0.72，静置 3 秒进一步变透 0.34；触摸/拖动立即还原 0.72
+  private static final float BAR_ALPHA_ACTIVE = 0.72f;
+  private static final float BAR_ALPHA_IDLE = 0.34f;
+  private static final float HANDLE_ALPHA_ACTIVE = 0.88f;
+  private static final float HANDLE_ALPHA_IDLE = 0.55f;
+  private static final long BAR_IDLE_DIM_MS = 3000L;
+  private final Runnable barIdleDimTask = new Runnable() {
+    @Override public void run() {
+      if (b == null || closedActivity() || menuOpen || barDragging) return;
+      if (b.launcherNavBar.getVisibility() == View.VISIBLE) {
+        b.launcherNavBar.animate().cancel();
+        b.launcherNavBar.animate().alpha(BAR_ALPHA_IDLE).setDuration(280L).start();
+      }
+      if (b.navEdgeHandle.getVisibility() == View.VISIBLE) {
+        b.navEdgeHandle.animate().cancel();
+        b.navEdgeHandle.animate().alpha(HANDLE_ALPHA_IDLE).setDuration(280L).start();
+      }
+    }
+  };
+
+  private final Runnable hideSplashTask = this::dismissSplashCover;
+
+  @Override
+  protected void onCreate(Bundle savedInstanceState) {
+    super.onCreate(savedInstanceState);
+    ViewTools.setLocale(this);
+    ViewTools.setStatusAndNavBar(this);
+    ViewTools.setFullScreen(this);
+    b = ActivityRemoteLauncherBinding.inflate(getLayoutInflater());
+    setContentView(b.getRoot());
+    getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+
+    String uuid = getIntent().getStringExtra("uuid");
+    device = uuid != null ? AppData.dbHelper.getByUUID(uuid) : null;
+    if (device == null) { finish(); return; }
+    // 多任务卡片与截图使用会话级共享仓库，切到小窗/恢复全屏后仍引用同一份数据
+    recentCards = LauncherRecentStore.cards(device.getOriginUuid());
+    snapshots = LauncherRecentStore.snaps(device.getOriginUuid());
+    deviceName = device.name != null ? device.name : device.address;
+    b.launcherTitle.setText(deviceName);
+
+    UiTheme.applyActivityBars(this);
+    ViewTools.setFullScreen(this);
+    setupViews();
+    LauncherBridge.queryRemoteSdk(device, sdk -> {}); // 提前预取被控安卓 SDK 版本缓存供点击预检秒判
+    loadAppsAndIcons(false);
+    startLauncherSession();
+  }
+
+  @Override
+  protected void onNewIntent(Intent intent) {
+    super.onNewIntent(intent);
+    setIntent(intent);
+    // singleTop 复用已有实例：会话保持继续运行，不重复建扩展屏
+  }
+
+  private void setupViews() {
+    // 预热：appLayer 保持 VISIBLE 但压在桌面下方，保证 surfaceView 一挂上就有有效 Surface、提前初始化 ClientPlayer
+    b.appLayer.setVisibility(View.VISIBLE);
+    b.appLayer.setAlpha(1f);
+    b.desktopLayer.bringToFront();
+    b.refreshAppsBtn.setColorFilter(UiTheme.primaryText(this));
+    b.refreshAppsBtn.setBackground(UiTheme.rippleBorderless(UiTheme.color(this, R.color.ui_ripple_neutral)));
+    b.refreshAppsBtn.setOnClickListener(v -> {
+      loadAppsAndIcons(true);
+      if (device != null) LauncherBridge.listVdTasks(device, resolveVdDisplayId(), tasks -> {
+        // 手动刷新时顺带把任务卡片与远端存活任务对齐
+        if (!isFinishing()) rebuildRecentCardsFromRemote(tasks, true);
+      });
+    });
+
+    b.launcherSearch.setTextColor(UiTheme.text(this));
+    b.launcherSearch.setHintTextColor(UiTheme.textSecondary(this));
+    b.launcherSearchClear.setColorFilter(UiTheme.textSecondary(this));
+    b.launcherSearchClear.setOnClickListener(v -> b.launcherSearch.setText(""));
+    b.launcherSearch.addTextChangedListener(new TextWatcher() {
+      @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+      @Override public void afterTextChanged(Editable s) {}
+      @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+        b.launcherSearchClear.setVisibility(s.length() > 0 ? View.VISIBLE : View.GONE);
+        rebuildFilteredApps();
+      }
+    });
+
+    GridLayoutManager glm = new GridLayoutManager(this, 4);
+    glm.setSpanSizeLookup(new GridLayoutManager.SpanSizeLookup() {
+      @Override public int getSpanSize(int position) {
+        if (position < 0 || position >= gridItems.size()) return 1;
+        if (!gridItems.get(position).isHeader()) return 1;
+        RecyclerView.LayoutManager lm = b.appGrid.getLayoutManager();
+        return (lm instanceof GridLayoutManager) ? ((GridLayoutManager) lm).getSpanCount() : 4;
+      }
+    });
+    b.appGrid.setLayoutManager(glm);
+    appAdapter = new AppGridAdapter();
+    b.appGrid.setAdapter(appAdapter);
+    b.appGrid.setItemAnimator(null);
+    OverscrollBounce.attach(b.appGrid, true); // APP 列表上下滑到顶/到底的橡皮筋回弹
+
+      LinearLayoutManager recentLm = new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false);
+    b.recentList.setLayoutManager(recentLm);
+    b.recentList.setClipChildren(false);
+    if (b.recentList.getParent() instanceof ViewGroup)
+      ((ViewGroup) b.recentList.getParent()).setClipChildren(false);
+    recentAdapter = new RecentAdapter();
+    b.recentList.setAdapter(recentAdapter);
+    b.recentList.setItemAnimator(new DefaultItemAnimator());
+    OverscrollBounce.attach(b.recentList, false); // 多任务左右滑到首/尾时的横向橡皮筋回弹
+    b.recentList.setClipToPadding(false);
+    b.recentList.addOnLayoutChangeListener((v, l, t, r, bt, ol, ot, or, ob) -> {
+      if (r - l != or - ol) {
+        updateRecentListPadding();
+        b.recentList.post(() -> centerNearestRecentCard(false));
+      }
+    });
+    b.recentList.addOnScrollListener(new RecyclerView.OnScrollListener() {
+      @Override public void onScrollStateChanged(@NonNull RecyclerView rv, int newState) {
+        if (newState != RecyclerView.SCROLL_STATE_IDLE) {
+          // 用户再次拖动/甩动时立刻取消正在进行的居中补间，不跟手势抢控制权
+          cancelRecentCenterAnimator();
+          return;
+        }
+        // 惯性滚动自然停稳后：用平滑缓出动画慢慢滑到屏幕正中间（不再瞬时跳动）
+        b.recentList.post(() -> {
+          if (!recentsAutoSnapping && uiState == S_RECENTS) centerNearestRecentCard(true);
+        });
+      }
+    });
+
+    UiButtons.applyStyle(b.clearAllBtn, UiButtons.SOFT);
+    UiButtons.applyStyle(b.recentBackHomeBtn, UiButtons.SOFT);
+    b.clearAllBtn.setOnClickListener(v -> clearAllRecentTasks());
+    b.recentBackHomeBtn.setOnClickListener(v -> {
+      closeRecents(false);
+      showDesktop(true);
+    });
+
+    b.navMenu.setOnClickListener(v -> { touchBarKeepAwake(); toggleMenuPopup(); });
+    b.navHide.setOnClickListener(v -> { touchBarKeepAwake(); collapseNavBarToEdge(); });
+    b.navBack.setOnClickListener(v -> onNavBack());
+    b.navHome.setOnClickListener(v -> onNavHome());
+    b.navRecents.setOnClickListener(v -> onNavRecents());
+    b.navMenu.setContentDescription(getString(R.string.ui_launcher_menu));
+    b.navHide.setContentDescription(getString(R.string.ui_launcher_collapse_nav));
+    b.navEdgeHandle.setContentDescription(getString(R.string.ui_launcher_restore_nav));
+    b.navBack.setBackground(UiTheme.rippleBorderless(UiTheme.color(this, R.color.ui_ripple_neutral)));
+    b.navHome.setBackground(UiTheme.rippleBorderless(UiTheme.color(this, R.color.ui_ripple_neutral)));
+    b.navRecents.setBackground(UiTheme.rippleBorderless(UiTheme.color(this, R.color.ui_ripple_neutral)));
+    b.navMenu.setBackground(UiTheme.rippleBorderless(UiTheme.color(this, R.color.ui_ripple_neutral)));
+    b.navHide.setBackground(UiTheme.rippleBorderless(UiTheme.color(this, R.color.ui_ripple_neutral)));
+
+    // 悬浮胶囊外观 + 阴影 + 圆角裁剪
+    b.launcherNavBar.setBackground(UiTheme.roundStroke(UiTheme.surface(this), UiTheme.dp(this, 24f),
+      UiTheme.divider(this), UiTheme.strokePx(this, 1f)));
+    b.launcherNavBar.setElevation(UiTheme.dp(this, 12f));
+    b.launcherNavBar.setClipToOutline(true);
+    b.menuScrim.setOnClickListener(v -> dismissMenuPopup());
+    // 实色主题紫胶囊 + 白色箭头：在白桌面或远端画面上都高对比可见（不再白底融进背景）
+    b.navEdgeHandle.setBackground(UiTheme.round(UiTheme.primary(this), UiTheme.dp(this, 10f)));
+    b.navEdgeHandle.setImageTintList(android.content.res.ColorStateList.valueOf(android.graphics.Color.WHITE));
+    b.navEdgeHandle.setPadding(UiTheme.dp(this, 2f), UiTheme.dp(this, 3f), UiTheme.dp(this, 2f), UiTheme.dp(this, 3f));
+    b.navEdgeHandle.setOnClickListener(v -> restoreNavBarFromEdge());
+    b.navEdgeHandle.setOnTouchListener(this::onEdgeHandleTouch);
+    b.launcherNavBar.setAlpha(BAR_ALPHA_ACTIVE);
+    scheduleBarIdleDim();
+
+    // 整个悬浮胶囊（含各个图标按钮区域）都支持手指拖动
+    barTouchSlop = android.view.ViewConfiguration.get(this).getScaledTouchSlop();
+    View.OnTouchListener barDrag = this::onBarDragTouch;
+    b.launcherNavBar.setOnTouchListener(barDrag);
+    b.navMenu.setOnTouchListener(barDrag);
+    b.navBack.setOnTouchListener(barDrag);
+    b.navHome.setOnTouchListener(barDrag);
+    b.navRecents.setOnTouchListener(barDrag);
+    b.navHide.setOnTouchListener(barDrag);
+
+    b.surfaceBox.addOnLayoutChangeListener((v, l, t, r, bt, ol, ot, or, ob) -> {
+      if (r - l != or - ol || bt - t != ob - ot) sendSurfaceMaxSize();
+    });
+    applyGridSpan();
+    updateRecentCardSizes();
+  }
+
+  private void applyGridSpan() {
+    android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+    float widthDp = dm.widthPixels / dm.density;
+    int span = Math.max(3, Math.min(8, (int) (widthDp / 94f)));
+    RecyclerView.LayoutManager lm = b.appGrid.getLayoutManager();
+    if (lm instanceof GridLayoutManager && ((GridLayoutManager) lm).getSpanCount() != span) {
+      ((GridLayoutManager) lm).setSpanCount(span);
+      rebuildFilteredApps(); // 列数变化时刷新网格与标题整行跨度
+    }
+  }
+
+
+  private void updateRecentCardSizes() {
+    android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+    boolean land = dm.widthPixels > dm.heightPixels;
+    int screenW = b.getRoot().getWidth() > 0 ? b.getRoot().getWidth() : dm.widthPixels;
+    int screenH = b.getRoot().getHeight() > 0 ? b.getRoot().getHeight() : dm.heightPixels;
+    recentCardW = Math.max(UiTheme.dp(this, 170f), Math.min(UiTheme.dp(this, 300f), (int) (screenW * (land ? 0.34f : 0.66f))));
+    int availH = Math.max(UiTheme.dp(this, 140f), screenH - UiTheme.dp(this, 112f));
+    recentCardH = (int) (availH * 0.88f);
+    if (recentAdapter != null) recentAdapter.notifyDataSetChanged();
+    updateRecentListPadding();
+  }
+
+  private void updateRecentListPadding() {
+    if (b == null || b.recentList == null) return;
+    int rvW = b.recentList.getWidth() > 0 ? b.recentList.getWidth() : b.getRoot().getWidth();
+    if (rvW <= 0 || recentCardW <= 0) return;
+    int side = Math.max(0, (rvW - recentCardW) / 2);
+    if (b.recentList.getPaddingLeft() != side || b.recentList.getPaddingRight() != side) {
+      b.recentList.setPadding(side, b.recentList.getPaddingTop(), side, b.recentList.getPaddingBottom());
+    }
+  }
+
+  private android.animation.ValueAnimator recentCenterAnimator;
+  private boolean recentsAutoSnapping = false;
+
+  private void cancelRecentCenterAnimator() {
+    recentsAutoSnapping = false;
+    if (recentCenterAnimator != null) {
+      try { recentCenterAnimator.cancel(); } catch (Exception ignored) {}
+      recentCenterAnimator = null;
+    }
+  }
+
+  /** 将离屏幕正中线最近的卡片中心与列表中心对齐：smooth=true 走 260ms 缓出补间平滑过渡，false 仅初始开页立即定位。 */
+  private void centerNearestRecentCard(boolean smooth) {
+    if (b == null || b.recentList == null || recentCards.isEmpty()) return;
+    int rvW = b.recentList.getWidth();
+    if (rvW <= 0) return;
+    updateRecentListPadding();
+    int center = rvW / 2;
+    View best = null;
+    int bestDist = Integer.MAX_VALUE;
+    for (int i = 0; i < b.recentList.getChildCount(); i++) {
+      View ch = b.recentList.getChildAt(i);
+      int c = (ch.getLeft() + ch.getRight()) / 2;
+      int d = Math.abs(c - center);
+      if (d < bestDist) { bestDist = d; best = ch; }
+    }
+    if (best == null) return;
+    int delta = ((best.getLeft() + best.getRight()) / 2) - center;
+    if (Math.abs(delta) <= 2) return;
+    if (!smooth) {
+      b.recentList.scrollBy(delta, 0);
+      return;
+    }
+    cancelRecentCenterAnimator();
+    recentsAutoSnapping = true;
+    final int[] lastVal = {0};
+    recentCenterAnimator = android.animation.ValueAnimator.ofInt(0, delta);
+    recentCenterAnimator.setDuration(260L);
+    // ease-out 曲线：起步承接惯性顺滑跟进、末端轻柔减速停稳
+    recentCenterAnimator.setInterpolator(new android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f));
+    recentCenterAnimator.addUpdateListener(anim -> {
+      if (b == null || b.recentList == null) return;
+      int val = (Integer) anim.getAnimatedValue();
+      int step = val - lastVal[0];
+      lastVal[0] = val;
+      // RecyclerView.scrollBy 不会改变 SCROLL_STATE_IDLE，不会再次触发 IDLE 回调形成循环
+      b.recentList.scrollBy(step, 0);
+    });
+    recentCenterAnimator.addListener(new android.animation.AnimatorListenerAdapter() {
+      @Override public void onAnimationEnd(android.animation.Animator animation) {
+        recentsAutoSnapping = false;
+        recentCenterAnimator = null;
+      }
+      @Override public void onAnimationCancel(android.animation.Animator animation) {
+        recentsAutoSnapping = false;
+      }
+    });
+    recentCenterAnimator.start();
+  }
+
+  @Override
+  public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+    super.onConfigurationChanged(newConfig);
+    ViewTools.setFullScreen(this);
+    applyGridSpan();
+    b.appGrid.post(this::updateRecentCardSizes);
+    b.appGrid.postDelayed(this::sendSurfaceMaxSize, 120L);
+  }
+
+  private void setGridLoadingCentered(boolean bottomDock) {
+    if (b == null) return;
+    android.widget.FrameLayout.LayoutParams lp = (android.widget.FrameLayout.LayoutParams) b.gridLoading.getLayoutParams();
+    lp.gravity = bottomDock ? (Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL) : Gravity.CENTER;
+    lp.bottomMargin = bottomDock ? UiTheme.dp(this, 86f) : 0;
+    b.gridLoading.setLayoutParams(lp);
+  }
+
+  private void loadAppsAndIcons(boolean forceRefresh) {
+    if (device == null) return;
+    List<LauncherBridge.AppItem> cached = LauncherBridge.getCachedApps(device.getOriginUuid());
+    boolean hasVisibleData = !allApps.isEmpty() || (cached != null && !cached.isEmpty());
+    if (cached != null && allApps.isEmpty()) {
+      allApps.clear();
+      allApps.addAll(cached);
+      appByPkg.clear();
+      for (LauncherBridge.AppItem a : cached) appByPkg.put(a.pkg, a);
+      rebuildFilteredApps();
+    }
+    appsLoaded = hasVisibleData;
+    b.gridEmptyText.setVisibility(View.GONE);
+
+    // 全量列表未就绪前：先把本地收藏（含上次缓存的中文应用名）立即渲染到「收藏」分区，不让用户干看空白 Loading
+    boolean earlyFavsShown = false;
+    if (!hasVisibleData) {
+      java.util.Set<String> favPkgs = AppStore.getFavorites(device.getOriginUuid());
+      if (!favPkgs.isEmpty()) {
+        Map<String, String> nameMap = new HashMap<>();
+        for (AppStore.RecentApp r : AppStore.getRecents(device.getOriginUuid())) {
+          if (r.name != null && !r.name.isEmpty()) nameMap.put(r.pkg, r.name);
+        }
+        nameMap.putAll(LauncherBridge.getCachedAppNames(device));
+        for (String pkg : favPkgs) {
+          String nm = nameMap.get(pkg);
+          if (nm == null || nm.isEmpty()) nm = pkg;
+          appByPkg.put(pkg, new LauncherBridge.AppItem(pkg, nm, ""));
+        }
+        rebuildFilteredApps(); // appsLoaded=false 时只生成收藏区，不提前渲染「全部应用」
+        earlyFavsShown = true;
+        b.appGrid.setVisibility(View.VISIBLE);
+        b.appGrid.setAlpha(1f);
+      }
+    }
+    // 有完整缓存：秒显全部且隐藏 Loading；有提前收藏：显示收藏，Loading 指示移到下方避开收藏；完全无数据：居中 Loading
+    b.appGrid.setAlpha(hasVisibleData || earlyFavsShown ? 1f : 0f);
+    b.gridLoading.setVisibility(hasVisibleData ? View.GONE : View.VISIBLE);
+    setGridLoadingCentered(!hasVisibleData && earlyFavsShown);
+
+    LauncherBridge.loadLauncherApps(device, forceRefresh, apps -> {
+      if (isFinishing() || isDestroyed()) return;
+      appsLoaded = true;
+      allApps.clear();
+      allApps.addAll(apps);
+      appByPkg.clear();
+      for (LauncherBridge.AppItem a : apps) appByPkg.put(a.pkg, a);
+      rebuildFilteredApps(); // 原地无缝更新收藏名称/图标并在下方补上「全部应用」
+      b.appGrid.setAlpha(1f);
+      setGridLoadingCentered(false);
+      // 先读本地已缓存的真实图标秒填，再按需批量拉缺失图标
+      final java.io.File cacheDir = LauncherBridge.iconCacheDir(this, device, apps);
+      List<String> pkgs = new ArrayList<>();
+      for (LauncherBridge.AppItem a : apps) pkgs.add(a.pkg);
+      LauncherBridge.fetchIcons(device, pkgs, cacheDir, icons -> {
+        if (isFinishing() || isDestroyed()) return;
+        iconMap.putAll(icons);
+        appAdapter.notifyDataSetChanged();
+      });
+    });
+  }
+
+  // ===== 跨窗口切换 Surface 过渡封面：先 PixelCopy 抓当前帧，切换后盖在 Surface 上方直到新帧渲染再淡出 =====
+  private static Bitmap sTransitionFrame;
+  private static long sTransitionFrameAtMs = 0L;
+  private static final android.os.Handler uiStaticHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+
+  public static void captureTransitionSnapshot(SurfaceView sv, long maxWaitMs, Runnable onDone) {
+    AppData.uiHandler.post(() -> {
+      final boolean[] finished = {false};
+      final Runnable finishOnce = () -> {
+        if (finished[0]) return;
+        finished[0] = true;
+        if (onDone != null) onDone.run();
+      };
+      uiStaticHandler.postDelayed(finishOnce, maxWaitMs);
+      if (sv == null || Build.VERSION.SDK_INT < 26 || sv.getWidth() <= 0 || sv.getHeight() <= 0
+          || sv.getHolder() == null || sv.getHolder().getSurface() == null || !sv.getHolder().getSurface().isValid()) {
+        finishOnce.run();
+        return;
+      }
+      try {
+        final Bitmap raw = Bitmap.createBitmap(sv.getWidth(), sv.getHeight(), Bitmap.Config.ARGB_8888);
+        PixelCopy.request(sv, raw, result -> {
+          if (result == PixelCopy.SUCCESS && !raw.isRecycled()) {
+            sTransitionFrame = raw;
+            sTransitionFrameAtMs = System.currentTimeMillis();
+            LauncherSmallPanels.sTransitionFrameRef.set(raw);
+            LauncherSmallPanels.sTransitionFrameTime.set(sTransitionFrameAtMs);
+          } else if (!raw.isRecycled()) {
+            raw.recycle();
+          }
+          finishOnce.run();
+        }, uiStaticHandler);
+      } catch (Throwable ignored) {
+        finishOnce.run();
+      }
+    });
+  }
+
+  // 在视频容器里盖一张最近抓取的过渡帧，等新解码帧出来后自动淡出移除（不拦截触摸）
+  private void attachTransitionCover(FrameLayout box) {
+    if (b == null || sTransitionFrame == null || sTransitionFrame.isRecycled()) return;
+    if (System.currentTimeMillis() - sTransitionFrameAtMs > 4000L) { sTransitionFrame = null; return; }
+    final Bitmap bmp = sTransitionFrame;
+    sTransitionFrame = null; // 一次性消费，防止后续打开应用误贴旧封面
+    if (clientController == null) return;
+    final long baseFrameAt = clientController.getLastRenderedFrameAtMs();
+    ImageView cover = new ImageView(this);
+    cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+    cover.setImageBitmap(bmp);
+    ViewGroup.LayoutParams slp = clientController.getTextureView().getLayoutParams();
+    int w = slp != null && slp.width > 0 ? slp.width : box.getWidth();
+    int h = slp != null && slp.height > 0 ? slp.height : box.getHeight();
+    box.addView(cover, new FrameLayout.LayoutParams(w, h, Gravity.CENTER));
+    final long startAt = System.currentTimeMillis();
+    final Runnable[] poll = new Runnable[1];
+    poll[0] = () -> {
+      if (box.getParent() == null || closedActivity()) {
+        try { box.removeView(cover); } catch (Exception ignored) {}
+        return;
+      }
+      boolean newFrame = clientController.getLastRenderedFrameAtMs() > baseFrameAt;
+      boolean timeout = System.currentTimeMillis() - startAt > 1100L;
+      if (newFrame || timeout) {
+        cover.animate().alpha(0f).setDuration(130L).withEndAction(() -> {
+          try { if (cover.getParent() instanceof ViewGroup) ((ViewGroup) cover.getParent()).removeView(cover); } catch (Exception ignored) {}
+        }).start();
+      } else {
+        uiStaticHandler.postDelayed(poll[0], 45L);
+      }
+    };
+    uiStaticHandler.postDelayed(poll[0], 60L);
+  }
+
+  private void rebuildFilteredApps() {
+    if (b == null) return;
+    String kw = String.valueOf(b.launcherSearch.getText()).trim().toLowerCase(java.util.Locale.ROOT);
+    gridItems.clear();
+    if (!kw.isEmpty()) {
+      // 搜索态：直接展示匹配结果平铺网格，不加分区标题
+      for (LauncherBridge.AppItem a : allApps) {
+        if (a.pkg.toLowerCase(java.util.Locale.ROOT).contains(kw)
+            || a.name.toLowerCase(java.util.Locale.ROOT).contains(kw)) gridItems.add(RowItem.ofApp(a));
+      }
+    } else if (device != null) {
+      String su = device.getOriginUuid();
+      // 1) 收藏在最上面，无数量上限（全部收藏项完整展示）
+      List<LauncherBridge.AppItem> favItems = new ArrayList<>();
+      for (String pkg : AppStore.getFavorites(su)) {
+        LauncherBridge.AppItem a = appByPkg.get(pkg);
+        if (a != null) favItems.add(a);
+      }
+      if (!favItems.isEmpty()) {
+        gridItems.add(RowItem.header(1));
+        for (LauncherBridge.AppItem a : favItems) gridItems.add(RowItem.ofApp(a));
+      }
+      // 2) 「最近运行」区块不展示；全量列表未加载完前（appsLoaded=false）只先展示上方「收藏」分区，不提前显示半截全部应用
+      if (appsLoaded) {
+        gridItems.add(RowItem.header(3));
+        for (LauncherBridge.AppItem a : allApps) gridItems.add(RowItem.ofApp(a));
+      }
+    }
+    if (appAdapter != null) appAdapter.notifyDataSetChanged();
+    boolean hasApp = false;
+    for (RowItem ri : gridItems) if (!ri.isHeader()) { hasApp = true; break; }
+    if (appsLoaded) {
+      // 数据就绪：收起 Loading，平滑淡入显示应用列表（空结果则显示提示文案）
+      b.gridLoading.setVisibility(View.GONE);
+      b.gridEmptyText.setVisibility(hasApp ? View.GONE : View.VISIBLE);
+      b.appGrid.setVisibility(View.VISIBLE);
+      b.appGrid.animate().cancel();
+      b.appGrid.animate().alpha(1f).setDuration(260L).start();
+    }
+  }
+
+
+
+  // ===== 单块扩展屏会话托管 =====
+  private void startLauncherSession() {
+    if (connectingSession || streamConnected || device == null) return;
+    Integer cachedSdk = LauncherBridge.getCachedRemoteSdk(device);
+    if (cachedSdk != null && cachedSdk > 0 && cachedSdk < MIN_EXTEND_SDK) {
+      // 低版本不支持扩展屏：不预建虚拟屏，应用列表照常通过 ADB 浏览，点图标时直接弹不支持提示
+      connectingSession = false;
+      dismissSplashCover();
+      return;
+    }
+    final String originUuid = device.getOriginUuid();
+    // 从小窗/最小化恢复时：同一块虚拟屏会话仍在后台存活，直接复用不新建虚拟屏
+    String existingSu = Client.findLauncherSessionUuid(originUuid);
+    if (existingSu != null && Client.getDevice(existingSu) != null && Client.getClientController(existingSu) != null) {
+      sessionUuid = existingSu;
+      streamConnected = true;
+      clientController = Client.getClientController(sessionUuid);
+      currentAppPkg = clientController.launcherCurrentPkg;
+      clientController.viewMode = 3;
+      clientController.setLauncherFullView(this);
+      Client.prewarmTaskSwitchDaemon(sessionUuid);
+      sessionVdDisplayId = -1;
+      ensureSessionVdIdResolved();
+      attachSurfaceView();
+      b.appGrid.postDelayed(this::sendSurfaceMaxSize, 300L);
+      b.appGrid.postDelayed(this::sendSurfaceMaxSize, 1200L);
+      // 从悬浮小窗 / Mini 恢复全屏：恢复与切出前（或小窗内切换后）一致的页面状态
+      if (clientController.launcherUiState == S_APP) { showAppLayer(false); attachTransitionCover(b.surfaceBox); }
+      else if (clientController.launcherUiState == S_RECENTS) { showDesktop(false); openRecents(false); }
+      else showDesktop(false);
+      return;
+    }
+    connectingSession = true;
+    Client.registerLauncherCallback(originUuid, ok -> runOnUiThread(() -> {
+      connectingSession = false;
+      if (isFinishing() || isDestroyed()) {
+        if (ok && !keepSessionOnDestroy) {
+          String su = Client.findLauncherSessionUuid(originUuid);
+          if (su != null) Client.sendAction(su, "close", null, 0);
+        }
+        return;
+      }
+      if (ok) {
+        String activeSu = Client.findLauncherSessionUuid(originUuid);
+        if (activeSu != null) sessionUuid = activeSu;
+        streamConnected = sessionUuid != null;
+        if (streamConnected) {
+          clientController = Client.getClientController(sessionUuid);
+          if (clientController != null) {
+            clientController.viewMode = 3;
+            clientController.setLauncherFullView(this);
+          }
+          Client.prewarmTaskSwitchDaemon(sessionUuid);
+          sessionVdDisplayId = -1;
+          ensureSessionVdIdResolved();
+          attachSurfaceView();
+          b.appGrid.postDelayed(this::sendSurfaceMaxSize, 300L);
+          b.appGrid.postDelayed(this::sendSurfaceMaxSize, 1200L);
+        }
+        String toOpen = pendingOpenPkg;
+        pendingOpenPkg = null;
+        if (toOpen != null && streamConnected) {
+          switchSessionAppWhenReady(toOpen);
+        } else if (uiState == S_APP && currentAppPkg != null && !currentAppPkg.isEmpty() && streamConnected) {
+          switchSessionAppWhenReady(currentAppPkg);
+        } else if (!streamConnected) {
+          dismissSplashCover();
+          showDesktop(true);
+        }
+      } else {
+        streamConnected = false;
+        Toast.makeText(this, R.string.toast_virtual_display_fail, Toast.LENGTH_SHORT).show();
+        if (uiState == S_APP) showDesktop(true);
+      }
+    }));
+    Device d = device.clone(UUID.randomUUID().toString());
+    d.ephemeral = true;
+    d.castMode = CastMode.EXTEND; // 单块扩展屏，所有 APP 在这块屏内切换
+    d.launcherHosted = true;
+    d.startApp = "";
+    d.showNavBarOnConnect = true; // 切到小窗后 SmallView 底部导航栏默认显示（位于画面下方独立区域，非悬浮）
+    d.dragResize = false;
+    d.changeToFullOnConnect = false;
+    d.changeResolutionOnRunning = false;
+    Client.startDevice(d, null, this);
+  }
+
+  private void attachSurfaceView() {
+    if (clientController == null || b == null) return;
+    SurfaceView sv = clientController.getTextureView();
+    if (sv.getParent() != b.surfaceBox || b.surfaceBox.getChildCount() != 1) {
+      b.surfaceBox.removeAllViews();
+      if (sv.getParent() instanceof ViewGroup) ((ViewGroup) sv.getParent()).removeView(sv);
+      FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+      b.surfaceBox.addView(sv, lp);
+    }
+    sendSurfaceMaxSize();
+  }
+
+  private void sendSurfaceMaxSize() {
+    if (clientController == null || closedActivity()) return;
+    int w = b.surfaceBox.getWidth();
+    int h = b.surfaceBox.getHeight();
+    if (w <= 0 || h <= 0) {
+      android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+      w = dm.widthPixels;
+      h = dm.heightPixels - UiTheme.dp(this, 40f);
+    }
+    ByteBuffer bb = ByteBuffer.allocate(8);
+    bb.putInt(w);
+    bb.putInt(h);
+    bb.flip();
+    clientController.handleAction("updateMaxSize", bb, 0);
+  }
+
+  private boolean closedActivity() {
+    return isFinishing() || isDestroyed() || b == null;
+  }
+
+  private int resolveVdDisplayId() {
+    return sessionVdDisplayId;
+  }
+
+  private void ensureSessionVdIdResolved() {
+    if (sessionVdDisplayId > 0 || device == null) return;
+    LauncherBridge.resolveNewestSessionVd(device, id -> {
+      if (id > 0 && sessionVdDisplayId <= 0) {
+        sessionVdDisplayId = id;
+        if (uiState == S_RECENTS) refreshTasksFromRemoteAsync();
+      }
+    });
+  }
+
+  // ===== APP 打开 / 切换 / 桌面 =====
+  private void switchSessionAppWhenReady(String pkg) {
+    // 只有当前真的弹着「正在启动」冷启动封面时才需要定时收起；后台任务热恢复直接露画面不弹封面
+    boolean splashShowing = b != null && b.splashCover.getVisibility() == View.VISIBLE;
+    final String su = sessionUuid;
+    if (splashShowing) {
+      scheduleDismissSplash(10000L); // 安全兜底：即使异常最终也不永久停在封面
+      Client.switchAppWhenReady(su, pkg, 12000L, () -> scheduleDismissSplash(450L));
+    } else {
+      mainHandler.removeCallbacks(hideSplashTask);
+      Client.switchAppWhenReady(su, pkg, 12000L, null);
+    }
+  }
+
+  private boolean isTaskInSessionRecents(String pkg) {
+    if (pkg == null) return false;
+    synchronized (recentCards) {
+      for (RecentCard c : recentCards) if (pkg.equals(c.pkg)) return true;
+    }
+    return false;
+  }
+
+  // scrcpy new_display 扩展虚拟屏最低支持 Android 10（API 29）；低于此版本直接提示不支持，绝不发起投屏尝试
+  private static final int MIN_EXTEND_SDK = 29;
+
+  private void openAppFromGrid(String pkg) {
+    Integer sdk = LauncherBridge.getCachedRemoteSdk(device);
+    if (sdk != null && sdk > 0 && sdk < MIN_EXTEND_SDK) {
+      Toast.makeText(this, R.string.toast_virtual_display_fail, Toast.LENGTH_LONG).show();
+      return; // 版本过低直接提示，不发起任何投屏尝试
+    }
+    if (sdk == null) {
+      // 首次尚未查到 SDK：先查一次再分流，低版本照样不发起投屏，不阻断长按菜单
+      LauncherBridge.queryRemoteSdk(device, checked -> {
+        if (closedActivity()) return;
+        if (checked > 0 && checked < MIN_EXTEND_SDK) {
+          Toast.makeText(this, R.string.toast_virtual_display_fail, Toast.LENGTH_LONG).show();
+          return;
+        }
+        openAppFromGridInternal(pkg);
+      });
+      return;
+    }
+    openAppFromGridInternal(pkg);
+  }
+
+  private void openAppFromGridInternal(String pkg) {
+    boolean warmResume = isTaskInSessionRecents(pkg); // 已在本次会话打开过的应用按后台热恢复处理，不再弹启动封面
+    LauncherBridge.AppItem item = appByPkg.get(pkg);
+    String name = item != null ? item.name : pkg;
+    if (device != null) AppStore.addRecent(device.getOriginUuid(), pkg, name);
+    currentAppPkg = pkg;
+    if (clientController != null) clientController.launcherCurrentPkg = pkg;
+    bumpRecentCard(pkg, name);
+
+    boolean sessionAlive = sessionUuid != null && Client.getDevice(sessionUuid) != null;
+    // 先决定封面显隐（在 switchSessionAppWhenReady 之前完成，后者据此决定是否需定时收起封面）
+    if (!warmResume || !streamConnected || !sessionAlive) {
+      showSplashFor(pkg, name); // 仅真正冷启动的新应用显示启动封面
+    } else {
+      dismissSplashCover(); // 已在后台运行的应用直接露出画面
+    }
+    if (streamConnected && sessionAlive) {
+      switchSessionAppWhenReady(pkg);
+    } else {
+      pendingOpenPkg = pkg;
+      if (!connectingSession) {
+        streamConnected = false;
+        sessionUuid = null;
+        startLauncherSession();
+      }
+    }
+    showAppLayer(true);
+  }
+
+  private void switchToTaskFromRecents(RecentCard card) {
+    if (device != null) AppStore.addRecent(device.getOriginUuid(), card.pkg, card.name);
+    currentAppPkg = card.pkg;
+    if (clientController != null) clientController.launcherCurrentPkg = card.pkg;
+    bumpRecentCard(card.pkg, card.name);
+    // 多任务切换默认都是后台已运行任务：不弹「正在启动」封面，直接展示原应用画面（先收起可能残留的封面）
+    dismissSplashCover();
+    if (streamConnected && sessionUuid != null && Client.getDevice(sessionUuid) != null) {
+      switchSessionAppWhenReady(card.pkg);
+    } else {
+      pendingOpenPkg = card.pkg;
+      startLauncherSession();
+    }
+    showAppLayer(true);
+  }
+
+  private void bumpRecentCard(String pkg, String name) {
+    LauncherRecentStore.bump(recentCards, pkg, name);
+    if (recentAdapter != null) recentAdapter.notifyDataSetChanged();
+  }
+
+  private void showSplashFor(String pkg, String name) {
+    if (b == null) return;
+    b.splashName.setText(name != null ? name : pkg);
+    Bitmap bmp = iconMap.get(pkg);
+    if (bmp != null) AppLetterIcon.applyBitmap(b.splashIcon, b.splashIconLetter, b.splashIconBg, bmp);
+    else AppLetterIcon.apply(b.splashIcon, b.splashIconLetter, b.splashIconBg, pkg, name);
+    b.splashHint.setText(streamConnected ? R.string.ui_launcher_loading_app : R.string.ui_launcher_apps_loading);
+    b.splashCover.setAlpha(1f);
+    b.splashCover.setVisibility(View.VISIBLE);
+  }
+
+  private void scheduleDismissSplash(long delayMs) {
+    mainHandler.removeCallbacks(hideSplashTask);
+    mainHandler.postDelayed(hideSplashTask, delayMs);
+  }
+
+  private void dismissSplashCover() {
+    if (b == null || closedActivity()) return;
+    b.splashCover.animate().cancel();
+    b.splashCover.animate().alpha(0f).setDuration(220L).withEndAction(() -> {
+      if (b != null) b.splashCover.setVisibility(View.GONE);
+    }).start();
+  }
+
+  private void showAppLayer(boolean animate) {
+    if (b == null) return;
+    uiState = S_APP;
+    if (clientController != null) clientController.launcherUiState = S_APP;
+    mainHandler.removeCallbacks(desktopResetTask);
+    b.desktopLayer.animate().cancel();
+    b.appLayer.animate().cancel();
+    b.appLayer.bringToFront();
+    // appLayer 始终保持 VISIBLE（SurfaceView 不销毁、秒切）；桌面层隐藏即可
+    b.appLayer.setVisibility(View.VISIBLE);
+    b.appLayer.setAlpha(1f);
+    if (animate) {
+      b.appLayer.setScaleX(0.86f);
+      b.appLayer.setScaleY(0.86f);
+      b.appLayer.setAlpha(0f);
+      b.appLayer.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(280L)
+        .setInterpolator(new PathInterpolator(0.2f, 0f, 0f, 1f)).start();
+      b.desktopLayer.animate().alpha(0f).scaleX(0.94f).scaleY(0.94f).setDuration(240L).withEndAction(() -> {
+        if (uiState != S_DESKTOP && b != null) b.desktopLayer.setVisibility(View.GONE);
+      }).start();
+    } else {
+      b.appLayer.setScaleX(1f);
+      b.appLayer.setScaleY(1f);
+      b.desktopLayer.setVisibility(View.GONE);
+      b.desktopLayer.setAlpha(1f);
+      b.desktopLayer.setScaleX(1f);
+      b.desktopLayer.setScaleY(1f);
+    }
+  }
+
+  private final Runnable desktopResetTask = () -> {
+    if (uiState == S_DESKTOP && b != null) {
+      b.desktopLayer.setAlpha(1f);
+      b.desktopLayer.setScaleX(1f);
+      b.desktopLayer.setScaleY(1f);
+    }
+  };
+
+  private void showDesktop(boolean animate) {
+    if (b == null) return;
+    rebuildFilteredApps(); // 回到桌面时同步最新收藏与最近运行
+    final String leavingPkg = currentAppPkg;
+    uiState = S_DESKTOP;
+    if (clientController != null) clientController.launcherUiState = S_DESKTOP;
+    if (leavingPkg != null && !leavingPkg.isEmpty()) captureSnapshot(leavingPkg, null);
+    b.recentsLayer.setVisibility(View.GONE);
+    b.desktopLayer.setVisibility(View.VISIBLE);
+    b.desktopLayer.bringToFront();
+    b.desktopLayer.animate().cancel();
+    b.appLayer.animate().cancel();
+    // appLayer 在桌面下方继续保活 Surface（不 GONE，不触发 surfaceDestroyed）
+    b.appLayer.setVisibility(View.VISIBLE);
+    b.appLayer.setAlpha(1f);
+    if (animate) {
+      b.desktopLayer.setScaleX(0.93f);
+      b.desktopLayer.setScaleY(0.93f);
+      b.desktopLayer.setAlpha(0.4f);
+      b.desktopLayer.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(260L)
+        .setInterpolator(new PathInterpolator(0.2f, 0f, 0f, 1f)).start();
+    } else {
+      b.desktopLayer.setAlpha(1f);
+      b.desktopLayer.setScaleX(1f);
+      b.desktopLayer.setScaleY(1f);
+    }
+  }
+
+  // ===== 多任务（Recents） =====
+  private void openRecents(boolean animate) {
+    if (b == null || uiState == S_RECENTS) return;
+    beforeRecents = uiState == S_APP ? S_APP : S_DESKTOP;
+    uiState = S_RECENTS;
+    if (clientController != null) clientController.launcherUiState = S_RECENTS;
+    final String fgPkg = currentAppPkg;
+    updateRecentCardSizes();
+    rebuildRecentCardsFromRemote(null, false); // 先用本地缓存秒开
+    b.recentList.setVisibility(recentCards.isEmpty() ? View.GONE : View.VISIBLE);
+    b.recentEmpty.setVisibility(recentCards.isEmpty() ? View.VISIBLE : View.GONE);
+    b.recentsLayer.setVisibility(View.VISIBLE);
+    b.recentsLayer.bringToFront();
+    b.recentsLayer.setAlpha(1f);
+    b.recentsLayer.setTranslationY(0f);
+    if (animate) {
+      b.recentsLayer.setTranslationY(UiTheme.dp(this, 28f));
+      b.recentsLayer.setAlpha(0f);
+      b.recentsLayer.animate().alpha(1f).translationY(0f).setDuration(240L)
+        .setInterpolator(new PathInterpolator(0.2f, 0f, 0f, 1f)).start();
+    }
+    // 先抓当前前台画面快照再刷新卡片缩略图，同时后台对账远端该 VD 真实存活任务
+    captureSnapshot(fgPkg, () -> { if (uiState == S_RECENTS) recentAdapter.notifyDataSetChanged(); });
+    refreshTasksFromRemoteAsync();
+    b.recentList.post(() -> {
+      updateRecentListPadding();
+      centerNearestRecentCard(false);
+      b.recentList.postDelayed(() -> centerNearestRecentCard(false), 120L);
+    });
+  }
+
+  private void closeRecents(boolean animate) {
+    if (b == null || uiState != S_RECENTS) return;
+    uiState = beforeRecents;
+    b.recentsLayer.animate().cancel();
+    if (animate) {
+      b.recentsLayer.animate().alpha(0f).translationY(UiTheme.dp(this, 20f)).setDuration(200L).withEndAction(() -> {
+        if (b != null) {
+          b.recentsLayer.setVisibility(View.GONE);
+          b.recentsLayer.setAlpha(1f);
+          b.recentsLayer.setTranslationY(0f);
+        }
+      }).start();
+    } else {
+      b.recentsLayer.setVisibility(View.GONE);
+      b.recentsLayer.setAlpha(1f);
+      b.recentsLayer.setTranslationY(0f);
+    }
+    if (uiState == S_APP) showAppLayer(true);
+    else showDesktop(true);
+  }
+
+  private void refreshTasksFromRemoteAsync() {
+    if (device == null) return;
+    int dispId = resolveVdDisplayId();
+    if (dispId > 0) { queryRemoteTasksNow(dispId); return; }
+    ensureSessionVdIdResolved();
+  }
+
+  private void queryRemoteTasksNow(int dispId) {
+    LauncherBridge.listVdTasks(device, dispId, tasks -> {
+      if (isFinishing() || isDestroyed()) return;
+      rebuildRecentCardsFromRemote(tasks, true);
+    });
+  }
+
+  private void rebuildRecentCardsFromRemote(List<LauncherBridge.TaskItem> remoteTasks, boolean remoteValid) {
+    if (remoteValid && remoteTasks != null) {
+      Map<String, String> namesByPkg = new HashMap<>();
+      for (Map.Entry<String, LauncherBridge.AppItem> en : appByPkg.entrySet()) namesByPkg.put(en.getKey(), en.getValue().name);
+      LauncherRecentStore.mergeRemote(recentCards, remoteTasks, namesByPkg);
+    }
+    if (b != null) {
+      recentAdapter.notifyDataSetChanged();
+      boolean empty = recentCards.isEmpty();
+      b.recentEmpty.setVisibility(uiState == S_RECENTS && empty ? View.VISIBLE : View.GONE);
+      b.recentList.setVisibility(empty ? View.GONE : View.VISIBLE);
+      if (!empty) b.recentList.post(() -> centerNearestRecentCard(false));
+    }
+  }
+
+  private void captureSnapshot(String pkg, Runnable onDone) {
+    if (pkg == null || pkg.isEmpty()) { if (onDone != null) onDone.run(); return; }
+    SurfaceView sv = clientController != null ? clientController.getTextureView() : null;
+    if (Build.VERSION.SDK_INT < 26 || sv == null || sv.getWidth() <= 0 || sv.getHeight() <= 0
+        || sv.getHolder() == null || sv.getHolder().getSurface() == null || !sv.getHolder().getSurface().isValid()) {
+      if (onDone != null) onDone.run();
+      return;
+    }
+    try {
+      final Bitmap raw = Bitmap.createBitmap(sv.getWidth(), sv.getHeight(), Bitmap.Config.ARGB_8888);
+      PixelCopy.request(sv, raw, result -> {
+        Bitmap out = null;
+        if (result == PixelCopy.SUCCESS) {
+          int tw = Math.min(360, raw.getWidth());
+          int th = Math.max(1, Math.round(raw.getHeight() * (tw / (float) Math.max(1, raw.getWidth()))));
+          Bitmap scaled = Bitmap.createScaledBitmap(raw, tw, th, true);
+          if (scaled != raw) raw.recycle();
+          out = scaled;
+        } else raw.recycle();
+        final Bitmap store = out;
+        if (store != null) snapshots.put(pkg, store);
+        runOnUiThread(() -> { if (onDone != null) onDone.run(); });
+      }, mainHandler);
+    } catch (Throwable ignored) {
+      if (onDone != null) onDone.run();
+    }
+  }
+
+  private void dismissRecentCardAt(int pos, RecentCard card) {
+    if (pos < 0 || pos >= recentCards.size()) return;
+    recentCards.remove(pos);
+    snapshots.remove(card.pkg);
+    recentAdapter.notifyItemRemoved(pos);
+    recentAdapter.notifyItemRangeChanged(pos, recentCards.size());
+    if (recentCards.isEmpty()) {
+      b.recentEmpty.setVisibility(uiState == S_RECENTS ? View.VISIBLE : View.GONE);
+      b.recentList.setVisibility(View.GONE);
+    } else {
+      b.recentList.postDelayed(() -> centerNearestRecentCard(true), 200L);
+    }
+    if (card.pkg.equals(currentAppPkg)) beforeRecents = S_DESKTOP;
+    List<String> tokens = new ArrayList<>();
+    tokens.add(card.taskId + ":" + card.pkg);
+    LauncherBridge.removeTasks(device, tokens, null);
+  }
+
+  private void clearAllRecentTasks() {
+    if (recentCards.isEmpty()) return;
+    List<String> tokens = new ArrayList<>();
+    for (RecentCard c : recentCards) tokens.add(c.taskId + ":" + c.pkg);
+    recentCards.clear();
+    snapshots.clear();
+    recentAdapter.notifyDataSetChanged();
+    b.recentEmpty.setVisibility(uiState == S_RECENTS ? View.VISIBLE : View.GONE);
+    b.recentList.setVisibility(View.GONE);
+    beforeRecents = S_DESKTOP;
+    LauncherBridge.removeTasks(device, tokens, null);
+  }
+
+  // ===== 悬浮导航栏：透明度计时 / 拖动 / 菜单 / 边缘吸附与还原 =====
+  private void scheduleBarIdleDim() {
+    mainHandler.removeCallbacks(barIdleDimTask);
+    mainHandler.postDelayed(barIdleDimTask, BAR_IDLE_DIM_MS);
+  }
+
+  private void touchBarKeepAwake() {
+    if (b == null) return;
+    if (b.launcherNavBar.getAlpha() < BAR_ALPHA_ACTIVE - 0.02f) {
+      b.launcherNavBar.animate().cancel();
+      b.launcherNavBar.animate().alpha(BAR_ALPHA_ACTIVE).setDuration(140L).start();
+    }
+    if (b.navEdgeHandle.getAlpha() < HANDLE_ALPHA_ACTIVE - 0.02f) {
+      b.navEdgeHandle.animate().cancel();
+      b.navEdgeHandle.animate().alpha(HANDLE_ALPHA_ACTIVE).setDuration(140L).start();
+    }
+    scheduleBarIdleDim();
+  }
+
+  private boolean onBarDragTouch(View v, MotionEvent e) {
+    switch (e.getActionMasked()) {
+      case MotionEvent.ACTION_DOWN:
+        touchBarKeepAwake();
+        barDragging = false;
+        barDownX = e.getRawX();
+        barDownY = e.getRawY();
+        barStartTx = b.launcherNavBar.getTranslationX();
+        barStartTy = b.launcherNavBar.getTranslationY();
+        return false; // 短按交给原按钮 click
+      case MotionEvent.ACTION_MOVE:
+        float dx = e.getRawX() - barDownX;
+        float dy = e.getRawY() - barDownY;
+        if (!barDragging && (Math.abs(dx) > barTouchSlop || Math.abs(dy) > barTouchSlop)) {
+          barDragging = true;
+          v.setPressed(false);
+          if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(true);
+        }
+        if (barDragging) {
+          scheduleBarIdleDim(); // 拖动过程中持续续期，静置 3 秒计时从松手后再算
+          applyClampedBarTranslation(barStartTx + dx, barStartTy + dy);
+          return true;
+        }
+        return false;
+      case MotionEvent.ACTION_UP:
+      case MotionEvent.ACTION_CANCEL:
+        if (barDragging) {
+          barDragging = false;
+          return true; // 消费掉 UP，防止误触发按钮点击
+        }
+        return false;
+    }
+    return false;
+  }
+
+  private void applyClampedBarTranslation(float tx, float ty) {
+    View bar = b.launcherNavBar;
+    View root = b.rootFrame;
+    if (root.getWidth() <= 0 || root.getHeight() <= 0) { bar.setTranslationX(tx); bar.setTranslationY(ty); return; }
+    int margin = UiTheme.dp(this, 6f);
+    float minTx = margin - bar.getLeft();
+    float maxTx = root.getWidth() - margin - bar.getRight();
+    float minTy = margin - bar.getTop();
+    float maxTy = root.getHeight() - margin - bar.getBottom();
+    bar.setTranslationX(Math.max(minTx, Math.min(maxTx, tx)));
+    bar.setTranslationY(Math.max(minTy, Math.min(maxTy, ty)));
+  }
+
+  private void collapseNavBarToEdge() {
+    if (b == null) return;
+    dismissMenuPopup();
+    if (b.navEdgeHandle.getVisibility() == View.VISIBLE) return;
+    int rootW = b.rootFrame.getWidth();
+    int rootH = b.rootFrame.getHeight();
+    if (rootW <= 0 || rootH <= 0) { b.launcherNavBar.setVisibility(View.GONE); return; }
+    // 按当前悬浮栏中心相对屏幕中线的位置，吸附到最近的左/右屏幕边缘
+    float visualCenterX = b.launcherNavBar.getLeft() + b.launcherNavBar.getWidth() / 2f + b.launcherNavBar.getTranslationX();
+    float visualCenterY = b.launcherNavBar.getTop() + b.launcherNavBar.getHeight() / 2f + b.launcherNavBar.getTranslationY();
+    boolean dockLeft = visualCenterX < rootW / 2f;
+    b.launcherNavBar.setVisibility(View.GONE);
+
+    int hw = UiTheme.dp(this, 16f), hh = UiTheme.dp(this, 41f); // 恢复手柄宽高均减半（16dp x 41dp）
+    FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(hw, hh, Gravity.TOP | Gravity.START);
+    int leftMargin = dockLeft ? UiTheme.dp(this, 2f) : Math.max(0, rootW - hw - UiTheme.dp(this, 2f));
+    int topMargin = (int) (visualCenterY - hh / 2f);
+    topMargin = Math.max(UiTheme.dp(this, 16f), Math.min(rootH - hh - UiTheme.dp(this, 16f), topMargin));
+    lp.leftMargin = leftMargin;
+    lp.topMargin = topMargin;
+    b.navEdgeHandle.setLayoutParams(lp);
+    b.navEdgeHandle.setRotation(dockLeft ? 0f : 180f); // 箭头指向屏幕内侧，提示点击展开
+    b.navEdgeHandle.setVisibility(View.VISIBLE);
+    b.navEdgeHandle.setAlpha(HANDLE_ALPHA_ACTIVE);
+    scheduleBarIdleDim();
+  }
+
+  private boolean edgeHandleDragging = false;
+  private float edgeHandleDownRawY = 0f, edgeHandleStartTop = 0f;
+
+  // 吸附态边缘手柄：可直接沿屏幕左/右边缘上下拖动（leftMargin 锁死不动），轻点才展开还原胶囊
+  private boolean onEdgeHandleTouch(View v, MotionEvent e) {
+    if (b == null) return false;
+    switch (e.getActionMasked()) {
+      case MotionEvent.ACTION_DOWN:
+        touchBarKeepAwake();
+        edgeHandleDragging = false;
+        edgeHandleDownRawY = e.getRawY();
+        edgeHandleStartTop = ((android.widget.FrameLayout.LayoutParams) v.getLayoutParams()).topMargin;
+        return false; // 不消费 DOWN，保证纯点击仍触发还原
+      case MotionEvent.ACTION_MOVE: {
+        float dy = e.getRawY() - edgeHandleDownRawY;
+        int slop = barTouchSlop > 0 ? barTouchSlop : UiTheme.dp(this, 8f);
+        if (!edgeHandleDragging && Math.abs(dy) > slop) {
+          edgeHandleDragging = true;
+          v.setPressed(false);
+          if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(true);
+        }
+        if (edgeHandleDragging) {
+          touchBarKeepAwake(); // 拖动期间保持唤醒亮度与计时续期
+          android.widget.FrameLayout.LayoutParams lp = (android.widget.FrameLayout.LayoutParams) v.getLayoutParams();
+          int rootH = b.rootFrame.getHeight();
+          int minM = UiTheme.dp(this, 16f);
+          int maxTop = Math.max(minM, (rootH > 0 ? rootH : v.getResources().getDisplayMetrics().heightPixels) - lp.height - minM);
+          lp.topMargin = Math.max(minM, Math.min(maxTop, Math.round(edgeHandleStartTop + dy)));
+          // lp.leftMargin 保持不变：始终吸附在当前屏幕边缘拖动
+          v.setLayoutParams(lp);
+          return true;
+        }
+        return false;
+      }
+      case MotionEvent.ACTION_UP:
+      case MotionEvent.ACTION_CANCEL:
+        if (edgeHandleDragging) {
+          edgeHandleDragging = false;
+          touchBarKeepAwake();
+          return true; // 消费掉 UP，防止拖动结束后触发 click 展开胶囊
+        }
+        return false;
+    }
+    return false;
+  }
+
+  private void restoreNavBarFromEdge() {
+    if (b == null || b.launcherNavBar.getVisibility() == View.VISIBLE) return;
+    b.navEdgeHandle.setVisibility(View.GONE);
+    b.launcherNavBar.setVisibility(View.VISIBLE);
+    b.launcherNavBar.setAlpha(BAR_ALPHA_ACTIVE);
+    scheduleBarIdleDim();
+    b.launcherNavBar.setAlpha(0f);
+    b.launcherNavBar.setScaleX(0.85f);
+    b.launcherNavBar.setScaleY(0.85f);
+    b.launcherNavBar.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(220L).start();
+  }
+
+  private void toggleMenuPopup() {
+    if (menuOpen) dismissMenuPopup();
+    else showMenuPopup();
+  }
+
+  private void dismissMenuPopup() {
+    if (b == null) return;
+    menuOpen = false;
+    scheduleBarIdleDim();
+    b.menuScrim.setVisibility(View.GONE);
+    b.menuPopup.animate().cancel();
+    b.menuPopup.setVisibility(View.GONE);
+    b.menuPopup.removeAllViews();
+    launcherPanel = null;
+  }
+
+  private void showMenuPopup() {
+    if (b == null || device == null) return;
+    menuOpen = true;
+    touchBarKeepAwake();
+    // 用扩展屏模式的 Device 构建 CastControlPanel（与之前扩展投屏菜单栏完全一致的非镜像面板规则）
+    Device panelDevice;
+    if (clientController != null && clientController.getDevice() != null) panelDevice = clientController.getDevice();
+    else { panelDevice = device.clone(UUID.randomUUID().toString()); panelDevice.castMode = CastMode.EXTEND; }
+    if (panelDevice.castMode == CastMode.MIRROR) panelDevice.castMode = CastMode.EXTEND;
+    panelDevice.launcherHosted = true; // 面板标题显示「桌面投屏」
+
+    launcherPanel = new CastControlPanel(this, panelDevice, true, new CastControlPanel.Listener() {
+      @Override public void onToApp() { /* 桌面投屏不使用转单应用/应用弹框入口 */ }
+      @Override public void onMini() {
+        // 最小化整个投屏窗口为 Mini 悬浮钮（与扩展屏一致），不是最小化虚拟屏里的 APP
+        dismissMenuPopup();
+        if (clientController != null) clientController.handleAction("changeToMini", null, 0);
+      }
+      @Override public void onWindowSwitch() {
+        // 切窗口：复用扩展屏原生 SmallView；切出前先抓一帧画面做过渡封面，遮挡 Surface 移交黑屏瞬间
+        dismissMenuPopup();
+        if (clientController == null) return;
+        if (uiState == S_APP) {
+          captureTransitionSnapshot(clientController.getTextureView(), 150L,
+            () -> clientController.handleAction("changeToSmall", null, 0));
+        } else {
+          clientController.handleAction("changeToSmall", null, 0);
+        }
+      }
+      @Override public void onCloseCast() { dismissMenuPopup(); finish(); }
+      @Override public void onRotate() {
+        dismissMenuPopup();
+        if (clientController != null) clientController.handleAction("buttonRotate", null, 0);
+      }
+      @Override public void onToggleNavBar() {
+        // 菜单内的「隐藏导航」对该悬浮导航栏没有任何影响：保持悬浮栏可见与当前状态
+        if (launcherPanel != null) launcherPanel.setNavBarState(true, RemoteLauncherActivity.this);
+      }
+      @Override public void onToggleAutoRotate() {
+        menuAutoRotate = !menuAutoRotate;
+        if (launcherPanel != null) launcherPanel.setAutoRotateState(menuAutoRotate, RemoteLauncherActivity.this);
+      }
+      @Override public void onPower() {
+        if (clientController != null) clientController.handleAction("buttonPower", null, 0);
+        dismissMenuPopup();
+      }
+      @Override public void onToggleLight() {
+        menuLightOn = !menuLightOn;
+        if (clientController != null) clientController.handleAction(menuLightOn ? "buttonLight" : "buttonLightOff", null, 0);
+        if (launcherPanel != null) launcherPanel.setLightState(menuLightOn, RemoteLauncherActivity.this);
+      }
+      @Override public void onNavBack() {
+        dismissMenuPopup();
+        if (clientController != null) clientController.handleAction("buttonBack", null, 0);
+      }
+      @Override public void onNavHome() {
+        dismissMenuPopup();
+        if (clientController != null) clientController.handleAction("buttonHome", null, 0);
+      }
+      @Override public void onNavRecents() {
+        dismissMenuPopup();
+        if (clientController != null) clientController.handleAction("buttonSwitch", null, 0);
+      }
+      @Override public void onQuickSwitchApp() { /* 桌面投屏已移除快速切换按钮 */ }
+      @Override public void onClosePanel() { dismissMenuPopup(); }
+    });
+    launcherPanel.setQuickSwitchTileVisible(false); // 桌面投屏菜单不展示「快速切换」（其它面板默认仍显示）
+    launcherPanel.setLightState(menuLightOn, this);
+    launcherPanel.setAutoRotateState(menuAutoRotate, this);
+    launcherPanel.setNavBarState(true, this);
+    if (clientController != null) launcherPanel.setStatsController(clientController);
+
+    b.menuPopup.removeAllViews();
+    View pRoot = launcherPanel.getRootView();
+    if (pRoot.getParent() instanceof ViewGroup) ((ViewGroup) pRoot.getParent()).removeView(pRoot);
+    int panelW = pRoot.getLayoutParams() != null && pRoot.getLayoutParams().width > 0
+      ? pRoot.getLayoutParams().width : UiTheme.dp(this, 300f);
+    MaxHeightScrollView sv = new MaxHeightScrollView(this);
+    sv.setVerticalScrollBarEnabled(true);
+    sv.addView(pRoot, new android.widget.ScrollView.LayoutParams(panelW, ViewGroup.LayoutParams.WRAP_CONTENT));
+    FrameLayout.LayoutParams popLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    b.menuPopup.setLayoutParams(popLp);
+    b.menuPopup.addView(sv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+    b.menuScrim.setVisibility(View.VISIBLE);
+    b.menuPopup.bringToFront();
+    b.menuPopup.setVisibility(View.VISIBLE);
+    b.menuPopup.setAlpha(0f);
+    b.menuPopup.setScaleX(0.95f);
+    b.menuPopup.setScaleY(0.95f);
+    b.menuPopup.post(() -> {
+      positionMenuPopup();
+      b.menuPopup.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(200L).start();
+    });
+  }
+
+
+  private void positionMenuPopup() {
+    if (b == null || b.menuPopup.getChildCount() == 0) return;
+    View svChild = b.menuPopup.getChildAt(0);
+    View refParent = b.menuPopup.getParent() instanceof View ? (View) b.menuPopup.getParent() : b.rootFrame;
+    int rootW = refParent.getWidth(), rootH = refParent.getHeight();
+    if (rootW <= 0 || rootH <= 0) return;
+    int[] rLoc = new int[2], barLoc = new int[2], mLoc = new int[2];
+    refParent.getLocationOnScreen(rLoc);
+    b.launcherNavBar.getLocationOnScreen(barLoc);
+    b.navMenu.getLocationOnScreen(mLoc);
+    int barTop = barLoc[1] - rLoc[1];
+    int availAbove = Math.max(UiTheme.dp(this, 150f), barTop - UiTheme.dp(this, 22f));
+    int maxMenuH = Math.min(availAbove, (int) (rootH * 0.78f));
+    if (svChild instanceof MaxHeightScrollView) ((MaxHeightScrollView) svChild).setMaxHeightPx(maxMenuH);
+    b.menuPopup.measure(
+      View.MeasureSpec.makeMeasureSpec(rootW, View.MeasureSpec.AT_MOST),
+      View.MeasureSpec.makeMeasureSpec(rootH, View.MeasureSpec.AT_MOST));
+    int mw = b.menuPopup.getMeasuredWidth();
+    int mh = b.menuPopup.getMeasuredHeight();
+    int btnCenterX = (mLoc[0] - rLoc[0]) + b.navMenu.getWidth() / 2;
+    int left = Math.max(UiTheme.dp(this, 8f), Math.min(rootW - mw - UiTheme.dp(this, 8f), btnCenterX - mw / 2));
+    int top = barTop - mh - UiTheme.dp(this, 10f);
+    if (top < UiTheme.dp(this, 8f)) top = UiTheme.dp(this, 8f);
+    FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) b.menuPopup.getLayoutParams();
+    lp.leftMargin = left;
+    lp.topMargin = top;
+    b.menuPopup.setLayoutParams(lp);
+  }
+
+  // ===== 三大金刚键 & 系统返回 =====
+  private void onNavBack() {
+    if (menuOpen) { dismissMenuPopup(); return; }
+    if (uiState == S_RECENTS) {
+      closeRecents(true);
+    } else if (uiState == S_APP) {
+      if (sessionUuid != null && streamConnected) Client.sendAction(sessionUuid, "buttonBack", null, 0);
+    } else {
+      finish();
+    }
+  }
+
+  private void onNavHome() {
+    dismissMenuPopup();
+    if (uiState == S_RECENTS) {
+      closeRecents(false);
+      showDesktop(true);
+    } else if (uiState == S_APP) {
+      showDesktop(true);
+    }
+  }
+
+  private void onNavRecents() {
+    dismissMenuPopup();
+    if (uiState == S_RECENTS) closeRecents(true);
+    else openRecents(true);
+  }
+
+  @Override
+  public void onBackPressed() {
+    onNavBack();
+  }
+
+  @Override
+  protected void onResume() {
+    super.onResume();
+    if (b != null) { rebuildFilteredApps(); touchBarKeepAwake(); }
+    try { ScreenOnManager.start(ScreenOnManager.MODE_FULL); } catch (Exception ignored) {}
+  }
+
+  @Override
+  protected void onPause() {
+    mainHandler.removeCallbacks(barIdleDimTask);
+    try { ScreenOnManager.release(); } catch (Exception ignored) {}
+    super.onPause();
+  }
+
+  @Override
+  protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+    super.onActivityResult(requestCode, resultCode, data);
+    // 长按菜单中的「导出到本地 / 安装 APK 到被控 / 安装到本机」结果回调转发（与首页 MainActivity 同一套处理）
+    RemoteAppAdmin.handleActivityResult(this, requestCode, resultCode, data);
+  }
+
+  // 切到小窗或 Mini 悬浮图标：只移交 Surface 并关闭本 Activity 界面，虚拟屏会话保持存活
+  public void hideForOverlaySwitch() {
+    if (b == null) { keepSessionOnDestroy = true; finish(); return; }
+    keepSessionOnDestroy = true;
+    if (device != null) Client.unregisterLauncherCallback(device.getOriginUuid());
+    dismissMenuPopup();
+    if (clientController != null) {
+      try {
+        SurfaceView sv = clientController.getTextureView();
+        if (b != null && sv.getParent() == b.surfaceBox) b.surfaceBox.removeView(sv);
+      } catch (Exception ignored) {}
+      clientController.clearLauncherFullView(this);
+    }
+    finish();
+  }
+
+  @Override
+  protected void onDestroy() {
+    cancelRecentCenterAnimator();
+    dismissMenuPopup();
+    mainHandler.removeCallbacksAndMessages(null);
+    if (clientController != null) clientController.clearLauncherFullView(this);
+    if (!keepSessionOnDestroy) {
+      if (device != null) Client.unregisterLauncherCallback(device.getOriginUuid());
+      if (sessionUuid != null) {
+        Client.sendAction(sessionUuid, "close", null, 0);
+        sessionUuid = null;
+      }
+    }
+    if (b != null && clientController != null) {
+      try {
+        SurfaceView sv = clientController.getTextureView();
+        // 只允许清理仍挂在本 Activity 容器里的画面；若已移交 SmallView/Mini 等新宿主绝不能拔走
+        if (sv.getParent() == b.surfaceBox) b.surfaceBox.removeView(sv);
+      } catch (Exception ignored) {}
+    }
+    super.onDestroy();
+  }
+
+  // ===== 图标绑定工具 =====
+  private void bindIcon(ImageView icon, TextView letter, FrameLayout bg, String pkg, String name) {
+    Bitmap bmp = iconMap.get(pkg);
+    if (bmp != null) AppLetterIcon.applyBitmap(icon, letter, bg, bmp);
+    else AppLetterIcon.apply(icon, letter, bg, pkg, name);
+  }
+
+  private void bindTinyCardIcon(ImageView icon, TextView letter, FrameLayout bg, String pkg, String name) {
+    Bitmap bmp = iconMap.get(pkg);
+    if (bmp != null) {
+      AppLetterIcon.applyBitmap(icon, letter, bg, bmp);
+      return;
+    }
+    icon.setVisibility(View.GONE);
+    letter.setVisibility(View.VISIBLE);
+    String label = name != null && !name.isEmpty() ? name : pkg;
+    String first = label.substring(0, 1).toUpperCase(java.util.Locale.ROOT);
+    letter.setText(first);
+    letter.setTextSize(13f);
+    letter.setTextColor(UiTheme.primaryText(this));
+    letter.setTranslationY(0f);
+    bg.setBackground(UiTheme.round(UiTheme.surfaceSubtle(this), UiTheme.dp(this, 6f)));
+  }
+
+  // ===== 桌面网格 Adapter（分组标题整行 + 应用格 + 长按收藏/取消收藏） =====
+  private final class AppGridAdapter extends RecyclerView.Adapter<AppGridAdapter.VH> {
+    static final int TYPE_APP = 1, TYPE_HEADER = 2;
+    final class VH extends RecyclerView.ViewHolder {
+      final ItemLauncherAppBinding row;
+      VH(ItemLauncherAppBinding r) { super(r.getRoot()); row = r; }
+      VH(View headerRoot) { super(headerRoot); row = null; }
+    }
+
+    @Override public int getItemViewType(int position) {
+      return gridItems.get(position).isHeader() ? TYPE_HEADER : TYPE_APP;
+    }
+
+    @NonNull @Override public VH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+      if (viewType == TYPE_HEADER) {
+        LinearLayout bar = new LinearLayout(parent.getContext());
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setContentDescription("launcher_section_header");
+        int pl = UiTheme.dp(parent.getContext(), 12f);
+        bar.setPadding(pl, UiTheme.dp(parent.getContext(), 10f), pl, UiTheme.dp(parent.getContext(), 3f));
+        RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(
+          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bar.setLayoutParams(lp);
+        TextView title = new TextView(parent.getContext());
+        title.setTextSize(13.5f);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        bar.addView(title, tlp);
+        TextView hint = new TextView(parent.getContext());
+        hint.setText(R.string.ui_launcher_fav_longpress_hint);
+        hint.setTextSize(11f);
+        hint.setTextColor(UiTheme.textSecondary(parent.getContext()));
+        bar.addView(hint, new LinearLayout.LayoutParams(
+          ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return new VH(bar);
+      }
+      ItemLauncherAppBinding row = ItemLauncherAppBinding.inflate(LayoutInflater.from(parent.getContext()), parent, false);
+      row.getRoot().setBackground(UiTheme.ripple(Color.TRANSPARENT, UiTheme.dp(parent.getContext(), 14f),
+        UiTheme.color(parent.getContext(), R.color.ui_ripple_neutral)));
+      return new VH(row);
+    }
+
+    @Override public void onBindViewHolder(@NonNull VH holder, int position) {
+      RowItem ri = gridItems.get(position);
+      if (ri.isHeader()) {
+        LinearLayout bar = (LinearLayout) holder.itemView;
+        TextView title = (TextView) bar.getChildAt(0);
+        TextView hint = (TextView) bar.getChildAt(1);
+        if (ri.headerCode == 1) {
+          title.setText(R.string.ui_launcher_fav_header);
+          title.setTextColor(UiTheme.primaryText(RemoteLauncherActivity.this));
+          hint.setVisibility(View.VISIBLE);
+        } else {
+          title.setText(R.string.ui_launcher_all_header);
+          title.setTextColor(UiTheme.textSecondary(RemoteLauncherActivity.this));
+          hint.setVisibility(View.VISIBLE); // 即使还没有收藏项也能在「全部应用」标题旁看到长按提示
+        }
+        return;
+      }
+      LauncherBridge.AppItem item = ri.app;
+      holder.row.appName.setText(item.name);
+      holder.row.appName.setTextColor(UiTheme.text(RemoteLauncherActivity.this));
+      bindIcon(holder.row.appIcon, holder.row.appIconLetter, holder.row.appIconBg, item.pkg, item.name);
+      bindGridAppTouch(holder.row.getRoot(), item.pkg, item.name);
+    }
+
+    @Override public int getItemCount() { return gridItems.size(); }
+  }
+
+  private void showGridAppMenu(String pkg, String name) {
+    if (device == null || closedActivity()) return;
+    // 长按菜单与点击启动完全独立：即使目标设备安卓版本低不支持扩展屏启动，长按菜单仍正常打开
+    RemoteAppAdmin.showAppMenu(RemoteLauncherActivity.this, device, pkg, name,
+      new java.util.HashSet<>(), () -> { if (!closedActivity()) rebuildFilteredApps(); });
+  }
+
+  /**
+   * 网格图标统一触摸手势：
+   * - 手指按下立即给按压缩放效果（点击与长按都有）；
+   * - 按住满指定时长（480ms）且未划走 -> 到点立即弹出长按菜单（无需抬手），抬手只复位按压不再触发其它动作；
+   * - 长按前划走（超 touchSlop 或越出图标区域）或父列表滚动接管 -> 取消长按且松手不触发点击；
+   * - 正常短按松手 -> 播放原点击缩放动画并走版本预检打开（低版本直接提示不支持，不发起投屏）。
+   */
+  private void bindGridAppTouch(View root, final String pkg, final String name) {
+    root.setClickable(true);
+    final long holdMs = 480L;
+    final int touchSlop = android.view.ViewConfiguration.get(root.getContext()).getScaledTouchSlop();
+    final android.os.Handler h = mainHandler;
+    root.setOnTouchListener(new View.OnTouchListener() {
+      float downX, downY;
+      boolean moved, lpTriggered;
+      final Runnable lpTask = new Runnable() {
+        @Override public void run() {
+          if (!moved && root.getParent() != null) {
+            lpTriggered = true;
+            root.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+            showGridAppMenu(pkg, name); // 到长按指定时间立即弹出菜单，不等抬手
+          }
+        }
+      };
+
+      private void resetScale(View v) {
+        v.animate().cancel();
+        v.animate().scaleX(1f).scaleY(1f).setDuration(120L).start();
+      }
+
+      @Override public boolean onTouch(View v, MotionEvent e) {
+        switch (e.getActionMasked()) {
+          case MotionEvent.ACTION_DOWN:
+            h.removeCallbacks(lpTask);
+            moved = false;
+            lpTriggered = false;
+            downX = e.getX(); downY = e.getY();
+            v.setPressed(true);
+            v.animate().cancel();
+            v.animate().scaleX(0.9f).scaleY(0.9f).setDuration(85L).start(); // 按下即有的按一下效果
+            h.postDelayed(lpTask, holdMs);
+            return true;
+          case MotionEvent.ACTION_MOVE: {
+            if (moved || lpTriggered) return true; // 菜单已弹出后的微动不再改变本次手势结果
+            float dx = e.getX() - downX, dy = e.getY() - downY;
+            boolean outOfBounds = e.getX() < -touchSlop || e.getX() > v.getWidth() + touchSlop
+              || e.getY() < -touchSlop || e.getY() > v.getHeight() + touchSlop;
+            if (dx * dx + dy * dy > touchSlop * touchSlop || outOfBounds) {
+              moved = true;
+              h.removeCallbacks(lpTask);
+              v.setPressed(false);
+              resetScale(v);
+            }
+            return true;
+          }
+          case MotionEvent.ACTION_UP: {
+            h.removeCallbacks(lpTask);
+            v.setPressed(false);
+            if (lpTriggered) {
+              resetScale(v); // 长按菜单已在按住期间弹出，抬手只恢复缩放，不重复弹也不触发点击
+            } else if (!moved) {
+              v.animate().cancel();
+              v.animate().scaleX(1.1f).scaleY(1.1f).alpha(0.5f).setDuration(130L).withEndAction(() -> {
+                v.setScaleX(1f); v.setScaleY(1f); v.setAlpha(1f);
+                if (!closedActivity()) openAppFromGrid(pkg);
+              }).start();
+            } else {
+              resetScale(v); // 长按前划走后松手：只复位，不触发任何动作
+            }
+            lpTriggered = false;
+            return true;
+          }
+          case MotionEvent.ACTION_CANCEL:
+            h.removeCallbacks(lpTask);
+            lpTriggered = false; moved = true;
+            v.setPressed(false);
+            resetScale(v);
+            return true;
+        }
+        return false;
+      }
+    });
+  }
+
+  // ===== 最近任务卡片 Adapter（含上滑关闭手势） =====
+  private final class RecentAdapter extends RecyclerView.Adapter<RecentAdapter.VH> {
+    final class VH extends RecyclerView.ViewHolder {
+      final ItemLauncherRecentBinding row;
+      VH(ItemLauncherRecentBinding r) { super(r.getRoot()); row = r; }
+    }
+
+    @NonNull @Override public VH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+      ItemLauncherRecentBinding row = ItemLauncherRecentBinding.inflate(LayoutInflater.from(parent.getContext()), parent, false);
+      ViewGroup.LayoutParams lp0 = row.getRoot().getLayoutParams();
+      lp0.width = recentCardW;
+      lp0.height = recentCardH;
+      if (lp0 instanceof ViewGroup.MarginLayoutParams)
+        ((ViewGroup.MarginLayoutParams) lp0).setMargins(0, 0, UiTheme.dp(parent.getContext(), 18f), 0);
+      row.getRoot().setLayoutParams(lp0);
+      // 外圈描边 + 外投影：elevation 配合圆角 outline 在卡片外圈投出柔和阴影（父容器已放开 clipChildren）
+      int strokeCol = UiTheme.isAppNight(parent.getContext()) ? 0x4DFFFFFF : 0x33000000;
+      row.getRoot().setBackground(UiTheme.roundStroke(UiTheme.surface(parent.getContext()), UiTheme.dp(parent.getContext(), 18f),
+        strokeCol, Math.max(2, UiTheme.dp(parent.getContext(), 1.2f))));
+      row.getRoot().setElevation(UiTheme.dp(parent.getContext(), 12f));
+      if (lp0 instanceof ViewGroup.MarginLayoutParams)
+        ((ViewGroup.MarginLayoutParams) lp0).setMargins(0, 0, UiTheme.dp(parent.getContext(), 18f), 0);
+      row.getRoot().setPadding(0, UiTheme.dp(parent.getContext(), 2f), 0, 0);
+      row.cardSnapshot.setScaleType(ImageView.ScaleType.CENTER_CROP);
+      final int radius = UiTheme.dp(parent.getContext(), 18f);
+      row.getRoot().setOutlineProvider(new ViewOutlineProvider() {
+        @Override public void getOutline(View view, android.graphics.Outline outline) {
+          outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), radius);
+        }
+      });
+      row.getRoot().setClipToOutline(true);
+      return new VH(row);
+    }
+
+    @Override public void onBindViewHolder(@NonNull VH holder, int position) {
+      RecentCard card = recentCards.get(position);
+      holder.row.cardTitle.setText(card.name);
+      bindTinyCardIcon(holder.row.cardIcon, holder.row.cardIconLetter, holder.row.cardIconBg, card.pkg, card.name);
+      Bitmap snap = snapshots.get(card.pkg);
+      if (snap != null && !snap.isRecycled()) {
+        holder.row.cardSnapshot.setVisibility(View.VISIBLE);
+        holder.row.cardSnapshot.setImageBitmap(snap);
+        holder.row.cardPlaceholder.setVisibility(View.GONE);
+      } else {
+        holder.row.cardSnapshot.setVisibility(View.GONE);
+        holder.row.cardPlaceholder.setVisibility(View.VISIBLE);
+        holder.row.cardPlaceholder.setText(card.name);
+      }
+      ViewGroup.LayoutParams rlp = holder.row.getRoot().getLayoutParams();
+      rlp.width = recentCardW;
+      rlp.height = recentCardH;
+      if (rlp instanceof ViewGroup.MarginLayoutParams)
+        ((ViewGroup.MarginLayoutParams) rlp).setMargins(0, 0, UiTheme.dp(RemoteLauncherActivity.this, 18f), 0);
+      holder.row.getRoot().setElevation(UiTheme.dp(RemoteLauncherActivity.this, 12f));
+      holder.row.getRoot().setLayoutParams(rlp);
+
+      holder.row.cardClose.setOnClickListener(v -> {
+        int pos = holder.getAdapterPosition();
+        if (pos >= 0 && pos < recentCards.size()) {
+          holder.row.getRoot().animate().alpha(0f).setDuration(150L).withEndAction(() ->
+            dismissRecentCardAt(pos, card)).start();
+        }
+      });
+      holder.row.getRoot().setOnClickListener(v -> switchToTaskFromRecents(card));
+
+      holder.row.cardSnapshot.setOnTouchListener((v, e) -> handleSwipeTouch(e, holder.row.getRoot(), holder, card));
+    }
+
+    private float touchDownX, touchDownY;
+    private boolean verticalDragging = false;
+    private final int touchSlop = UiTheme.dp(RemoteLauncherActivity.this, 10f);
+
+    private boolean handleSwipeTouch(MotionEvent e, View cardRoot, VH holder, RecentCard card) {
+      switch (e.getActionMasked()) {
+        case MotionEvent.ACTION_DOWN:
+          touchDownX = e.getRawX();
+          touchDownY = e.getRawY();
+          verticalDragging = false;
+          cardRoot.animate().cancel();
+          return true; // 必须消费 DOWN 才能收到后续 MOVE/UP（水平滑交给 RecyclerView 拦截）
+        case MotionEvent.ACTION_MOVE:
+          float dx = e.getRawX() - touchDownX;
+          float dy = e.getRawY() - touchDownY;
+          if (!verticalDragging && dy < -touchSlop && Math.abs(dy) > Math.abs(dx)) {
+            verticalDragging = true;
+            if (cardRoot.getParent() != null) cardRoot.getParent().requestDisallowInterceptTouchEvent(true);
+          }
+          if (verticalDragging) {
+            cardRoot.setTranslationY(Math.min(0f, dy));
+            return true;
+          }
+          if (Math.abs(dx) > touchSlop && Math.abs(dx) > Math.abs(dy)) {
+            // 横向手势：交回给横向任务列表滚动
+            return false;
+          }
+          return true;
+        case MotionEvent.ACTION_UP:
+          if (verticalDragging) {
+            float totalDy = e.getRawY() - touchDownY;
+            verticalDragging = false;
+            if (totalDy < -UiTheme.dp(RemoteLauncherActivity.this, 64f)) {
+              int pos = holder.getAdapterPosition();
+              cardRoot.animate().translationY(totalDy - UiTheme.dp(RemoteLauncherActivity.this, 200f)).alpha(0f).setDuration(180L)
+                .withEndAction(() -> {
+                  cardRoot.setTranslationY(0f);
+                  cardRoot.setAlpha(1f);
+                  if (pos >= 0 && pos < recentCards.size()) dismissRecentCardAt(pos, card);
+                }).start();
+            } else {
+              cardRoot.animate().translationY(0f).setDuration(180L)
+                .setInterpolator(new OvershootInterpolator(1.5f)).start();
+            }
+            return true;
+          }
+          // 未进入纵向拖拽的短按：切换回该任务（水平位移大则说明交给列表滚动，不触发）
+          if (Math.abs(e.getRawX() - touchDownX) < touchSlop && Math.abs(e.getRawY() - touchDownY) < touchSlop) {
+            switchToTaskFromRecents(card);
+          }
+          return true;
+        case MotionEvent.ACTION_CANCEL:
+          if (verticalDragging) {
+            verticalDragging = false;
+            cardRoot.animate().translationY(0f).setDuration(160L).start();
+            return true;
+          }
+          return false;
+      }
+      return false;
+    }
+
+    @Override public int getItemCount() { return recentCards.size(); }
+  }
+}

@@ -58,6 +58,12 @@
       android:exported="false" />
 
     <activity
+      android:name=".client.view.RemoteLauncherActivity"
+      android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|density|uiMode"
+      android:exported="false"
+      android:launchMode="singleTop"
+      android:windowSoftInputMode="adjustResize" />
+    <activity
       android:name=".AppearanceActivity"
       android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|density"
       android:exported="false" />

@@ -30,8 +30,25 @@
   <string name="ui_empty_devices_hint">添加局域网内开启无线调试的手机，或插入 USB 设备</string>
   <string name="ui_quick_mirror">镜像</string>
   <string name="ui_quick_extend">扩展屏</string>
-  <string name="ui_quick_extend_cast">扩展投屏</string>
-  <string name="ui_extend_blank_btn">空扩展屏</string>
+  <string name="ui_quick_desktop_cast">桌面投屏</string>
+  <!-- 远端启动器模式（单块扩展屏内切换多应用） -->
+  <string name="ui_launcher_subtitle">桌面投屏 · 点击图标打开远端应用</string>
+  <string name="ui_launcher_search_hint">搜索远端应用</string>
+  <string name="ui_launcher_recents">最近任务</string>
+  <string name="ui_launcher_clear_all">全部清除</string>
+  <string name="ui_launcher_recent_empty">暂无最近任务</string>
+  <string name="ui_launcher_back_to_desktop">回到桌面</string>
+  <string name="ui_launcher_loading_app">正在启动…</string>
+  <string name="ui_launcher_apps_loading">正在加载远端应用…</string>
+  <string name="ui_launcher_mode_name">远端启动器</string>
+  <string name="ui_launcher_fav_header">收藏</string>
+  <string name="ui_launcher_all_header">全部应用</string>
+  <string name="ui_launcher_fav_longpress_hint">长按图标打开操作菜单</string>
+  <string name="ui_toast_fav_on">已加入收藏</string>
+  <string name="ui_toast_fav_off">已取消收藏</string>
+  <string name="ui_launcher_menu">菜单</string>
+  <string name="ui_launcher_collapse_nav">吸附到屏幕边缘</string>
+  <string name="ui_launcher_restore_nav">展开悬浮导航栏</string>
   <string name="ui_resident_apps_manage">后台驻留应用</string>
   <string name="ui_resident_apps_empty">当前没有驻留虚拟屏后台应用</string>
   <string name="ui_resident_stop_hint">点击结束后台驻留（虚拟屏与应用将关闭）</string>

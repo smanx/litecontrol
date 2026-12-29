@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@+id/app_item_root"
+  android:layout_width="match_parent"
+  android:layout_height="wrap_content"
+  android:gravity="center_horizontal"
+  android:orientation="vertical"
+  android:paddingStart="4dp"
+  android:paddingTop="9dp"
+  android:paddingEnd="4dp"
+  android:paddingBottom="8dp">
+
+  <FrameLayout
+    android:id="@+id/app_icon_bg"
+    android:layout_width="54dp"
+    android:layout_height="54dp">
+
+    <ImageView
+      android:id="@+id/app_icon"
+      android:layout_width="match_parent"
+      android:layout_height="match_parent"
+      android:scaleType="centerInside"
+      android:visibility="gone" />
+
+    <TextView
+      android:id="@+id/app_icon_letter"
+      android:layout_width="match_parent"
+      android:layout_height="match_parent"
+      android:gravity="center" />
+  </FrameLayout>
+
+  <TextView
+    android:id="@+id/app_name"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginTop="7dp"
+    android:ellipsize="end"
+    android:gravity="center"
+    android:maxLines="1"
+    android:textColor="@color/ui_text"
+    android:textSize="12.5sp" />
+</LinearLayout>

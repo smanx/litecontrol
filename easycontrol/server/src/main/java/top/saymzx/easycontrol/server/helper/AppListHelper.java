@@ -33,6 +33,19 @@ public final class AppListHelper {
       }
       if (context == null) throw new IllegalStateException("no context");
       android.content.pm.PackageManager pm = context.getPackageManager();
+      // 一次查询所有带桌面启动入口的包名集合（避免逐包 queryIntentActivities 的数百次 IPC 开销）
+      java.util.Set<String> launchableSet = new java.util.HashSet<>();
+      try {
+        android.content.Intent lit = new android.content.Intent(android.content.Intent.ACTION_MAIN)
+          .addCategory(android.content.Intent.CATEGORY_LAUNCHER);
+        java.util.List<android.content.pm.ResolveInfo> lris = pm.queryIntentActivities(lit, 0);
+        if (lris != null) {
+          for (android.content.pm.ResolveInfo ri : lris) {
+            if (ri != null && ri.activityInfo != null && ri.activityInfo.packageName != null)
+              launchableSet.add(ri.activityInfo.packageName);
+          }
+        }
+      } catch (Throwable ignored) { }
       // 一次批量取 PackageInfo（含 versionName 与 applicationInfo），避免逐包 IPC 查询
       java.util.List<android.content.pm.PackageInfo> pkgs = pm.getInstalledPackages(0);
       for (android.content.pm.PackageInfo pi : pkgs) {
@@ -55,7 +68,7 @@ public final class AppListHelper {
             for (String sd : app.splitSourceDirs) if (sd != null) apkSize += new java.io.File(sd).length();
           }
         } catch (Throwable ignored) { }
-        out("APP|" + pi.packageName + "|" + name + "|" + ver + "|" + apkSize);
+        out("APP|" + pi.packageName + "|" + name + "|" + ver + "|" + apkSize + "|" + (launchableSet.contains(pi.packageName) ? "1" : "0"));
       }
     } catch (Throwable t) {
       Throwable root = t;

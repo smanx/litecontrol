@@ -24,8 +24,44 @@ public class Client {
   // 断线重连前记录的视图状态（1=悬浮图标 2=悬浮窗 3=全屏），重连成功后按此恢复
   private static final java.util.concurrent.ConcurrentHashMap<String, Integer> reconnectViewMode = new java.util.concurrent.ConcurrentHashMap<>();
   private boolean isClosed = false;
+  // launcherHosted 会话常驻监听（按被控 originUuid 登记）：支持断线自动重连后把新控制器回调给宿主 Activity
+  private static final java.util.concurrent.ConcurrentHashMap<String, MyInterface.MyFunctionBoolean> launcherCallbacks =
+    new java.util.concurrent.ConcurrentHashMap<>();
+
+  public static void registerLauncherCallback(String originUuid, MyInterface.MyFunctionBoolean cb) {
+    if (originUuid != null && cb != null) launcherCallbacks.put(originUuid, cb);
+  }
+
+  public static void unregisterLauncherCallback(String originUuid) {
+    if (originUuid != null) launcherCallbacks.remove(originUuid);
+  }
+
+  public static String findLauncherSessionUuid(String originUuid) {
+    if (originUuid == null) return null;
+    for (Client c : allClient.values()) {
+      if (c != null && !c.isClosed && c.device != null && c.device.launcherHosted
+          && originUuid.equals(c.device.getOriginUuid())) return c.device.uuid;
+    }
+    return null;
+  }
 
   // 组件
+  private top.saymzx.easycontrol.app.client.tools.TaskSwitchDaemon taskSwitchDaemon;
+
+  // 桌面投屏常驻秒切守护器：惰性创建并预热，避免切应用时临时建连启动 JVM 卡顿 2 秒
+  public synchronized top.saymzx.easycontrol.app.client.tools.TaskSwitchDaemon getTaskSwitchDaemon() {
+    if (taskSwitchDaemon == null) taskSwitchDaemon = new top.saymzx.easycontrol.app.client.tools.TaskSwitchDaemon(device);
+    taskSwitchDaemon.start();
+    return taskSwitchDaemon;
+  }
+
+  public static void prewarmTaskSwitchDaemon(String sessionUuid) {
+    if (sessionUuid == null) return;
+    Client cl = allClient.get(sessionUuid);
+    if (cl != null && !cl.isClosed && cl.device != null && cl.device.launcherHosted) {
+      cl.getTaskSwitchDaemon().start();
+    }
+  }
   private ClientStream clientStream = null;
   private ClientController clientController = null;
   private ClientPlayer clientPlayer = null;
@@ -67,7 +103,8 @@ public class Client {
     // 允许同一设备多个实例：不再按 uuid 阻断
     this.device = device;
     android.app.Activity host = loadingHost != null ? loadingHost : AppData.mainActivity;
-    UiProgressDialog loading = reusedLoading != null ? reusedLoading : createConnectLoading(host, device);
+    UiProgressDialog loading = device.launcherHosted ? null
+      : (reusedLoading != null ? reusedLoading : createConnectLoading(host, device));
     if (loading != null && !loading.isShowing()) loading.show();
     // 连接
     clientStream = new ClientStream(device, bool -> {
@@ -75,8 +112,8 @@ public class Client {
         // 记录当前投屏方式与 APP
         currentCastMode = device.castMode;
         currentApp = device.startApp == null ? "" : device.startApp;
-        // 通知调用方连接成功
-        if (connectCallback != null) connectCallback.run(true);
+        // 通知调用方连接成功（launcherHosted 模式在控制器就绪后再统一回调）
+        if (!device.launcherHosted && connectCallback != null) connectCallback.run(true);
         // 投屏保活：提升进程优先级，防止后台期间 ADB socket 被系统重置导致断连
         KeepAliveService.acquire(AppData.applicationContext);
         allClient.put(device.uuid, this);
@@ -86,12 +123,17 @@ public class Client {
         clientController = new ClientController(device, clientStream, () -> clientPlayer = new ClientPlayer(device.uuid, clientStream));
         // 临时设备
         boolean isTempDevice = device.isTempDevice();
-        // 启动界面：重连时优先恢复断线前的视图状态，否则按连接配置
-        Integer savedMode = reconnectViewMode.remove(device.uuid);
-        if (savedMode != null && savedMode == 1) clientController.handleAction("changeToMini", null, 0);
-        else if (savedMode != null && savedMode == 3) clientController.handleAction("changeToFull", null, 0);
-        else if (savedMode != null) clientController.handleAction("changeToSmall", null, 0);
-        else clientController.handleAction(device.changeToFullOnConnect ? "changeToFull" : "changeToSmall", null, 0);
+        // 启动界面：launcherHosted 由 RemoteLauncherActivity 自行挂载 SurfaceView；重连时优先恢复断线前视图状态
+        if (device.launcherHosted) {
+          MyInterface.MyFunctionBoolean lcb = connectCallback != null ? connectCallback : launcherCallbacks.get(device.getOriginUuid());
+          AppData.uiHandler.post(() -> { if (lcb != null) lcb.run(true); });
+        } else {
+          Integer savedMode = reconnectViewMode.remove(device.uuid);
+          if (savedMode != null && savedMode == 1) clientController.handleAction("changeToMini", null, 0);
+          else if (savedMode != null && savedMode == 3) clientController.handleAction("changeToFull", null, 0);
+          else if (savedMode != null) clientController.handleAction("changeToSmall", null, 0);
+          else clientController.handleAction(device.changeToFullOnConnect ? "changeToFull" : "changeToSmall", null, 0);
+        }
         // 自定义分辨率已在 ScrcpyStream 启动参数 new_display=WxH 中生效；
         // 不要连接后再发 TYPE_RESIZE_DISPLAY：非 flex_display 虚拟屏会被 server 以
         // "Cannot resize a non-flex display" 抛异常并直接断开连接。
@@ -118,7 +160,10 @@ public class Client {
           AppData.uiHandler.post(() -> android.widget.Toast.makeText(
             AppData.applicationContext, R.string.toast_virtual_display_fail, android.widget.Toast.LENGTH_LONG).show());
         }
-        if (connectCallback != null) connectCallback.run(false);
+        if (device.launcherHosted) {
+          MyInterface.MyFunctionBoolean lcb = connectCallback != null ? connectCallback : launcherCallbacks.get(device.getOriginUuid());
+          AppData.uiHandler.post(() -> { if (lcb != null) lcb.run(false); });
+        } else if (connectCallback != null) connectCallback.run(false);
       }
       if (loading != null) loading.dismiss();
     }, maxSizeOverride);
@@ -198,13 +243,15 @@ public class Client {
     // 点击投屏瞬间就显示 loading（预检需要读取被控端分辨率）
     final android.app.Activity dialogHost = host != null ? host : AppData.mainActivity;
     final UiProgressDialog[] earlyLoading = new UiProgressDialog[]{null};
-    AppData.uiHandler.post(() -> {
-      try {
-        earlyLoading[0] = createConnectLoading(dialogHost, device);
-        if (earlyLoading[0] != null) earlyLoading[0].show();
-      } catch (Exception ignored) {
-      }
-    });
+    if (!device.launcherHosted) {
+      AppData.uiHandler.post(() -> {
+        try {
+          earlyLoading[0] = createConnectLoading(dialogHost, device);
+          if (earlyLoading[0] != null) earlyLoading[0].show();
+        } catch (Exception ignored) {
+        }
+      });
+    }
     new Thread(() -> {
       // 等 loading 真正 show 出来再开始预检，避免预检太快导致 loading 晚于连接
       try { Thread.sleep(80); } catch (InterruptedException ignored) {}
@@ -397,6 +444,25 @@ public class Client {
       }, "switch-empty-display").start();
       return true;
     }
+    // 桌面投屏（launcherHosted）：优先对同一块虚拟屏上的后台存活任务调用 moveTaskToFront 整体提前台，
+    // 不杀进程、不重建 Activity（保留原界面与滚动状态）；确认无存活任务时才用 START_APP 冷启动。
+    if (client.device != null && client.device.launcherHosted) {
+      final String targetPkg = client.currentApp;
+      final top.saymzx.easycontrol.app.client.tools.ClientPlayer cp = client.clientPlayer;
+      final top.saymzx.easycontrol.app.client.tools.ClientController cc = client.clientController;
+      int vdId = -1;
+      try { vdId = cc != null ? cc.getTargetImeDisplayId() : -1; } catch (Exception ignored) {}
+      final int finalVdId = vdId;
+      client.getTaskSwitchDaemon().request(targetPkg, finalVdId, moved -> {
+        if (!moved && !client.isClosed && cp != null) {
+          cp.sendControl(top.saymzx.easycontrol.app.scrcpy.ScrcpyProtocol.startApp(targetPkg));
+          if (client.currentCastMode != top.saymzx.easycontrol.app.entity.CastMode.MIRROR) {
+            cp.restorePackageTaskToVirtualDisplay(targetPkg);
+          }
+        }
+      });
+      return true;
+    }
     // 直接在已有 scrcpy 控制通道发送 START_APP（与首次启动 APP 同一路径），数据流不断
     client.clientPlayer.sendControl(
       top.saymzx.easycontrol.app.scrcpy.ScrcpyProtocol.startApp(client.currentApp));
@@ -405,6 +471,24 @@ public class Client {
       client.clientPlayer.restorePackageTaskToVirtualDisplay(client.currentApp);
     }
     return true;
+  }
+
+  // 远端启动器专用：若 clientPlayer 仍在异步初始化（如首次进桌面后 Surface 刚就绪），轮询等待就绪后再发 START_APP 切换，避免静默丢弃
+  public static void switchAppWhenReady(String uuid, String pkg, long maxWaitMs, Runnable onSentUi) {
+    if (uuid == null || pkg == null) return;
+    new Thread(() -> {
+      long deadline = System.currentTimeMillis() + maxWaitMs;
+      while (System.currentTimeMillis() < deadline) {
+        Client client = allClient.get(uuid);
+        if (client == null || client.isClosed) return;
+        if (client.clientPlayer != null) {
+          switchApp(uuid, pkg);
+          if (onSentUi != null) AppData.uiHandler.post(onSentUi);
+          return;
+        }
+        try { Thread.sleep(250L); } catch (InterruptedException e) { return; }
+      }
+    }, "lc-launcher-switch-ready").start();
   }
 
   public static Device getDevice(String uuid) {
@@ -503,6 +587,7 @@ public class Client {
       AdbTools.runOnceCmd(device, "input keyevent 223", ignored -> { });
     }
     // 关闭组件：先通知控制器移除界面（hide 通过 uiHandler 异步执行），再在后台释放解码器/流
+    if (taskSwitchDaemon != null) taskSwitchDaemon.stop();
     if (clientController != null) clientController.close();
     if (clientPlayer != null) clientPlayer.close();
     if (clientStream != null) clientStream.close();

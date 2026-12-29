@@ -112,8 +112,21 @@ public class ClientController implements SurfaceHolder.Callback {
   private SmallView smallView;
   private MiniView miniView;
   private FullActivity fullView;
+  // 远端启动器全屏宿主（launcherHosted 会话专用）：切到小窗/Mini 时只隐藏 Activity 保留会话
+  private volatile top.saymzx.easycontrol.app.client.view.RemoteLauncherActivity launcherFullView;
+
+  public void setLauncherFullView(top.saymzx.easycontrol.app.client.view.RemoteLauncherActivity view) {
+    this.launcherFullView = view;
+  }
+
+  public void clearLauncherFullView(top.saymzx.easycontrol.app.client.view.RemoteLauncherActivity view) {
+    if (this.launcherFullView == view) this.launcherFullView = null;
+  }
   // 当前视图状态：1=悬浮图标(Mini) 2=悬浮窗(Small) 3=全屏(Full)，供断线重连后恢复原状态
   public volatile int viewMode = 0;
+  // 远端启动器会话的当前页面状态（0=桌面 1=APP 2=多任务）：全屏 Activity 与小窗 SmallView 共用同一份状态
+  public volatile int launcherUiState = 0;
+  public volatile String launcherCurrentPkg = "";
 
   private Pair<Integer, Integer> videoSize;
   private Pair<Integer, Integer> maxSize;
@@ -475,8 +488,25 @@ public class ClientController implements SurfaceHolder.Callback {
   }
 
   public boolean isLiveHardwareDecoder() { return liveHwDecoder; }
+  public long getLastRenderedFrameAtMs() { return lastRenderedFrameAtMs; }
 
   private synchronized void changeToFull() {
+    if (device.launcherHosted) {
+      // 恢复全屏前先抓当前小窗画面作过渡封面，遮挡跨窗口移交 Surface 时的短暂黑屏
+      viewMode = 3;
+      top.saymzx.easycontrol.app.client.view.RemoteLauncherActivity.captureTransitionSnapshot(getTextureView(), 150L, () ->
+        AppData.uiHandler.post(() -> {
+          hideOverlaysOnly();
+          try {
+            Intent intent = new Intent(AppData.applicationContext, top.saymzx.easycontrol.app.client.view.RemoteLauncherActivity.class);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+            intent.putExtra("uuid", device.getOriginUuid());
+            intent.putExtra("restoreOverlay", true);
+            AppData.applicationContext.startActivity(intent);
+          } catch (Exception ignored) {}
+        }));
+      return;
+    }
     viewMode = 3;
     // 必须在 uiHandler 里先移除小窗悬浮窗、再启动 FullActivity。
     // 若 startActivity 先于悬浮窗 removeView 执行，带 FLAG_NOT_FOCUSABLE 的悬浮窗会短暂盖在
@@ -659,10 +689,21 @@ public class ClientController implements SurfaceHolder.Callback {
     Client.startDevice(tempDevice, null, host);
   }
 
+  private void hideOverlaysOnly() {
+    AppData.uiHandler.post(this::detachFreezeHintInternal);
+    if (smallView != null) AppData.uiHandler.post(smallView::hide);
+    if (miniView != null) AppData.uiHandler.post(miniView::hide);
+  }
+
   private synchronized void hide() {
     AppData.uiHandler.post(this::detachFreezeHintInternal);
     if (fullView != null) AppData.uiHandler.post(fullView::hide);
     fullView = null;
+    if (launcherFullView != null) {
+      final top.saymzx.easycontrol.app.client.view.RemoteLauncherActivity lfv = launcherFullView;
+      launcherFullView = null;
+      AppData.uiHandler.post(lfv::hideForOverlaySwitch);
+    }
     if (smallView != null) AppData.uiHandler.post(smallView::hide);
     if (miniView != null) AppData.uiHandler.post(miniView::hide);
   }

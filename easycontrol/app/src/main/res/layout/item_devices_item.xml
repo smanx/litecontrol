@@ -218,22 +218,16 @@
         android:layout_width="16dp"
         android:layout_height="16dp"
         android:layout_marginEnd="6dp"
-        android:src="@drawable/ui_ic_extend" />
+        android:src="@drawable/ui_ic_apps" />
 
       <TextView
         android:id="@+id/btn_extend_label"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="@string/ui_quick_extend_cast"
+        android:text="@string/ui_quick_desktop_cast"
         android:textSize="13sp"
         android:textStyle="bold" />
 
-      <ImageView
-        android:id="@+id/btn_extend_arrow"
-        android:layout_width="13dp"
-        android:layout_height="13dp"
-        android:layout_marginStart="4dp"
-        android:src="@drawable/ui_ic_chevron_down" />
     </LinearLayout>
   </LinearLayout>
 </LinearLayout>
