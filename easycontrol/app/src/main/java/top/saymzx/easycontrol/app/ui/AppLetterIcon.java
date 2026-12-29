@@ -25,10 +25,39 @@ public final class AppLetterIcon {
 
     if (iconView != null) iconView.setVisibility(android.view.View.GONE);
     bgView.setBackground(UiTheme.roundStroke(tileBg, UiTheme.dp(ctx, 11f), borderColor, UiTheme.strokePx(ctx, 1f)));
-    letterView.setText(firstLetterOf(displayName != null && !displayName.trim().isEmpty()
-      ? displayName.trim() : (pkg == null ? "?" : pkg)));
+    String letter = firstLetterOf(displayName != null && !displayName.trim().isEmpty()
+      ? displayName.trim() : (pkg == null ? "?" : pkg));
+    letterView.setText(letter);
     letterView.setTextColor(letterColorForPackage(pkg, tileBg, dark));
+    letterView.setTranslationY(0f);
+    letterView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, isCjk(letter) ? 25f : 32f);
     letterView.setVisibility(android.view.View.VISIBLE);
+    centerInkVertically(letterView, letter);
+  }
+
+  private static boolean isCjk(String s) {
+    if (s == null || s.isEmpty()) return false;
+    int cp = s.codePointAt(0);
+    return (cp >= 0x2E80 && cp <= 0x9FFF) || (cp >= 0xF900 && cp <= 0xFAFF) || (cp >= 0x3000 && cp <= 0x303F);
+  }
+
+  /** 读取 TextView 真实 Layout 基线与字形墨迹边界计算偏移，使英文与汉字在方块内视觉居中且不裁切。 */
+  private static void centerInkVertically(final TextView tv, final String text) {
+    Runnable task = new Runnable() {
+      @Override public void run() {
+        android.text.Layout layout = tv.getLayout();
+        if (layout == null) return;
+        android.graphics.Paint paint = tv.getPaint();
+        android.graphics.Rect bounds = new android.graphics.Rect();
+        paint.getTextBounds(text, 0, text.length(), bounds);
+        float h = tv.getHeight();
+        float baseline = tv.getTotalPaddingTop() + layout.getLineBaseline(0);
+        float inkCenter = baseline + (bounds.top + bounds.bottom) / 2f;
+        tv.setTranslationY(h / 2f - inkCenter);
+      }
+    };
+    if (tv.getLayout() != null && tv.getHeight() > 0) task.run();
+    else tv.post(task);
   }
 
   /** 取应用名首字符（中文取第一个汉字，英文转大写；兼容 emoji 代理对）。 */

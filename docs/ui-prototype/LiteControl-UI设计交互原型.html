@@ -439,7 +439,7 @@ button:focus-visible, [tabindex]:focus-visible, input:focus-visible {
   width: 44px; height: 44px; border-radius: 12px; flex: none; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 16px;
   box-shadow: inset 0 0 0 1px rgba(255,255,255,.14), 0 3px 8px rgba(0,0,0,.14); overflow: hidden; position: relative;
 }
-.lc-app-letter-icon { box-shadow: none; font-size: 17px; font-weight: 700; background: var(--lc-surface-2) !important; border: 1px solid var(--lc-border); }
+.lc-app-letter-icon { box-shadow: none; font-size: 34px; line-height: 1; font-weight: 700; background: var(--lc-surface-2) !important; border: 1px solid var(--lc-border); }
 .lc-app-meta { flex: 1; min-width: 0; cursor: pointer; }
 .lc-app-name { font-size: 14.5px; font-weight: 600; color: var(--lc-text); display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lc-app-pkg { font-size: 11px; color: var(--lc-text-3); font-family: var(--sh-mono); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1426,7 +1426,7 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 18px;
 }
 .device-frame.is-landscape .land-app-grid .lc-app-row:hover { border-color: var(--lc-primary-border); }
 .device-frame.is-landscape .land-app-grid .lc-app-icon { width: 34px; height: 34px; border-radius: 9px; flex: none; }
-.device-frame.is-landscape .land-app-grid .lc-app-letter-icon { font-size: 14px; }
+.device-frame.is-landscape .land-app-grid .lc-app-letter-icon { font-size: 29px; }
 .device-frame.is-landscape .land-app-grid .lc-app-icon svg { width: 18px; height: 18px; }
 .device-frame.is-landscape .land-app-grid .lc-app-name { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .device-frame.is-landscape .land-app-grid .lc-app-pkg { font-size: 9.5px; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -2101,7 +2101,8 @@ window.LC_CORE = (function () {
     const nm = String(app.name || pkg || '?').trim();
     const ch = String.fromCodePoint(nm.codePointAt(0));
     const letter = /^[a-z]$/i.test(ch) ? ch.toUpperCase() : ch;
-    return `<span class="lc-app-icon lc-app-letter-icon" style="color:rgb(${R},${G},${B})">${letter}</span>`;
+    const isCjk = ch.codePointAt(0) >= 0x2E80 && ch.codePointAt(0) <= 0xFAFF;
+    return `<span class="lc-app-icon lc-app-letter-icon" style="font-size:${isCjk ? '25px' : '31px'};color:rgb(${R},${G},${B})">${letter}</span>`;
   }
 
   function wallpaperSVG() {
