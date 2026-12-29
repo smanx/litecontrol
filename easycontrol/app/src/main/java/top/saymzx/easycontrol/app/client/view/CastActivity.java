@@ -225,6 +225,8 @@ public class CastActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     // 两张快捷大卡涟漪背景 + 点击投屏
     b.btnMirror.setBackground(UiTheme.cardRipple(this, UiTheme.divider(this), UiTheme.strokePx(this, 1f)));
     b.btnExtend.setBackground(UiTheme.cardRipple(this, UiTheme.divider(this), UiTheme.strokePx(this, 1f)));
+    UiButtons.applyPressFeedback(b.btnMirror, 0.975f);
+    UiButtons.applyPressFeedback(b.btnExtend, 0.975f);
     b.btnMirror.setOnClickListener(v -> startCast(CastMode.MIRROR, null, null));
     b.btnExtend.setOnClickListener(v -> startCast(CastMode.EXTEND, null, null));
 
@@ -483,6 +485,8 @@ public class CastActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
       row.appIcon.setColorFilter(UiTheme.primaryText(CastActivity.this));
       row.appMore.setBackground(UiTheme.rippleBorderless(UiTheme.color(CastActivity.this, R.color.ui_ripple_neutral)));
       row.appFavStar.setBackground(UiTheme.rippleBorderless(UiTheme.color(CastActivity.this, R.color.ui_ripple_neutral)));
+      UiButtons.applyPressFeedback(row.appMore, 0.9f);
+      UiButtons.applyPressFeedback(row.appFavStar, 0.88f);
       row.appFavStar.setVisibility(View.VISIBLE);
       row.appMore.setVisibility(View.VISIBLE);
       return new AppVH(row);
@@ -532,8 +536,79 @@ public class CastActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
       });
       row.appMore.setVisibility(View.VISIBLE);
       row.appMore.setOnClickListener(v -> showAppMenu(pkg));
-      row.getRoot().setOnClickListener(v -> startCast(CastMode.APP, pkg, name));
-      row.getRoot().setOnLongClickListener(v -> { showAppMenu(pkg); return true; });
+      bindAppRowTouch(row.getRoot(), pkg, name);
+    }
+
+    /** 应用行交互：按住时仅显示按压缩放/涟漪不弹菜单；松手时才按长按或短按分发；手指移动超 touchSlop 则不弹菜单也不点击。 */
+    private void bindAppRowTouch(final View root, final String pkg, final String name) {
+      root.setOnClickListener(null);
+      root.setOnLongClickListener(null);
+      root.setClickable(true); // 保留原生 pressed 状态与 RippleDrawable 涟漪
+      final int slop = android.view.ViewConfiguration.get(CastActivity.this).getScaledTouchSlop();
+      final long longMs = android.view.ViewConfiguration.getLongPressTimeout();
+      root.setOnTouchListener(new View.OnTouchListener() {
+        float downX, downY;
+        long downTime;
+        boolean moved, longReady, ended;
+        final Runnable longTick = new Runnable() {
+          @Override public void run() {
+            if (!moved && !ended) longReady = true; // 到点只标记，不弹菜单（等手指松开）
+          }
+        };
+
+        @Override public boolean onTouch(View v, android.view.MotionEvent event) {
+          switch (event.getActionMasked()) {
+            case android.view.MotionEvent.ACTION_DOWN:
+              downX = event.getRawX();
+              downY = event.getRawY();
+              downTime = event.getEventTime();
+              moved = false;
+              longReady = false;
+              ended = false;
+              v.removeCallbacks(longTick);
+              v.postDelayed(longTick, longMs);
+              v.animate().cancel();
+              v.animate().scaleX(0.985f).scaleY(0.985f).setDuration(85).start();
+              break;
+            case android.view.MotionEvent.ACTION_MOVE:
+              if (!moved) {
+                float dx = event.getRawX() - downX, dy = event.getRawY() - downY;
+                if (dx * dx + dy * dy > (float) slop * slop) {
+                  moved = true;
+                  longReady = false;
+                  v.removeCallbacks(longTick);
+                  v.animate().cancel();
+                  v.animate().scaleX(1f).scaleY(1f).setDuration(100).start();
+                }
+              }
+              break;
+            case android.view.MotionEvent.ACTION_UP:
+              ended = true;
+              v.removeCallbacks(longTick);
+              long dt = event.getEventTime() - downTime;
+              boolean isLong = !moved && (longReady || dt >= longMs);
+              v.animate().cancel();
+              v.animate().scaleX(1f).scaleY(1f).setDuration(120).start();
+              if (!moved) {
+                v.post(() -> {
+                  if (isFinishing() || isDestroyed()) return;
+                  if (isLong) showAppMenu(pkg); // 长按且未移动：手指松开这一刻才弹菜单
+                  else startCast(CastMode.APP, pkg, name); // 短按且未移动：正常点击投屏
+                });
+              }
+              break;
+            case android.view.MotionEvent.ACTION_CANCEL:
+              ended = true;
+              longReady = false;
+              v.removeCallbacks(longTick);
+              v.animate().cancel();
+              v.animate().scaleX(1f).scaleY(1f).setDuration(120).start();
+              break;
+          }
+          // 返回 false：由 View 原生处理 pressed 状态与涟漪消除（OnClick/OnLongClick 均已置 null，不会重复触发）
+          return false;
+        }
+      });
     }
 
     private void refreshTabCountsOnly() {

@@ -142,6 +142,11 @@ public class SmallView extends ViewOutlineProvider {
     // 原型 lc-float-titlebar 右侧按钮：最小化为 Mini 悬浮胶囊、关闭当前投屏（左侧标题区仍可拖动与点击展开菜单）
     updateTitleBarText();
     applyChromeTheme();
+    // 顶栏右侧：切全屏按钮位于最小化左边
+    smallView.barFull.setOnClickListener(v -> {
+      hideMenu();
+      clientController.handleAction("changeToFull", null, 0);
+    });
     smallView.barMinimize.setOnClickListener(v -> {
       hideMenu();
       clientController.handleAction("changeToMini", null, 0);
@@ -565,6 +570,7 @@ public class SmallView extends ViewOutlineProvider {
     smallView.barLinePill.setBackground(UiTheme.round(UiTheme.primary(tc), UiTheme.dp(tc, 2f)));
     android.content.res.ColorStateList iconTint =
       android.content.res.ColorStateList.valueOf(UiTheme.textSecondary(tc));
+    smallView.barFull.setImageTintList(iconTint);
     smallView.barMinimize.setImageTintList(iconTint);
     smallView.barClose.setImageTintList(iconTint);
 

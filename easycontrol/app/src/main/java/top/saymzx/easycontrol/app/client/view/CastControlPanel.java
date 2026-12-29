@@ -16,6 +16,7 @@ import java.util.List;
 import top.saymzx.easycontrol.app.R;
 import top.saymzx.easycontrol.app.entity.CastMode;
 import top.saymzx.easycontrol.app.entity.Device;
+import top.saymzx.easycontrol.app.ui.UiButtons;
 import top.saymzx.easycontrol.app.ui.UiSegmentedControl;
 import top.saymzx.easycontrol.app.ui.UiTheme;
 
@@ -493,6 +494,7 @@ public class CastControlPanel {
   private void applyTileStyle(Context context, TileRefs refs, int style) {
     context = this.context; // 始终使用建面板时的最新主题 Context，避免宿主传入旧 menuContext
     refs.style = style;
+    UiButtons.applyPressFeedback(refs.root, 0.95f);
     if (style == STYLE_ACCENT) {
       refs.root.setBackground(UiTheme.rippleStroke(UiTheme.primarySoft(context), UiTheme.dp(context, 14f),
         UiTheme.primaryBorder(context), UiTheme.strokePx(context, 1f), UiTheme.color(context, R.color.ui_ripple)));
@@ -501,7 +503,7 @@ public class CastControlPanel {
       refs.label.setTextColor(UiTheme.primaryText(context));
       refs.label.setTypeface(Typeface.DEFAULT_BOLD);
     } else if (style == STYLE_DANGER) {
-      refs.root.setBackground(UiTheme.ripple(UiTheme.errorSoft(context), UiTheme.dp(context, 14f), UiTheme.errorSoft(context)));
+      refs.root.setBackground(UiTheme.ripple(UiTheme.errorSoft(context), UiTheme.dp(context, 14f), 0x38EF4444));
       refs.iconBox.setBackground(null);
       refs.icon.setColorFilter(UiTheme.error(context));
       refs.label.setTextColor(UiTheme.error(context));

@@ -529,6 +529,7 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     sb.sessionClose.setColorFilter(UiTheme.textSecondary(this));
     sb.sessionClose.setBackground(UiTheme.ripple(UiTheme.surfaceSubtle(this), UiTheme.dp(this, 11f),
       UiTheme.color(this, R.color.ui_ripple_neutral)));
+    UiButtons.applyPressFeedback(sb.sessionClose, 0.92f);
   }
 
   private void applyResponsiveLayout() {

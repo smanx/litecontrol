@@ -703,28 +703,12 @@ public class DeviceDetailActivity extends top.saymzx.easycontrol.app.ui.LcActivi
       .setText(device.ppi > 0 ? String.valueOf(device.ppi) : "");
     customRes.addRow(ppiInput);
 
-    residentMinutesInput = new SettingInputRow(this)
-      .setTitle(getString(R.string.device_resident_minutes))
-      .numeric(false)
-      .setHint("15")
-      .setSuffix(getString(R.string.device_resident_minutes_unit))
-      .setHelper(getString(R.string.device_resident_minutes_hint))
-      .setText(String.valueOf(device.appResidentMinutes));
-    customRes.addRow(residentMinutesInput);
-    residentMaxInput = new SettingInputRow(this)
-      .setTitle(getString(R.string.device_resident_max))
-      .numeric(false)
-      .setHint("3")
-      .setSuffix(getString(R.string.device_resident_max_unit))
-      .setHelper(getString(R.string.device_resident_max_hint))
-      .setText(String.valueOf(device.appResidentMaxCount));
-    customRes.addRow(residentMaxInput);
-
+    // 「填入本机分辨率/PPI」与「清空」紧跟在 PPI 行正下方（作用于宽/高/PPI 三行，与原型顺序一致）
     LinearLayout btnRow = new LinearLayout(this);
     btnRow.setOrientation(LinearLayout.HORIZONTAL);
     btnRow.setGravity(Gravity.CENTER_VERTICAL);
-    btnRow.setPadding(UiTheme.dp(this, 16f), UiTheme.dp(this, 12f),
-      UiTheme.dp(this, 16f), UiTheme.dp(this, 12f));
+    btnRow.setPadding(UiTheme.dp(this, 16f), UiTheme.dp(this, 8f),
+      UiTheme.dp(this, 16f), UiTheme.dp(this, 10f));
     TextView fillBtn = UiButtons.create(this, getString(R.string.ui_cfg_fill_local), UiButtons.SOFT, v -> {
       widthInput.setText(String.valueOf(dm.widthPixels));
       heightInput.setText(String.valueOf(dm.heightPixels));
@@ -742,6 +726,23 @@ public class DeviceDetailActivity extends top.saymzx.easycontrol.app.ui.LcActivi
     btnRow.addView(fillBtn);
     btnRow.addView(clearBtn);
     customRes.addRow(btnRow);
+
+    residentMinutesInput = new SettingInputRow(this)
+      .setTitle(getString(R.string.device_resident_minutes))
+      .numeric(false)
+      .setHint("15")
+      .setSuffix(getString(R.string.device_resident_minutes_unit))
+      .setHelper(getString(R.string.device_resident_minutes_hint))
+      .setText(String.valueOf(device.appResidentMinutes));
+    customRes.addRow(residentMinutesInput);
+    residentMaxInput = new SettingInputRow(this)
+      .setTitle(getString(R.string.device_resident_max))
+      .numeric(false)
+      .setHint("3")
+      .setSuffix(getString(R.string.device_resident_max_unit))
+      .setHelper(getString(R.string.device_resident_max_hint))
+      .setText(String.valueOf(device.appResidentMaxCount));
+    customRes.addRow(residentMaxInput);
   }
 
   // ===== Tab 2：电源操作（ADB，互斥组改为单选卡） =====

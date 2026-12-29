@@ -22,6 +22,33 @@ public final class UiButtons {
 
   private UiButtons() {}
 
+  /** 给按钮/磁贴/列表行附加清晰的按下回弹反馈（默认缩放到 0.95，配合可见涟漪色）。 */
+  public static void applyPressFeedback(android.view.View v) {
+    applyPressFeedback(v, 0.95f);
+  }
+
+  public static void applyPressFeedback(android.view.View v, float pressedScale) {
+    if (v == null) return;
+    v.setClickable(true);
+    v.setOnTouchListener(new android.view.View.OnTouchListener() {
+      @Override public boolean onTouch(android.view.View view, android.view.MotionEvent event) {
+        switch (event.getActionMasked()) {
+          case android.view.MotionEvent.ACTION_DOWN:
+            view.animate().cancel();
+            view.animate().scaleX(pressedScale).scaleY(pressedScale).setDuration(85).start();
+            break;
+          case android.view.MotionEvent.ACTION_UP:
+          case android.view.MotionEvent.ACTION_CANCEL:
+            view.animate().cancel();
+            view.animate().scaleX(1f).scaleY(1f).setDuration(120).start();
+            break;
+        }
+        // 返回 false 不消费触摸，让 View 自身正常触发 pressed 涟漪与 OnClickListener
+        return false;
+      }
+    });
+  }
+
   public static TextView create(Context context, CharSequence text, int style, OnClickListener listener) {
     TextView b = new TextView(context);
     b.setText(text);
@@ -38,6 +65,7 @@ public final class UiButtons {
   /** 仅给容器型按钮设置与 style 对应的背景（文字颜色由内部 TextView 自行设置）。 */
   public static void applyContainerStyle(android.view.View b, int style) {
     Context context = b.getContext();
+    applyPressFeedback(b);
     float r = UiTheme.dp(context, 13f);
     switch (style) {
       case QUICK_PRIMARY:
@@ -59,6 +87,7 @@ public final class UiButtons {
 
   public static void applyStyle(TextView b, int style) {
     Context context = b.getContext();
+    applyPressFeedback(b);
     float r = UiTheme.dp(context, 13f);
     b.setGravity(Gravity.CENTER);
     b.setSingleLine(true);
@@ -93,7 +122,7 @@ public final class UiButtons {
         b.setTypeface(Typeface.DEFAULT_BOLD);
         break;
       case DANGER:
-        b.setBackground(UiTheme.ripple(UiTheme.errorSoft(context), r, UiTheme.errorSoft(context)));
+        b.setBackground(UiTheme.ripple(UiTheme.errorSoft(context), r, 0x38EF4444));
         b.setTextColor(UiTheme.error(context));
         b.setTextSize(13.5f);
         b.setTypeface(Typeface.DEFAULT_BOLD);

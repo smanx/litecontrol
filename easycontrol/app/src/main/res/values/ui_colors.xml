@@ -24,8 +24,8 @@
   <color name="ui_error">#DC2626</color>
   <color name="ui_error_soft">#FEE2E2</color>
   <color name="ui_on_primary">#FFFFFF</color>
-  <color name="ui_ripple">#1A4F46E5</color>
-  <color name="ui_ripple_neutral">#144F46E5</color>
+  <color name="ui_ripple">#404F46E5</color>
+  <color name="ui_ripple_neutral">#264F46E5</color>
   <color name="ui_switch_track_on">#4F46E5</color>
   <color name="ui_switch_track_off">#D7DCE8</color>
   <color name="ui_sheet_drag">#94A3B8</color>

@@ -434,6 +434,7 @@ button:focus-visible, [tabindex]:focus-visible, input:focus-visible {
 
 .lc-app-row { display: flex; align-items: center; gap: 11px; padding: 9px 6px 9px 10px; border-radius: 16px; min-height: 66px; transition: background .15s ease; }
 .lc-app-row:hover { background: var(--lc-surface); }
+.lc-app-row:active { background: var(--lc-surface-3); transform: scale(.985); transition: transform .08s ease, background .08s ease; }
 .lc-app-icon {
   width: 44px; height: 44px; border-radius: 12px; flex: none; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 16px;
   box-shadow: inset 0 0 0 1px rgba(255,255,255,.14), 0 3px 8px rgba(0,0,0,.14); overflow: hidden; position: relative;
@@ -2881,7 +2882,7 @@ window.LC_MAIN = (function () {
       ${navShown ? `<div class="lc-float-titlebar" data-drag-window="${second ? '2' : '1'}">
         <span style="display:flex;align-items:center;gap:5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><span class="lc-dot" style="width:5px;height:5px;color:#34d399"></span>${title}</span>
         <span style="display:flex;align-items:center">
-          ${!second ? `<button data-act="win-minimize" aria-label="最小化为 Mini 悬浮钮" style="border:0;background:transparent;color:#cbd5e1;width:32px;height:32px;display:grid;place-items:center;border-radius:8px">${icon('minimize', 'xs')}</button>` : ''}
+          ${!second ? `<button data-act="win-go-fullscreen" aria-label="切到全屏" title="切到全屏" style="border:0;background:transparent;color:var(--lc-text-2);width:32px;height:32px;display:grid;place-items:center;border-radius:8px">${icon('maximize', 'xs')}</button><button data-act="win-minimize" aria-label="最小化为 Mini 悬浮钮" style="border:0;background:transparent;color:#cbd5e1;width:32px;height:32px;display:grid;place-items:center;border-radius:8px">${icon('minimize', 'xs')}</button>` : ''}
           <button data-act="win-close-float" data-second="${second ? 1 : 0}" aria-label="关闭 ${title}" style="border:0;background:transparent;color:#cbd5e1;width:32px;height:32px;display:grid;place-items:center;border-radius:8px">${icon('x', 'xs')}</button>
         </span>
       </div>` : ''}
@@ -3744,7 +3745,7 @@ window.LC_LAND = (function () {
       <div class="lc-float-titlebar" data-drag-window="${second ? '2' : '1'}" style="height:30px">
         <span style="display:flex;align-items:center;gap:5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px"><span class="lc-dot" style="width:5px;height:5px;color:#34d399"></span>${title}</span>
         <span style="display:flex;align-items:center">
-          ${!second ? `<button data-act="win-minimize" aria-label="最小化为 Mini 悬浮钮" style="border:0;background:transparent;color:#cbd5e1;width:28px;height:28px;display:grid;place-items:center;border-radius:6px">${icon('minimize', 'xs')}</button>` : ''}
+          ${!second ? `<button data-act="win-go-fullscreen" aria-label="切到全屏" title="切到全屏" style="border:0;background:transparent;color:var(--lc-text-2);width:28px;height:28px;display:grid;place-items:center;border-radius:6px">${icon('maximize', 'xs')}</button><button data-act="win-minimize" aria-label="最小化为 Mini 悬浮钮" style="border:0;background:transparent;color:#cbd5e1;width:28px;height:28px;display:grid;place-items:center;border-radius:6px">${icon('minimize', 'xs')}</button>` : ''}
           <button data-act="win-close-float" data-second="${second ? 1 : 0}" aria-label="关闭 ${title}" style="border:0;background:transparent;color:#cbd5e1;width:28px;height:28px;display:grid;place-items:center;border-radius:6px">${icon('x', 'xs')}</button>
         </span>
       </div>
@@ -5674,6 +5675,7 @@ window.LC_META = (function () {
 
       /* WINDOWS */
       case 'win-mode': s.winMode = actEl.dataset.val; s.idleDim = false; s.edgeExpanded = false; if (s.winMode === 'small') s.win1Closed = false; renderFrameBody(frame, false); resetIdleTimer(frame); break;
+      case 'win-go-fullscreen': navigate('cast', cs => { cs.panelOpen = false; cs.fullscreen = true; }, '已切换到全屏投屏'); break;
       case 'win-minimize': s.winMode = 'mini'; s.idleDim = false; renderFrameBody(frame, false); resetIdleTimer(frame); break;
       case 'win-expand-small': s.winMode = 'small'; s.win1Closed = false; s.edgeExpanded = false; s.idleDim = false; renderFrameBody(frame, true); resetIdleTimer(frame); break;
       case 'win-edge-tap': s.edgeExpanded = !s.edgeExpanded; renderFrameBody(frame, true); break;

@@ -54,6 +54,18 @@
         tools:text="Pixel 8 Pro · 镜像" />
 
       <ImageView
+        android:id="@+id/bar_full"
+        android:layout_width="30dp"
+        android:layout_height="30dp"
+        android:background="?android:attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/ui_panel_full_win"
+        android:focusable="false"
+        android:padding="9dp"
+        android:scaleType="centerInside"
+        android:src="@drawable/ui_ic_full_win"
+        android:tint="@color/ui_text_secondary" />
+
+      <ImageView
         android:id="@+id/bar_minimize"
         android:layout_width="30dp"
         android:layout_height="30dp"
