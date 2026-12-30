@@ -84,22 +84,87 @@ public class CastControlPanel {
   private TileRefs autoRotateTile;
   private TileRefs quickSwitchTile;
   private LinearLayout groupNavBoxRef;
+  private LinearLayout groupWinBoxRef, groupDevBoxRef, rowWinRef, rowDevRef, rowNavRef;
   private boolean navGroupHidden = false;
+  private top.saymzx.easycontrol.app.ui.FrostedGlassDrawable menuGlass;
+  private TileRefs indepWinTile;
+  private Runnable indepWinAction;
 
   /** 按面板实例隐藏/显示「快速切换」磁贴（GONE 不占行内空间）；默认显示不影响其它宿主面板。 */
   public void setQuickSwitchTileVisible(boolean visible) {
     if (quickSwitchTile != null) quickSwitchTile.root.setVisibility(visible ? View.VISIBLE : View.GONE);
+    refreshAdaptiveWidth();
   }
 
   /** 按面板实例隐藏/显示「转单应用」磁贴（默认保持原样，不影响小窗等其它面板）。 */
   public void setToAppTileVisible(boolean visible) {
     if (appTile != null) appTile.root.setVisibility(visible ? View.VISIBLE : View.GONE);
+    refreshAdaptiveWidth();
   }
 
   /** 按面板实例隐藏整个「导航与应用」分组（小窗已有常驻悬浮胶囊，无需菜单底部这一行）。 */
   public void setNavGroupVisible(boolean visible) {
     navGroupHidden = !visible;
     if (groupNavBoxRef != null) groupNavBoxRef.setVisibility(visible ? View.VISIBLE : View.GONE);
+    refreshAdaptiveWidth();
+  }
+
+  /** 按需展示窗口模式首枚「独立小窗」磁贴（桌面投屏启用），点击回调由宿主执行。 */
+  public void setIndepWindowAction(Runnable action) {
+    this.indepWinAction = action;
+    if (indepWinTile != null) {
+      indepWinTile.root.setVisibility(action != null ? View.VISIBLE : View.GONE);
+      refreshAdaptiveWidth();
+    }
+  }
+
+  /** 菜单背景切换为与悬浮导航胶囊同款普通毛玻璃（默认玻璃透明度 0.72），图标文字保持全清晰。 */
+  public top.saymzx.easycontrol.app.ui.FrostedGlassDrawable applyFrostedGlassBackground() {
+    if (menuGlass == null) menuGlass = new top.saymzx.easycontrol.app.ui.FrostedGlassDrawable(context, UiTheme.dp(context, 20f));
+    menuGlass.setDark(UiTheme.isAppNight(context));
+    rootView.setBackground(menuGlass);
+    rootView.setOutlineProvider(android.view.ViewOutlineProvider.BACKGROUND);
+    rootView.setClipToOutline(true);
+    return menuGlass;
+  }
+
+  /** 竖屏面板宽度由最宽可见磁贴行实际按钮宽度撑开并自适应（隐藏某磁贴/组后自动重算），不再写死固定宽。 */
+  private void refreshAdaptiveWidth() {
+    if (landscape || rootView == null) return;
+    int maxRowW = 0;
+    LinearLayout[] rows = new LinearLayout[]{ rowWinRef, rowDevRef, rowNavRef };
+    for (LinearLayout row : rows) {
+      if (row == null) continue;
+      if (row == rowNavRef && (navGroupHidden || groupNavBoxRef == null || groupNavBoxRef.getVisibility() != View.VISIBLE)) continue;
+      if (row.getVisibility() != View.VISIBLE) continue;
+      row.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.CENTER_VERTICAL);
+      int rowSum = 0;
+      for (int i = 0; i < row.getChildCount(); i++) {
+        View c = row.getChildAt(i);
+        if (c.getVisibility() != View.VISIBLE) continue;
+        ViewGroup.LayoutParams rawLp = c.getLayoutParams();
+        int cw = rawLp != null && rawLp.width > 0 ? rawLp.width : UiTheme.dp(context, 60f);
+        int ml = 0, mr = 0;
+        if (rawLp instanceof ViewGroup.MarginLayoutParams) {
+          ml = ((ViewGroup.MarginLayoutParams) rawLp).leftMargin;
+          mr = ((ViewGroup.MarginLayoutParams) rawLp).rightMargin;
+        }
+        rowSum += cw + ml + mr;
+      }
+      ViewGroup.LayoutParams rlp = row.getLayoutParams();
+      int rMargin = rlp instanceof ViewGroup.MarginLayoutParams
+        ? ((ViewGroup.MarginLayoutParams) rlp).leftMargin + ((ViewGroup.MarginLayoutParams) rlp).rightMargin : 0;
+      maxRowW = Math.max(maxRowW, rowSum + rMargin);
+    }
+    if (maxRowW <= 0) return;
+    android.util.DisplayMetrics dm = context.getResources().getDisplayMetrics();
+    int maxAllowed = Math.min(UiTheme.dp(context, 340f), Math.round(dm.widthPixels * 0.86f));
+    int w = Math.max(UiTheme.dp(context, 230f), Math.min(maxAllowed, maxRowW));
+    ViewGroup.LayoutParams lp = rootView.getLayoutParams();
+    if (lp != null) {
+      lp.width = w;
+      rootView.setLayoutParams(lp);
+    }
   }
 
   public CastControlPanel(Context context, Device device, boolean fullMode, Listener listener) {
@@ -192,13 +257,19 @@ public class CastControlPanel {
     // ===== 磁贴构造（分组 1：窗口模式） =====
     LinearLayout groupWinBox = new LinearLayout(context);
     groupWinBox.setOrientation(LinearLayout.VERTICAL);
+    groupWinBoxRef = groupWinBox;
     boolean isMirror = device.castMode == CastMode.MIRROR;
     if (!landscape) {
       addGroupLabel(groupWinBox, R.string.ui_panel_group_window,
         fullMode ? context.getString(R.string.ui_panel_current_full) : context.getString(R.string.ui_panel_current_small));
     }
     LinearLayout row1 = landscape ? addGridRow(groupWinBox) : addRow(groupWinBox, context);
-    // 竖屏顺序对齐原型：切换小窗 / 转单应用(镜像) / 最小化 Mini / 关闭投屏
+    rowWinRef = row1;
+    indepWinTile = addTile(context, row1, R.drawable.ui_ic_to_app,
+      context.getString(R.string.ui_panel_indep_small), STYLE_NORMAL,
+      () -> { if (indepWinAction != null) indepWinAction.run(); });
+    indepWinTile.root.setVisibility(View.GONE);
+    // 竖屏顺序：独立小窗(按需显示) / 切换小窗 / 转单应用(镜像) / 最小化 Mini / 关闭投屏
     addTile(context, row1, fullMode ? R.drawable.ui_ic_small_win : R.drawable.ui_ic_full_win,
       context.getString(fullMode ? R.string.ui_panel_small_win : R.string.ui_panel_full_win),
       STYLE_NORMAL, listener::onWindowSwitch);
@@ -215,9 +286,11 @@ public class CastControlPanel {
     // ===== 分组 2：画面与设备 =====
     LinearLayout groupDevBox = new LinearLayout(context);
     groupDevBox.setOrientation(LinearLayout.VERTICAL);
+    groupDevBoxRef = groupDevBox;
     String kbHint = context.getString(device.useLocalKeyboard ? R.string.ui_panel_kb_local : R.string.ui_panel_kb_remote);
     if (!landscape) addGroupLabel(groupDevBox, R.string.ui_panel_group_device, kbHint);
     LinearLayout row2 = landscape ? addGridRow(groupDevBox) : addRow(groupDevBox, context);
+    rowDevRef = row2;
     addTile(context, row2, R.drawable.ui_ic_rotate, context.getString(R.string.ui_panel_rotate),
       STYLE_NORMAL, listener::onRotate);
     if (fullMode) {
@@ -239,6 +312,7 @@ public class CastControlPanel {
     groupNavBox.setOrientation(LinearLayout.VERTICAL);
     if (!landscape) addGroupLabel(groupNavBox, R.string.ui_panel_group_nav, "");
     LinearLayout row3 = landscape ? addGridRow(groupNavBox) : addRow(groupNavBox, context);
+    rowNavRef = row3;
     addTile(context, row3, R.drawable.ui_ic_back, context.getString(R.string.ui_panel_back),
       STYLE_NORMAL, listener::onNavBack);
     if (isMirror) {
@@ -289,6 +363,7 @@ public class CastControlPanel {
       groupDevBox.setVisibility(View.GONE);
       groupNavBox.setVisibility(navGroupHidden ? View.GONE : View.GONE);
     }
+    refreshAdaptiveWidth();
 
     // 面板 attach 时启动每秒实时统计刷新，detach（关闭/重建面板）时移除，不驻留后台帧开销
     rootView.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {

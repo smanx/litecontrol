@@ -572,7 +572,7 @@ public final class RemoteAppAdmin {
 
   private static int indepOpenSeq = 0;
 
-  private static void openInIndependentSmallWindow(Activity activity, Device device, String pkg, String appName) {
+  public static void openInIndependentSmallWindow(Activity activity, Device device, String pkg, String appName) {
     try {
       String originUuid = device.getOriginUuid();
       // 设备默认配置以数据库完整设备配置为准（不受当前会话运行时临时字段影响）

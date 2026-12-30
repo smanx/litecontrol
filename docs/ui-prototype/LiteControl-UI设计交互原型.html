@@ -2476,9 +2476,8 @@ window.LC_MAIN = (function () {
           <h1>轻控</h1>
           <div class="sub lc-home-sum-pills" style="display:flex;align-items:center;gap:6px;flex-wrap:nowrap;overflow:hidden">${devs.length ? `<span class="lc-sum-pill" style="flex:none"><span class="sum-lbl">${s.lang === 'en' ? 'All' : '全部'}</span><b class="sum-full-sep"> </b><b>${devs.length}</b></span><span class="lc-sum-pill online" style="flex:none"><span class="sum-lbl">${s.lang === 'en' ? 'Online' : '在线'}</span><b class="sum-full-sep"> </b><b>${onlineCount}</b></span><span class="lc-sum-pill cast" style="flex:none"><span class="sum-lbl">${s.lang === 'en' ? 'Cast' : '投屏'}</span><b class="sum-full-sep"> </b><b>${castingCount}</b></span>` : (s.lang === 'en' ? 'Remote device control center' : '远程设备控制中心')}</div>
         </div>
-        <button class="lc-icon-btn ap-quick-btn" data-act="open-theme" aria-label="切换主题（当前：${themeModeLabel(s)}，生效${themeEffLabel(s)}）" title="切换主题（当前：${themeModeLabel(s)}）">${icon(themeIconFor(s))}</button>
-        <button class="lc-icon-btn tinted" data-act="nav" data-target="global" aria-label="全局设置与工具箱">${icon('settings')}</button>
-        <button class="lc-btn primary sm" style="width:42px;min-width:42px;height:42px;padding:0;justify-content:center" data-act="nav" data-target="add" aria-label="${s.lang === 'en' ? 'Add device' : '添加设备'}" title="${s.lang === 'en' ? 'Add device' : '添加设备'}">${icon('plus', 'sm')}</button>
+        <button class="lc-btn primary sm" style="width:42px;min-width:42px;height:42px;padding:0;justify-content:center;margin-left:auto" data-act="nav" data-target="add" aria-label="${s.lang === 'en' ? 'Add device' : '添加设备'}" title="${s.lang === 'en' ? 'Add device' : '添加设备'}">${icon('plus', 'sm')}</button>
+        <button class="lc-icon-btn tinted" style="width:42px;min-width:42px;height:42px;padding:0;justify-content:center" data-act="nav" data-target="global" aria-label="全局设置与工具箱">${icon('settings')}</button>
       </div>
       <div class="lc-body">${main}</div>
       <div class="lc-gesture-bar"></div>`;
@@ -3205,22 +3204,21 @@ window.LC_MAIN = (function () {
       if (type === 'cir') return '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="7.5"/></svg>';
       return '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5.5" y="5.5" width="13" height="13" rx="1.5"/></svg>';
     };
-    const menuCard = s.lMenuOpen && !s.lBarDocked ? `<div style="opacity:.72;position:absolute;left:16px;bottom:74px;width:264px;border-radius:18px;background:var(--lc-elevated,var(--lc-surface));border:1px solid var(--lc-border);box-shadow:0 12px 28px rgba(0,0,0,.18);padding:10px 12px;z-index:28;color:var(--lc-text)">
+    const menuCard = s.lMenuOpen && !s.lBarDocked ? `<div style="position:absolute;left:16px;bottom:74px;width:max-content;min-width:248px;border-radius:20px;background:rgba(246,248,253,.72);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(120,132,152,.12);box-shadow:0 12px 28px rgba(0,0,0,.16);padding:10px 12px;z-index:28;color:var(--lc-text)">
       <div style="font-size:12.5px;font-weight:700;margin-bottom:8px">Pixel 8 Pro · 桌面投屏菜单</div>
-      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:7px;font-size:11px;text-align:center">
+      <div style="display:grid;grid-template-columns:repeat(3,60px);justify-content:center;gap:7px;font-size:11px;text-align:center">
+        <button data-act="l-menu-indep-small" style="all:unset;cursor:pointer;background:var(--lc-primary-soft,var(--lc-surface-2));color:var(--lc-primary-text);border-radius:10px;padding:8px 4px">独立小窗</button>
         <button data-act="l-menu-to-small" style="all:unset;cursor:pointer;background:var(--lc-surface-2,var(--lc-bg));border-radius:10px;padding:8px 4px">切换小窗</button>
         <button data-act="l-menu-to-mini" style="all:unset;cursor:pointer;background:var(--lc-surface-2,var(--lc-bg));border-radius:10px;padding:8px 4px">最小化 Mini</button>
         <button data-act="l-menu-toast" data-msg="点按悬浮小窗或 Mini 按钮可恢复原启动器全屏（同一块虚拟屏）" style="all:unset;cursor:pointer;background:var(--lc-surface-2,var(--lc-bg));border-radius:10px;padding:8px 4px;color:var(--lc-text-2)">窗口逻辑同扩展屏</button>
         <button data-act="l-menu-toast" data-msg="已发送旋转指令" style="all:unset;cursor:pointer;background:var(--lc-surface-2,var(--lc-bg));border-radius:10px;padding:8px 4px">旋转屏幕</button>
         <button data-act="l-menu-toast" data-msg="已发送电源键指令" style="all:unset;cursor:pointer;background:var(--lc-surface-2,var(--lc-bg));border-radius:10px;padding:8px 4px">电源键</button>
-        <button data-act="l-menu-hide-nav" style="all:unset;cursor:pointer;background:var(--lc-surface-2,var(--lc-bg));border-radius:10px;padding:8px 4px">隐藏导航</button>
-        <button data-act="l-back" style="all:unset;cursor:pointer;background:var(--lc-surface-2,var(--lc-bg));border-radius:10px;padding:8px 4px">返回</button>
         <button data-act="l-menu-close" style="all:unset;cursor:pointer;background:var(--lc-surface-2,var(--lc-bg));border-radius:10px;padding:8px 4px">收起菜单</button>
       </div>
     </div>` : '';
     const navKey = s.lBarDocked
       ? `<button data-act="l-restore-nav" aria-label="还原悬浮导航栏" title="点击还原悬浮导航栏" style="all:unset;cursor:pointer;position:absolute;right:2px;bottom:110px;width:15px;height:38px;border-radius:9px;background:rgba(28,28,32,.47);border:1px solid rgba(255,255,255,.22);box-shadow:none;display:grid;place-items:center;color:rgba(255,255,255,.84);z-index:32;overflow:hidden;opacity:.45;transition:opacity .28s ease"><span style="transform:rotate(180deg) scale(.8);display:flex">${icon('chevron-right', 'xs')}</span></button>`
-      : `<div data-l-drag-bar="1" style="position:absolute;left:50%;bottom:14px;margin-left:-124px;transform:translate(${lDx}px,${lDy}px);width:248px;height:46px;border-radius:23px;background:var(--lc-surface);border:1px solid var(--lc-border);box-shadow:0 8px 24px rgba(15,23,42,.16);display:flex;align-items:center;justify-content:space-around;color:var(--lc-primary-text);z-index:30;touch-action:none;cursor:grab;opacity:.76;transition:opacity .28s ease">
+      : `<div data-l-drag-bar="1" style="position:absolute;left:50%;bottom:14px;margin-left:-124px;transform:translate(${lDx}px,${lDy}px);width:248px;height:46px;border-radius:23px;background:rgba(246,248,253,.72);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(120,132,152,.12);box-shadow:0 8px 24px rgba(15,23,42,.14);display:flex;align-items:center;justify-content:space-around;color:var(--lc-primary-text);z-index:30;touch-action:none;cursor:grab">
           <button data-act="l-collapse-nav" aria-label="吸附到屏幕边缘" title="吸附到屏幕边缘" style="all:unset;cursor:pointer;width:46px;height:46px;display:grid;place-items:center"><span style="transform:rotate(180deg);display:flex">${icon('chevron-right', 'sm')}</span></button>
           <button data-act="l-back" aria-label="返回" style="all:unset;cursor:pointer;width:46px;height:46px;display:grid;place-items:center">${navIconSvg('tri')}</button>
           <button data-act="l-home" aria-label="主页" style="all:unset;cursor:pointer;width:46px;height:46px;display:grid;place-items:center">${navIconSvg('cir')}</button>
@@ -3245,8 +3243,8 @@ window.LC_MAIN = (function () {
         </div>`;
       }).join('');
       bodyHtml = `<div style="position:absolute;inset:0;background:var(--lc-bg);display:flex;flex-direction:column;padding:10px 0 12px">
-        <div style="display:flex;align-items:center;padding:28px 16px 6px"><b style="font-size:16px;color:var(--lc-text);flex:1">最近任务</b><button class="lc-btn soft sm" data-act="l-clear-all" style="min-height:34px;height:34px">全部清除</button></div>
-        <div data-act="l-mem-toggle" title="点击切换精简/详情" style="display:flex;align-items:center;gap:8px;padding:0 16px;height:22px;font-size:11.5px;color:var(--lc-text-2);white-space:nowrap;cursor:pointer"><span style="flex:1">${(s.lMemCompact !== false) ? '本屏 640 MB · 已用 5.8 GB · 总 11.2 GB' : '本屏应用 640 MB · 手机已用 5.8 GB · 总内存 11.2 GB'}</span><span style="font-size:10px;background:var(--lc-primary-soft);color:var(--lc-primary-text);border-radius:5px;padding:1px 6px">${(s.lMemCompact !== false) ? '详情' : '精简'}</span></div>
+        <div style="display:flex;align-items:center;padding:28px 16px 6px"><b style="font-size:16px;color:var(--lc-text);flex:1">最近任务</b><button class="lc-icon-btn" data-act="l-clear-all" aria-label="全部清除" title="全部清除" style="width:34px;height:34px">${icon('trash', 'sm')}</button></div>
+        <div data-act="l-mem-toggle" title="点击切换精简/详情" style="display:flex;align-items:center;padding:0 16px;height:22px;font-size:11.5px;color:var(--lc-text-2);white-space:nowrap;cursor:pointer"><span>${(s.lMemCompact !== false) ? '640 MB · 5.8 GB · 11.2 GB' : '本屏 640 MB · 已用 5.8 GB · 总 11.2 GB'}</span><span style="flex:1;display:flex;height:6px;border-radius:99px;overflow:hidden;margin-left:14px;min-width:60px"><i style="width:5.7%;background:var(--lc-primary);display:block"></i><i style="width:46%;background:#0ea5e9;display:block"></i><i style="flex:1;background:rgba(100,116,139,.22);display:block"></i></span></div>
         ${s.lTasks.length ? `<div style="flex:1;display:flex;gap:18px;align-items:center;overflow-x:auto;padding:16px calc(50% - 102.5px) 20px;scroll-snap-type:x mandatory">${cards}</div>` : `<div style="position:absolute;inset:0;display:grid;place-items:center;color:var(--lc-text-2);font-size:13px;text-align:center;pointer-events:none"><div style="pointer-events:auto">暂无最近任务<br/><button class="lc-btn soft sm" data-act="l-home" style="margin-top:14px">回到桌面</button></div></div>`}
       </div>`;
     }
@@ -3257,11 +3255,18 @@ window.LC_MAIN = (function () {
         <div style="position:absolute;inset:0;display:flex;flex-direction:column;background:var(--lc-bg)">
           ${statusbar(false)}
           <div style="display:flex;align-items:center;padding:4px 16px 6px;gap:8px">
-            <div style="flex:1;min-width:0"><div style="font-size:19px;font-weight:700;color:var(--lc-text)">Pixel 8 Pro</div></div>
+            <div style="flex:1;min-width:0;display:flex;align-items:center;gap:8px">
+              <div style="font-size:19px;font-weight:700;color:var(--lc-text)">Pixel 8 Pro</div>
+              <div style="display:flex;align-items:center;gap:4px;color:var(--lc-primary-text)">
+                <button class="lc-icon-btn" data-act="l-open-dev-info" title="电量 100% · 点击查看完整设备信息" style="width:32px;height:28px;padding:0"><svg width='28' height='18' viewBox='0 0 32 20'><rect x='1' y='2' width='26' height='16' rx='4' fill='none' stroke='currentColor' stroke-width='1.6'/><rect x='4' y='5' width='20' height='10' rx='2' fill='currentColor' opacity='.18'/><rect x='28' y='6' width='2.5' height='8' rx='1' fill='currentColor'/><text x='14' y='14' text-anchor='middle' font-size='9.5' font-weight='700' fill='currentColor'>100</text></svg></button>
+                <button class="lc-icon-btn" data-act="l-open-dev-info" title="亮屏 · 点击查看完整设备信息" style="width:28px;height:28px;padding:0"><svg width='17' height='17' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round'><circle cx='12' cy='12' r='4'/><path d='M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4'/></svg></button>
+              </div>
+            </div>
+            <button class="lc-icon-btn" data-act="l-open-vd-mgr" aria-label="扩展屏管理" title="扩展屏管理" style="color:var(--lc-primary-text)"><svg width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect x='2' y='4' width='14' height='12' rx='2'/><path d='M8 20h12a1 1 0 0 0 1-1v-9'/></svg></button>
             <button class="lc-icon-btn" data-act="l-refresh-demo" aria-label="刷新应用" style="color:var(--lc-primary-text)">${icon('refresh', 'sm')}</button>
           </div>
           <div style="padding:2px 16px 8px"><div class="lc-search" style="margin:0">${icon('search', 'sm')}<input type="search" placeholder="搜索远端应用" aria-label="搜索远端应用" value="${esc(s.lQuery || '')}" data-input="l-search" /></div></div>
-          <div style="display:flex;gap:6px;padding:2px 14px 6px;overflow:hidden;flex:none"><span class="lc-chip primary" style="font-size:10px">WiFi</span><span class="lc-chip primary" style="font-size:10px">100% 已充满</span><span class="lc-chip" style="font-size:10px">熄屏</span><span class="lc-chip" style="font-size:10px">可用 35 GB</span></div><div data-l-grid style="flex:1;overflow-y:auto;display:grid;grid-template-columns:repeat(${cols},1fr);align-content:start;padding:0 10px 12px;gap:2px">${launcherGridHTML(s, landscape)}</div>
+          <div data-l-grid style="flex:1;overflow-y:auto;display:grid;grid-template-columns:repeat(${cols},1fr);align-content:start;padding:0 10px 12px;gap:2px">${launcherGridHTML(s, landscape)}</div>
         </div>
         ${s.lGridLoading ? `<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none"><span class="lc-spinner dark" style="width:34px;height:34px"></span><span style="margin-top:14px;font-size:13.5px;color:var(--lc-text-2)">正在加载远端应用…</span></div>` : ''}
         ${openApp && !s.lRecents ? `<div style="position:absolute;inset:0">${bodyHtml}</div>` : ''}
@@ -4307,6 +4312,27 @@ window.LC_OVERLAYS = (function () {
     if (!ov) return '';
     const t = ov.type;
 
+    if (t === 'l-vd-mgr') {
+      const rowCard = (title, meta, tag, tagStyle, actions) => `<div style="border:1px solid var(--lc-border);border-radius:14px;padding:10px 12px;margin-bottom:10px"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px"><b style="font-size:13.5px;color:var(--lc-text)">${title}</b><span style="font-size:10.5px;padding:2px 7px;border-radius:6px;${tagStyle}">${tag}</span></div><div style="font-size:11.5px;color:var(--lc-text-2);margin-top:4px">${meta}</div>${actions ? `<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:8px">${actions}</div>` : ''}</div>`;
+      const body =
+        rowCard('桌面投屏驻留屏', 'ID 403 · 1080×2160 / 480dpi · ON', '当前投屏', 'background:var(--lc-primary-soft);color:var(--lc-primary-text)', `<button class="lc-btn outline sm" data-act="l-vd-close-demo">关闭此屏</button>`)
+        + rowCard('计算器 驻留屏', 'ID 411 · 1080×2160 / 480dpi · ON · 运行应用：计算器', '空闲', 'background:var(--lc-surface-2);color:var(--lc-text-2)', `<button class="lc-btn outline sm" data-act="l-vd-close-demo">关闭此屏</button>`)
+        + rowCard('临时扩展屏', 'ID 410 · 1080×2160 / 480dpi · 临时屏随其会话关闭回收', '空闲', 'background:var(--lc-surface-2);color:var(--lc-text-2)', '');
+      return sheet('扩展屏管理', '被控当前已打开的扩展显示屏', body, `<button class="lc-btn outline block" data-act="close-overlay" style="width:100%">关闭</button>`);
+    }
+
+    if (t === 'l-dev-info') {
+      const row = (l, v) => `<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:4px 0;font-size:12px"><span style="color:var(--lc-text-2);flex:none">${l}</span><span style="color:var(--lc-text);text-align:right;word-break:break-all">${v}</span></div>`;
+      const sec = (title, rows) => `<div style="border:1px solid var(--lc-border);border-radius:14px;padding:8px 12px;margin-bottom:10px"><div style="font-size:12px;font-weight:700;color:var(--lc-primary-text);margin-bottom:4px">${title}</div>${rows}</div>`;
+      const body = ov.loading
+        ? `<div style="display:flex;align-items:center;justify-content:center;gap:10px;padding:26px 0;color:var(--lc-text-2);font-size:13px"><span class="lc-spinner dark" style="width:20px;height:20px"></span>正在读取设备完整信息…</div>`
+        : sec('设备与系统', row('品牌型号', 'Google Pixel 8 Pro') + row('Android 版本', 'Android 14（API 34）') + row('安全补丁', '2024-10-05') + row('CPU / 平台', 'arm64-v8a · Tensor G3') + row('开机运行时长', '3 天 6 小时 12 分'))
+        + sec('屏幕与显示', row('屏幕状态', '亮屏') + row('分辨率', '1080 × 2400') + row('屏幕密度', '420 dpi'))
+        + sec('电池详情', row('当前电量', '100%（已充满）') + row('供电方式', 'USB') + row('电池健康', '良好') + row('电压 / 温度', '4.40 V · 30.1 ℃') + row('电池技术', 'Li-ion'))
+        + sec('网络连接', row('网络类型', 'WiFi') + row('WiFi 详情', 'Home_WiFi · -48 dBm · 866 Mbps') + row('IPv4 地址', 'wlan0: 192.168.1.128/24') + row('内部存储可用', '可用 35 GB / 共 128 GB'));
+      return sheet(ov.loading ? '目标设备完整信息' : 'Pixel 8 Pro', '目标设备完整信息 · 实时只读采集', body, `<button class="lc-btn outline" data-act="l-open-dev-info-refresh" style="flex:1">刷新</button><button class="lc-btn primary" data-act="close-overlay" style="flex:1">关闭</button>`);
+    }
+
     if (t === 'device-menu') {
       const d = s.devices[ov.idx] || C.DEVICES[0];
       return sheet(`${esc(d.name)}`, `<span class="lc-mono">${esc(d.sub)}</span> · 设备操作`, `
@@ -4315,7 +4341,6 @@ window.LC_OVERLAYS = (function () {
         ${actionRow('dm-install-apk', 'upload', '安装APP', '从本机文件或已安装应用推送到被控安装', `data-idx="${ov.idx}"`)}
         ${actionRow('dm-resident-demo', 'power', '后台驻留应用', '查看并释放驻留扩展屏（不结束应用）', `data-idx="${ov.idx}"`)}
         ${d.type === 'usb' || d.type === 'wifi' ? actionRow('dm-usb-5555', 'zap', '开启无线 ADB / 端口直连', d.type === 'usb' ? '通过当前 USB 开启 5555 并自动添加无线卡片' : '向被控下发开启网络调试指令', `data-idx="${ov.idx}"`) : ''}
-        ${actionRow('dm-reset-res', 'restore', '恢复默认分辨率', '恢复被控端原始屏幕分辨率与密度（支持撤销）', `data-idx="${ov.idx}"`)}
         ${actionRow('dm-clone', 'clone', '克隆设备配置', '复制一份相同参数的新配置卡片', `data-idx="${ov.idx}"`)}
         <div style="height:6px;border-top:1px solid var(--lc-border);margin-top:6px;padding-top:6px">
           ${actionRow('dm-delete-confirm', 'trash', '删除设备', '仅删除本机保存的配置，不影响被控端运行', `data-idx="${ov.idx}"`, { danger: true })}
@@ -5588,6 +5613,16 @@ window.LC_META = (function () {
       case 'l-close-task': s.lTasks = s.lTasks.filter(t => t.pkg !== actEl.dataset.pkg); renderFrameBody(frame, true); break;
       case 'l-clear-all': s.lTasks = []; renderFrameBody(frame, true); break;
       case 'l-mem-toggle': s.lMemCompact = s.lMemCompact === false; renderFrameBody(frame, true); break;
+      case 'l-open-vd-mgr': openOverlay(frame, { type: 'l-vd-mgr' }); break;
+      case 'l-vd-close-demo':
+        toast(frame, '已强制关闭并销毁该扩展屏');
+        break;
+      case 'l-open-dev-info':
+      case 'l-open-dev-info-refresh': {
+        openOverlay(frame, { type: 'l-dev-info', loading: true });
+        setTimeout(() => { if (frame._s && frame._s.overlay && frame._s.overlay.type === 'l-dev-info') { frame._s.overlay.loading = false; renderFrameBody(frame, true); } }, 650);
+        break;
+      }
       case 'l-back':
         if (s.lMenuOpen) { s.lMenuOpen = false; renderFrameBody(frame, true); }
         else if (s.lRecents) { s.lRecents = false; renderFrameBody(frame, true); }
@@ -5600,6 +5635,7 @@ window.LC_META = (function () {
         }
         break;
       case 'l-menu': s.lMenuOpen = !s.lMenuOpen; renderFrameBody(frame, true); break;
+      case 'l-menu-indep-small': s.lMenuOpen = false; toast(frame, '已将当前应用以「独立小窗」单独打开（同长按菜单的用独立小窗打开）'); break;
       case 'l-menu-to-small': s.lMenuOpen = false; navigate('windows', w => { w.winMode = 'small'; w.win1Closed = false; w.idleDim = false; }, '已切到扩展屏同款悬浮小窗（无黑边、支持角部缩放/顶部最小化/标题栏菜单）'); break;
       case 'l-menu-to-mini': s.lMenuOpen = false; navigate('windows', w => { w.winMode = 'mini'; w.idleDim = false; }, '已将整个投屏窗口最小化为 Mini 悬浮钮（非最小化远端 APP）'); break;
       case 'l-menu-close': s.lMenuOpen = false; renderFrameBody(frame, true); break;
@@ -5658,10 +5694,6 @@ window.LC_META = (function () {
       case 'dm-edit-settings': closeOverlay(frame); navigate('settings'); break;
       case 'dm-send-file': closeOverlay(frame); toast(frame, '已调起本机文件选择器，选择后通过高速通道推送'); break;
       case 'dm-usb-5555': openOverlay(frame, { type: 'confirm', title: '开启端口直连（5555）？', msg: '将让被控开启 ADB 网络调试（端口 5555），自动验证连接成功后新增一个「IP:5555」无线卡片，之后无需数据线即可投屏。\n\n需被控已连接 Wi-Fi 并与主控在同一局域网。', okText: '确认开启', action: 'usb-5555', payload: {} }); break;
-      case 'dm-reset-res':
-        closeOverlay(frame);
-        toast(frame, '已恢复默认分辨率 1080×2400 / 420 PPI', { actionText: '撤销', onAction: () => toast(frame, '已恢复修改前的分辨率配置') });
-        break;
       case 'dm-clone': {
         const d = s.devices[Number(actEl.dataset.idx)];
         if (d) s.devices.push(Object.assign({}, d, { id: Date.now(), name: d.name + ' 克隆', sessions: 0 }));

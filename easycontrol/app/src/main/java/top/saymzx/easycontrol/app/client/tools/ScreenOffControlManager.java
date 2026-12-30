@@ -39,6 +39,23 @@ public final class ScreenOffControlManager {
     Thread t = new Thread(this::runInternal, "lc-screenoff-start");
     t.setDaemon(true);
     t.start();
+    // 每 3 秒向 helper stdin 写一次心跳：主控被强杀或异常断连而管道未 EOF 时，helper 也能在 20s 内自退出释放唤醒锁
+    Thread hb = new Thread(() -> {
+      try {
+        while (!stopped) {
+          Thread.sleep(3000L);
+          synchronized (lock) {
+            if (stopped) break;
+            if (shell != null && !shell.isClosed()) {
+              try { shell.write(ByteBuffer.wrap("ping\n".getBytes(StandardCharsets.UTF_8))); }
+              catch (Exception ignored) {}
+            }
+          }
+        }
+      } catch (InterruptedException ignored) {}
+    }, "lc-screenoff-hb");
+    hb.setDaemon(true);
+    hb.start();
   }
 
   private void runInternal() {
@@ -66,11 +83,12 @@ public final class ScreenOffControlManager {
         closeQuietly(localShell, a);
         return;
       }
-      BufferStream sh = a.getShell();
-      localShell = sh;
+      // 非交互 shell 流（无 PTY 提示符/回显）：stdin 命令直达 app_process，断连关闭 socket 时可靠 EOF 退出
+      String initialMode = mode;
       String cmd = "CLASSPATH=" + path + " exec app_process / top.saymzx.easycontrol.server.helper.ScreenOffControlHelper "
-        + mode + "\n";
-      sh.write(ByteBuffer.wrap(cmd.getBytes(StandardCharsets.UTF_8)));
+        + initialMode;
+      BufferStream sh = a.execShell(cmd);
+      localShell = sh;
       synchronized (lock) {
         if (stopped) {
           closeQuietly(localShell, a);
@@ -79,6 +97,10 @@ public final class ScreenOffControlManager {
         adb = localAdb;
         shell = localShell;
         jarPath = path;
+        // 若推 jar/建流期间用户已切换过模式（如点开启背光切 awake），建流后补发一次最新 mode
+        if (!mode.equals(initialMode)) {
+          sh.write(ByteBuffer.wrap((mode + "\n").getBytes(StandardCharsets.UTF_8)));
+        }
       }
       android.util.Log.i("Easycontrol_keepoff", "started mode=" + mode + " for " + device.address);
     } catch (Exception e) {

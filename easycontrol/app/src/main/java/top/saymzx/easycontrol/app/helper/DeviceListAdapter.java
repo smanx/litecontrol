@@ -527,8 +527,6 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
       UiMenuRows.addAction(rows, R.drawable.ui_ic_wifi, false, activity.getString(R.string.ui_action_enable_wireless), null,
         false, false, () -> { sheet.dismiss(); restartWireless(device); });
     }
-    UiMenuRows.addAction(rows, R.drawable.ui_ic_restore, false, activity.getString(R.string.ui_action_reset_resolution), null,
-      false, false, () -> { sheet.dismiss(); resetResolution(device); });
     UiMenuRows.addAction(rows, R.drawable.ui_ic_clone, false, activity.getString(R.string.ui_action_clone), null,
       false, false, () -> { sheet.dismiss(); cloneDevice(device); });
     UiMenuRows.addAction(rows, R.drawable.ui_ic_delete, false, activity.getString(R.string.ui_action_delete), null,

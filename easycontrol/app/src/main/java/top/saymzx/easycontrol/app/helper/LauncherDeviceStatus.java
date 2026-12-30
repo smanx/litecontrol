@@ -15,12 +15,12 @@ import top.saymzx.easycontrol.app.entity.AppData;
 import top.saymzx.easycontrol.app.entity.Device;
 
 /**
- * 桌面投屏主页顶部目标设备状态（WiFi/流量、电量充电、亮屏熄屏、可用存储）。
+ * 桌面投屏主页顶部目标设备状态（电量充电、物理亮屏熄屏）；不轮询 WiFi/网络状态。
  * 单条设备本地过滤 shell 一次取齐，独立 ADB 通道后台线程拉取，带内存缓存秒显。
  */
 public final class LauncherDeviceStatus {
   public static final class Status {
-    public int netType; // 0=WiFi 1=移动流量 2=以太网/其它 3=未联网
+    public int netType = -1; // 状态轮询不再获取网络（-1=未知），完整信息弹框按需单独查询
     public String netDetail; // 如 4G / 5G / SSID 简述
     public int batteryPct = -1;
     public boolean charging;
@@ -53,10 +53,9 @@ public final class LauncherDeviceStatus {
       Adb adb = null;
       try {
         adb = AdbTools.newAdb(device);
-        String cmd = "echo __N__; dumpsys connectivity | grep -m 1 'NetworkAgentInfo{'; getprop gsm.network.type; "
-          + "echo __B__; dumpsys battery | tail -n 14; "
+        String cmd = "echo __B__; dumpsys battery | tail -n 14; "
           + "echo __P__; dumpsys power | grep -m 1 'mWakefulness='; "
-          + "echo __D__; df -k /data | tail -n 1";
+          + "echo __S__; dumpsys SurfaceFlinger | grep -A4 'internal, primary' | grep -m 1 powerMode";
         String out = adb.runAdbCmd(cmd);
         if (out != null) {
           st = parse(out);
@@ -75,40 +74,9 @@ public final class LauncherDeviceStatus {
 
   private static Status parse(String out) {
     Status s = new Status();
-    String nPart = section(out, "__N__", "__B__");
     String bPart = section(out, "__B__", "__P__");
-    String pPart = section(out, "__P__", "__D__");
-    String dPart = section(out, "__D__", null);
-
-    // 网络：首条默认 NetworkAgentInfo 的 ni{...} 或 Transports 判断
-    s.netType = 3;
-    String gsm = "";
-    for (String raw : nPart.split("\\r?\\n")) {
-      String line = raw.trim();
-      if (line.startsWith("NetworkAgentInfo{")) {
-        String low = line;
-        if (low.contains("ni{WIFI ") || low.contains("Transports: WIFI")) {
-          s.netType = 0;
-        } else if (low.contains("ni{MOBILE") || low.contains("Transports: CELLULAR")) {
-          s.netType = 1;
-        } else if (low.contains("ni{ETHERNET") || low.contains("Transports: ETHERNET")) {
-          s.netType = 2;
-        } else if (low.contains("DISCONNECTED")) {
-          s.netType = 3;
-        } else {
-          s.netType = 0; // 其它已连接默认网络
-        }
-      } else if (gsm.isEmpty() && line.matches("[A-Z0-9_,\\-]+") && !line.contains(" ")) {
-        gsm = line; // getprop gsm.network.type 输出如 LTE,LTE / NR_SA,LTE
-      }
-    }
-    if (s.netType == 1) {
-      String g = gsm.toUpperCase(Locale.ROOT);
-      if (g.contains("NR") || g.contains("5G")) s.netDetail = "5G";
-      else if (g.contains("LTE")) s.netDetail = "4G";
-      else if (g.contains("WCDMA") || g.contains("UMTS") || g.contains("HSPA")) s.netDetail = "3G";
-      else s.netDetail = "";
-    } else s.netDetail = "";
+    String pPart = section(out, "__P__", "__S__");
+    String sPart = section(out, "__S__", null);
 
     // 电池
     Integer level = null, scale = null;
@@ -131,22 +99,8 @@ public final class LauncherDeviceStatus {
     s.fullOnPlug = plugged && s.batteryPct >= 100;
     s.charging = status == 2 || (plugged && s.batteryPct >= 0 && s.batteryPct < 100);
 
-    s.awake = pPart.contains("mWakefulness=Awake");
-
-    // 存储：df 输出找到带 % 的列，前一列即 Available KB
-    String lastLine = "";
-    for (String raw : dPart.split("\\r?\\n")) if (!raw.trim().isEmpty()) lastLine = raw.trim();
-    String[] cols = lastLine.split("\\s+");
-    for (int i = 1; i < cols.length; i++) {
-      if (cols[i].contains("%")) {
-        try {
-          long availKb = Long.parseLong(cols[i - 1]);
-          if (availKb >= 1048576L) s.freeStorageText = String.format(Locale.ROOT, "%.0f GB", availKb / 1048576f);
-          else s.freeStorageText = Math.max(1, Math.round(availKb / 1024f)) + " MB";
-        } catch (Exception ignored) {}
-        break;
-      }
-    }
+    // 物理背光亮灭以 SurfaceFlinger 主屏 powerMode 为准（ColorOS 熄背光后 mWakefulness 可能仍 Awake）
+    s.awake = sPart.contains("powerMode=") ? sPart.contains("powerMode=On") : pPart.contains("mWakefulness=Awake");
     return s;
   }
 

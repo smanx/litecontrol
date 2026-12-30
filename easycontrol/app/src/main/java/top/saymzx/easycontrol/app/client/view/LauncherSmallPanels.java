@@ -76,7 +76,7 @@ public class LauncherSmallPanels {
   private final LinearLayout recentsRoot;
   private final RecyclerView recList;
   private final TextView memSummaryTv;
-  private TextView memModeHint;
+  private top.saymzx.easycontrol.app.client.view.MemUsageBarView memUsageBar;
   private boolean memSummaryCompact = true;
   private top.saymzx.easycontrol.app.helper.LauncherMemStats.Snapshot lastMemSnap = null;
   private final Runnable memLoopTask = new Runnable() {
@@ -194,15 +194,11 @@ public class LauncherSmallPanels {
     memSummaryTv.setSingleLine(true);
     memSummaryTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
     memSummaryTv.setTextColor(textSub);
-    memBar.addView(memSummaryTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
-    memModeHint = new TextView(ctx);
-    memModeHint.setTextSize(9f);
-    memModeHint.setTextColor(UiTheme.primaryText(ctx));
-    memModeHint.setBackground(UiTheme.round(UiTheme.primarySoft(ctx), dp(4)));
-    memModeHint.setPadding(dp(5), 0, dp(5), 0);
-    LinearLayout.LayoutParams mhLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-    mhLp.leftMargin = dp(6);
-    memBar.addView(memModeHint, mhLp);
+    memBar.addView(memSummaryTv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    memUsageBar = new top.saymzx.easycontrol.app.client.view.MemUsageBarView(ctx);
+    LinearLayout.LayoutParams mbLp = new LinearLayout.LayoutParams(0, dp(6), 1f);
+    mbLp.leftMargin = dp(10);
+    memBar.addView(memUsageBar, mbLp);
     memBar.setOnClickListener(v -> { memSummaryCompact = !memSummaryCompact; renderSmallMemSummary(); });
     recentsRoot.addView(memBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(20)));
     renderSmallMemSummary();
@@ -561,8 +557,10 @@ public class LauncherSmallPanels {
       : (device != null ? top.saymzx.easycontrol.app.helper.LauncherMemStats.getCached(device.getOriginUuid()) : null);
     if (s != null) {
       memSummaryTv.setText(top.saymzx.easycontrol.app.helper.LauncherMemStats.formatSummary(ctx, s, memSummaryCompact));
+      if (memUsageBar != null) memUsageBar.setValues(s.vdAppsKb, s.usedKb, s.totalKb);
+    } else if (memUsageBar != null) {
+      memUsageBar.setValues(0, 0, 0);
     }
-    if (memModeHint != null) memModeHint.setText(memSummaryCompact ? R.string.ui_mem_toggle_detail : R.string.ui_mem_toggle_compact);
   }
 
   private void applySmallMem(top.saymzx.easycontrol.app.helper.LauncherMemStats.Snapshot snap) {
@@ -1017,10 +1015,25 @@ public class LauncherSmallPanels {
         row.cardSnapshot.setVisibility(View.VISIBLE);
         row.cardSnapshot.setImageBitmap(snap);
         row.cardPlaceholder.setVisibility(View.GONE);
+        row.cardEmptyIcon.setVisibility(View.GONE);
       } else {
         row.cardSnapshot.setVisibility(View.GONE);
-        row.cardPlaceholder.setVisibility(View.VISIBLE);
-        row.cardPlaceholder.setText(card.name);
+        Bitmap icBmp = iconMap.get(card.pkg);
+        if (icBmp == null || icBmp.isRecycled()) icBmp = top.saymzx.easycontrol.app.helper.LauncherBridge.getCachedIconSync(device, card.pkg);
+        ViewGroup.LayoutParams ielp = row.cardEmptyIcon.getLayoutParams();
+        int esz = dp(44);
+        ielp.width = esz; ielp.height = esz;
+        row.cardEmptyIcon.setLayoutParams(ielp);
+        row.cardEmptyIcon.setOnTouchListener((v, e) -> handleSwipeTouch(e, row.getRoot(), holder, card));
+        if (icBmp != null && !icBmp.isRecycled()) {
+          row.cardEmptyIcon.setImageBitmap(icBmp);
+          row.cardEmptyIcon.setVisibility(View.VISIBLE);
+          row.cardPlaceholder.setVisibility(View.GONE);
+        } else {
+          row.cardEmptyIcon.setVisibility(View.GONE);
+          row.cardPlaceholder.setVisibility(View.VISIBLE);
+          row.cardPlaceholder.setText(card.name);
+        }
       }
 
       row.cardClose.setOnClickListener(v -> {

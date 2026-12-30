@@ -209,42 +209,16 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     subRow.post(() -> applySummaryPills(true));
     row.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-    // 主题快捷切换按钮（首页直接弹主题面板）
-    android.widget.ImageView themeBtn = new android.widget.ImageView(this);
-    themeBtn.setImageResource(R.drawable.ui_ic_theme_half);
-    themeBtn.setColorFilter(UiTheme.text(this));
-    int pad = UiTheme.dp(this, 12f);
-    themeBtn.setPadding(pad, pad, pad, pad);
-    themeBtn.setContentDescription(getString(R.string.ui_theme_picker_title));
-    LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(UiTheme.dp(this, 44f), UiTheme.dp(this, 44f));
-    tlp.setMarginEnd(UiTheme.dp(this, 8f));
-    themeBtn.setLayoutParams(tlp);
-    themeBtn.setBackground(UiTheme.rippleStroke(UiTheme.surface(this), UiTheme.dp(this, 13f),
-      UiTheme.divider(this), UiTheme.strokePx(this, 1f), UiTheme.color(this, R.color.ui_ripple_neutral)));
-    themeBtn.setOnClickListener(v -> top.saymzx.easycontrol.app.ui.ThemeHelper.showThemePicker(this, false, true, null));
-    row.addView(themeBtn);
-
-    // 设置按钮（描边圆角方块 44dp）
-    android.widget.ImageView settingsBtn = new android.widget.ImageView(this);
-    settingsBtn.setImageResource(R.drawable.ui_ic_settings);
-    settingsBtn.setColorFilter(UiTheme.text(this));
-    settingsBtn.setPadding(pad, pad, pad, pad);
-    settingsBtn.setContentDescription(getString(R.string.set_title));
-    LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(UiTheme.dp(this, 44f), UiTheme.dp(this, 44f));
-    slp.setMarginEnd(UiTheme.dp(this, 8f));
-    settingsBtn.setLayoutParams(slp);
-    settingsBtn.setBackground(UiTheme.rippleStroke(UiTheme.surface(this), UiTheme.dp(this, 13f),
-      UiTheme.divider(this), UiTheme.strokePx(this, 1f), UiTheme.color(this, R.color.ui_ripple_neutral)));
-    settingsBtn.setOnClickListener(v -> startActivity(new Intent(this, SetActivity.class)));
-    row.addView(settingsBtn);
-
-    // 主页右上角「添加设备」按钮默认只显示「+」图标，不显示文字（中英文一致）
+    int pad = UiTheme.dp(this, 12f); // 44dp 容器配 12dp 内边距 -> 内图标 20dp，两枚按钮完全一致
+    // 主页右上角不再放主题切换（主题请到设置内修改）；按钮顺序从左到右为「添加设备」->「设置」（最右）
+    // 「添加设备」按钮（紫色实心圆角方块 44dp，只显示「+」图标）
     LinearLayout addBtn = new LinearLayout(this);
     addBtn.setOrientation(LinearLayout.HORIZONTAL);
     addBtn.setGravity(Gravity.CENTER);
     addBtn.setPadding(0, 0, 0, 0);
     addBtn.setContentDescription(getString(R.string.ui_add_device));
     LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(UiTheme.dp(this, 44f), UiTheme.dp(this, 44f));
+    alp.setMarginEnd(UiTheme.dp(this, 8f));
     addBtn.setLayoutParams(alp);
     addBtn.setBackground(UiTheme.ripple(UiTheme.primary(this), UiTheme.dp(this, 13f), UiTheme.color(this, R.color.ui_primary_pressed)));
     android.widget.ImageView plusIv = new android.widget.ImageView(this);
@@ -255,6 +229,19 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     addBtn.addView(plusIv);
     addBtn.setOnClickListener(v -> showQuickAddSheet("", false));
     row.addView(addBtn);
+
+    // 设置按钮（最右侧，描边圆角方块同样 44dp，与添加按钮等大）
+    android.widget.ImageView settingsBtn = new android.widget.ImageView(this);
+    settingsBtn.setImageResource(R.drawable.ui_ic_settings);
+    settingsBtn.setColorFilter(UiTheme.text(this));
+    settingsBtn.setPadding(pad, pad, pad, pad);
+    settingsBtn.setContentDescription(getString(R.string.set_title));
+    LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(UiTheme.dp(this, 44f), UiTheme.dp(this, 44f));
+    settingsBtn.setLayoutParams(slp);
+    settingsBtn.setBackground(UiTheme.rippleStroke(UiTheme.surface(this), UiTheme.dp(this, 13f),
+      UiTheme.divider(this), UiTheme.strokePx(this, 1f), UiTheme.color(this, R.color.ui_ripple_neutral)));
+    settingsBtn.setOnClickListener(v -> startActivity(new Intent(this, SetActivity.class)));
+    row.addView(settingsBtn);
     return row;
   }
 

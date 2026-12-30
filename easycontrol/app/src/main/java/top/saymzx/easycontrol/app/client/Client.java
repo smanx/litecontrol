@@ -121,6 +121,11 @@ public class Client {
         notifyDeviceListUpdated();
         // 控制器、播放器
         clientController = new ClientController(device, clientStream, () -> clientPlayer = new ClientPlayer(device.uuid, clientStream));
+        // holder 驻留屏走 display_id= 镜像，scrcpy 不会为其设置 display_ime_policy（默认 FALLBACK=1 键盘跑主屏）；
+        // 提前把本会话目标虚拟屏设为 LOCAL(0)，远端键盘模式下点输入框才能在本屏弹出键盘。
+        if (device.castMode != top.saymzx.easycontrol.app.entity.CastMode.MIRROR) {
+          top.saymzx.easycontrol.app.client.tools.KeyboardImeHelper.ensureVdLocalImePolicy(device, clientController);
+        }
         // 临时设备
         boolean isTempDevice = device.isTempDevice();
         // 启动界面：launcherHosted 由 RemoteLauncherActivity 自行挂载 SurfaceView；重连时优先恢复断线前视图状态
@@ -546,7 +551,23 @@ public class Client {
           android.util.Log.i("Easycontrol_launcher", "move-stack pkg=" + pkg + " taskId=" + taskIdOnMain + " from=0 -> vd=" + vdId + " out=" + out);
           return;
         }
+        // 前几轮都没找到任务时检测被控是否处于屏幕固定/锁定任务模式（会抛 Attempted Lock Task Mode violation 拦截新屏启动）
+        if (i == 3 || i == 11) {
+          String lt = adb.runAdbCmd("dumpsys activity | grep -m 1 mLockTaskModeState");
+          if (lt != null && lt.contains("mLockTaskModeState=") && !lt.contains("mLockTaskModeState=NONE")) {
+            android.util.Log.w("Easycontrol_launcher", "app launch on vd blocked by lock task/pinning: " + lt.trim());
+            top.saymzx.easycontrol.app.entity.AppData.uiHandler.post(() -> {
+              if (!client.isClosed) {
+                android.widget.Toast.makeText(top.saymzx.easycontrol.app.entity.AppData.applicationContext,
+                  "被控当前处于「屏幕固定」模式，系统拦截了应用进入虚拟屏。请退出屏幕固定后再打开 APP（主屏镜像不受影响）",
+                  android.widget.Toast.LENGTH_LONG).show();
+              }
+            });
+            return;
+          }
+        }
       }
+      android.util.Log.w("Easycontrol_launcher", "ensurePackageTaskOnVd task not found after retries: pkg=" + pkg + " vd=" + vdId);
     } catch (Exception e) {
       android.util.Log.w("Easycontrol_launcher", "ensurePackageTaskOnVd err: " + e);
     } finally {

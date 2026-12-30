@@ -49,6 +49,8 @@ public final class LauncherHostHelper {
         exportIcons(outFile, args.length >= 3 ? Integer.parseInt(args[2]) : 96);
       } else if ("tasks".equals(mode)) {
         listTasks(outFile, Integer.parseInt(args[2]));
+      } else if ("tasks_all".equals(mode)) {
+        listAllTasks(outFile);
       } else if ("remove".equals(mode)) {
         removeTasks(outFile, args);
       } else if ("front".equals(mode) && args.length >= 3) {
@@ -179,76 +181,77 @@ public final class LauncherHostHelper {
     return "com.android.launcher";
   }
 
+  // 统一数据源：多任务与扩展屏管理「运行应用」都走同一个 dumpsys 任务树解析，
+  // 避免 ColorOS binder getTasks 返回空或把任务 affinity（如 com.android.settings.root）误当包名。
   private static void listTasks(String outFile, int displayId) throws Exception {
     List<String> lines = new ArrayList<>();
-    String homePkg = defaultHomePkg();
-    boolean queriedOk = false;
-    try {
-      Object proxy = activityTaskProxy();
-      if (proxy != null) {
-        List<Object> tasks = getTasksRaw(proxy, 100);
-        queriedOk = true;
-        for (Object t : tasks) {
-          try {
-            if (t == null) continue;
-            int disp = intField(t, "displayId", -1);
-            if (disp != -1 && disp != displayId) continue;
-            Object topComp = objField(t, "topActivity");
-            if (topComp == null) topComp = objField(t, "baseActivity");
-            String pkg = null;
-            if (topComp != null) pkg = (String) topComp.getClass().getMethod("getPackageName").invoke(topComp);
-            if (pkg == null || pkg.isEmpty() || "com.android.systemui".equals(pkg) || pkg.equals(homePkg)) continue;
-            int taskId = intField(t, "taskId", -1);
-            if (taskId <= 0) continue;
-            lines.add("TASK|" + taskId + "|" + pkg);
-          } catch (Throwable ignored) {}
-        }
-      }
-    } catch (Throwable err) {
-      queriedOk = false;
-    }
-    if (!queriedOk) {
-      lines = listTasksByDumpsys(displayId, homePkg);
+    for (String[] r : parseVdTasksFromDumpsys(defaultHomePkg())) {
+      if (Integer.parseInt(r[0]) == displayId) lines.add("TASK|" + r[1] + "|" + r[2]);
     }
     writeLines(outFile, lines);
   }
 
-  private static List<String> listTasksByDumpsys(int displayId, String homePkg) {
-    List<String> out = new ArrayList<>();
+  private static void listAllTasks(String outFile) throws Exception {
+    List<String> lines = new ArrayList<>();
+    for (String[] r : parseVdTasksFromDumpsys(defaultHomePkg())) {
+      lines.add("TASK|" + r[0] + "|" + r[1] + "|" + r[2]);
+    }
+    writeLines(outFile, lines);
+  }
+
+  /** 解析 dumpsys activity activities 中 Display #N 下 Task display areas 的 * Task{...} 块，返回 [dispId, taskId, pkg]。 */
+  private static List<String[]> parseVdTasksFromDumpsys(String homePkg) {
+    List<String[]> out = new ArrayList<>();
+    Set<String> seen = new HashSet<>();
     java.io.BufferedReader br = null;
+    Process p = null;
     try {
-      Process p = Runtime.getRuntime().exec(new String[]{"dumpsys", "activity", "activities"});
+      p = Runtime.getRuntime().exec(new String[]{"dumpsys", "activity", "activities"});
       br = new java.io.BufferedReader(new java.io.InputStreamReader(p.getInputStream(), "UTF-8"));
-      int curDisp = -1;
-      Set<String> seenPkg = new HashSet<>();
-      java.util.regex.Pattern dispP = java.util.regex.Pattern.compile("Display #(\\d+)");
-      java.util.regex.Pattern dispIdP = java.util.regex.Pattern.compile("displayId=(\\d+)");
-      java.util.regex.Pattern pkgP = java.util.regex.Pattern.compile("ActivityRecord\\{[^}]*?\\s([a-zA-Z0-9_.]+)/[^}\\s]+");
-      java.util.regex.Pattern taskP = java.util.regex.Pattern.compile("\\bt(\\d+)\\b|#(\\d+)\\b");
+      java.util.regex.Pattern dispP = java.util.regex.Pattern.compile("^\\s*Display #(\\d+)\\b");
+      java.util.regex.Pattern taskP = java.util.regex.Pattern.compile("^\\s*\\* Task\\{");
+      java.util.regex.Pattern idP = java.util.regex.Pattern.compile("#(\\d+)\\b");
+      java.util.regex.Pattern actP = java.util.regex.Pattern.compile("ActivityRecord\\{[^}]*?\\su\\d+\\s+([a-zA-Z][a-zA-Z0-9_.]*)/");
+      java.util.regex.Pattern actTidP = java.util.regex.Pattern.compile("\\bt(\\d+)\\}");
+      int curDisp = -1, pendingTid = -1;
+      boolean skipTask = false;
       String line;
       while ((line = br.readLine()) != null) {
-        java.util.regex.Matcher dm = dispP.matcher(line);
-        if (dm.find()) { curDisp = Integer.parseInt(dm.group(1)); continue; }
-        java.util.regex.Matcher dmi = dispIdP.matcher(line);
-        if (dmi.find()) curDisp = Integer.parseInt(dmi.group(1));
-        if (curDisp != displayId || !line.contains("ActivityRecord{")) continue;
-        java.util.regex.Matcher pm = pkgP.matcher(line);
-        if (!pm.find()) continue;
-        String pkg = pm.group(1);
-        if (pkg == null || seenPkg.contains(pkg) || (homePkg != null && homePkg.equals(pkg))) continue;
-        int taskId = -1;
-        java.util.regex.Matcher tm = taskP.matcher(line);
-        if (tm.find()) {
-          String g = tm.group(1) != null ? tm.group(1) : tm.group(2);
-          try { taskId = Integer.parseInt(g); } catch (Exception ignored) {}
+        String trim = line.trim();
+        // 扁平 Display #N 列表在 ActivityTaskSupervisor state / Resumed activities 之后进入全局/树形转储，必须截断
+        if ((trim.startsWith("ActivityTaskSupervisor state:") || trim.startsWith("Resumed activities in task display areas")
+            || trim.startsWith("Task display areas") || line.startsWith("ACTIVITY MANAGER ")) ) {
+          curDisp = -1; pendingTid = -1;
         }
-        seenPkg.add(pkg);
-        out.add("TASK|" + taskId + "|" + pkg);
+        java.util.regex.Matcher dm = dispP.matcher(line);
+        if (dm.find()) { curDisp = Integer.parseInt(dm.group(1)); pendingTid = -1; continue; }
+        if (curDisp <= 0) continue;
+        if (taskP.matcher(line).find()) {
+          skipTask = line.contains("type=home"); // 虚拟屏上的桌面 Launcher 不算应用任务
+          pendingTid = -1;
+          java.util.regex.Matcher im = idP.matcher(line);
+          if (im.find()) { try { pendingTid = Integer.parseInt(im.group(1)); } catch (Exception ignored) {} }
+          continue;
+        }
+        if (pendingTid <= 0 || skipTask) continue;
+        java.util.regex.Matcher am = actP.matcher(line);
+        if (am.find()) {
+          java.util.regex.Matcher tm = actTidP.matcher(line);
+          if (tm.find() && Integer.parseInt(tm.group(1)) != pendingTid) continue;
+          String pkg = am.group(1);
+          if (pkg.isEmpty() || "com.android.systemui".equals(pkg) || pkg.equals(homePkg)) continue;
+          String key = curDisp + ":" + pkg;
+          if (seen.add(key)) {
+            out.add(new String[]{String.valueOf(curDisp), String.valueOf(pendingTid), pkg});
+          }
+          skipTask = true; // 每个任务只取最顶层一个真实 Activity 包名
+        }
       }
       try { p.waitFor(); } catch (Exception ignored) {}
     } catch (Throwable ignored) {
     } finally {
       if (br != null) try { br.close(); } catch (Exception ignored) {}
+      if (p != null) try { p.destroy(); } catch (Exception ignored) {}
     }
     return out;
   }

@@ -519,9 +519,43 @@ public final class LauncherBridge {
         }
       } catch (Throwable ignored) {}
       final List<TaskItem> result = list;
-      android.util.Log.i("Easycontrol_launcher", "listTasks count=" + result.size());
+      android.util.Log.i("Easycontrol_launcher", "listTasks vd=" + displayId + " count=" + result.size());
       AppData.uiHandler.post(() -> cb.onResult(result));
     }, "lc-launcher-tasks").start();
+  }
+
+  /** 同步拉取所有非 0 扩展屏上的应用包名（与多任务 listVdTasks 共用同一服务端解析器，结果完全一致）。 */
+  public static java.util.Map<Integer, List<String>> listAllVdTasksSync(Device device) {
+    java.util.Map<Integer, List<String>> map = new java.util.HashMap<>();
+    if (device == null) return map;
+    try {
+      Adb adb = openFreshAdb(device);
+      try {
+        ensureHelperJar(adb);
+        String resFile = "/data/local/tmp/lc_tasks_all_" + System.currentTimeMillis() + ".txt";
+        adb.runAdbCmd("rm -f " + resFile);
+        adb.runAdbCmd("app_process -Djava.class.path=" + pushedJarPath + " / " + HELPER_CLASS + " tasks_all " + resFile);
+        String out = adb.runAdbCmdUtf8("cat " + resFile + " 2>/dev/null");
+        adb.runAdbCmd("rm -f " + resFile);
+        if (out != null) {
+          for (String raw : out.split("\\r?\\n")) {
+            String line = raw.trim();
+            if (!line.startsWith("TASK|")) continue;
+            String[] parts = line.split("\\|");
+            if (parts.length < 4) continue;
+            int disp = Integer.parseInt(parts[1].trim());
+            String pkg = parts[3].trim();
+            if (disp <= 0 || pkg.isEmpty()) continue;
+            List<String> lst = map.get(disp);
+            if (lst == null) { lst = new ArrayList<>(); map.put(disp, lst); }
+            if (!lst.contains(pkg)) lst.add(pkg);
+          }
+        }
+      } finally {
+        try { adb.close(); } catch (Exception ignored) {}
+      }
+    } catch (Throwable ignored) {}
+    return map;
   }
 
   /** tokens 元素格式 taskId:pkg（taskId=-1 时 helper 直接按包名 force-stop）。 */

@@ -520,15 +520,19 @@ public final class KeyboardImeHelper {
       Integer hiddenDisp = policyHideApplied.remove(key);
       if (hiddenDisp != null) {
         ensureJar(adb, key);
-        // 非镜像 scrcpy 启动参数为 display_ime_policy=local(0)，镜像 display 0 恢复 0 也是正常本地显示
+        // Android 常量 0 = DISPLAY_IME_POLICY_LOCAL（本地显示键盘）
         adb.runAdbCmd("app_process -Djava.class.path=" + JAR_PATH
           + " / top.saymzx.easycontrol.server.helper.ImePolicyHelper " + hiddenDisp + " 0");
-        if (controller != null) {
-          int curDisp = controller.getTargetImeDisplayId();
-          if (curDisp > 0 && curDisp != hiddenDisp) {
-            adb.runAdbCmd("app_process -Djava.class.path=" + JAR_PATH
-              + " / top.saymzx.easycontrol.server.helper.ImePolicyHelper " + curDisp + " 0");
-          }
+      }
+      // 远端键盘模式下始终确保当前会话目标屏为 LOCAL(0)：scrcpy 对 display_id 模式启动时不设置 policy，
+      // 虚拟屏默认是 FALLBACK_DISPLAY(1) 会把键盘退回主屏 0 显示，导致投屏内看不到远端键盘。
+      if (device.castMode != top.saymzx.easycontrol.app.entity.CastMode.MIRROR) {
+        int curDisp = controller != null ? controller.getTargetImeDisplayId() : -1;
+        if (curDisp > 0) {
+          ensureJar(adb, key);
+          adb.runAdbCmd("app_process -Djava.class.path=" + JAR_PATH
+            + " / top.saymzx.easycontrol.server.helper.ImePolicyHelper " + curDisp + " 0");
+          android.util.Log.i("Easycontrol_ime", "restoreRemoteIme set LOCAL(0) on vd=" + curDisp);
         }
       }
       activeLocalAddresses.remove(device.address);
@@ -537,6 +541,40 @@ public final class KeyboardImeHelper {
     } finally {
       closeAdb(adb);
     }
+  }
+
+  /**
+     * 非镜像会话建立后提前把目标虚拟屏的 DisplayImePolicy 设为 LOCAL(0)。
+     * 后台异步执行不阻塞建流；最多等待目标 VD id 约 4 秒（驻留 VD 在 ScrcpyStream 阶段即已生成 id）。
+     */
+  public static void ensureVdLocalImePolicy(final Device device, final ClientController controller) {
+    if (device == null || device.castMode == top.saymzx.easycontrol.app.entity.CastMode.MIRROR) return;
+    Thread t = new Thread(() -> {
+      Adb adb = null;
+      try {
+        int vdId = -1;
+        for (int i = 0; i < 16; i++) {
+          if (controller != null) vdId = controller.getTargetImeDisplayId();
+          if (vdId > 0) break;
+          Thread.sleep(500L);
+        }
+        if (vdId <= 0) {
+          android.util.Log.w("Easycontrol_ime", "ensureVdLocalImePolicy skip: vdId unresolved");
+          return;
+        }
+        adb = AdbTools.newAdb(device);
+        ensureJar(adb, device.uuid != null ? device.uuid : device.getOriginUuid());
+        String out = adb.runAdbCmd("app_process -Djava.class.path=" + JAR_PATH
+          + " / top.saymzx.easycontrol.server.helper.ImePolicyHelper " + vdId + " 0");
+        android.util.Log.i("Easycontrol_ime", "ensure LOCAL(0) on vd=" + vdId + " -> " + (out != null ? out.trim() : ""));
+      } catch (Exception e) {
+        android.util.Log.w("Easycontrol_ime", "ensureVdLocalImePolicy failed: " + e.getMessage());
+      } finally {
+        closeAdb(adb);
+      }
+    }, "lc-vd-ime-policy");
+    t.setDaemon(true);
+    t.start();
   }
 
   private static void ensureJar(Adb adb, String key) throws Exception {

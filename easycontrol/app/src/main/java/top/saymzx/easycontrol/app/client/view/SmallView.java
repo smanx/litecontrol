@@ -113,6 +113,7 @@ public class SmallView extends ViewOutlineProvider {
   private Context menuContext;
   // 小窗内悬浮导航胶囊：样式/行为与全屏一致（拖动、3 秒变淡、窗口左右边缘吸附与手柄拖动），但坐标限制在小窗窗口内
   private static final float SNAV_ALPHA_ACTIVE = 0.72f;
+  private top.saymzx.easycontrol.app.ui.FrostedGlassDrawable snavGlass;
   private static final float SNAV_ALPHA_IDLE = 0.34f;
   private static final float SHANDLE_ALPHA_ACTIVE = 0.68f;
   private static final float SHANDLE_ALPHA_IDLE = 0.30f;
@@ -128,9 +129,8 @@ public class SmallView extends ViewOutlineProvider {
     @Override public void run() {
       if (!isShow || smallView == null) return;
       if (smallView.barView != null && smallView.barView.getVisibility() == View.VISIBLE) return;
-      if (smallView.launcherNavBar.getVisibility() == View.VISIBLE) {
-        smallView.launcherNavBar.animate().cancel();
-        smallView.launcherNavBar.animate().alpha(SNAV_ALPHA_IDLE).setDuration(280L).start();
+      if (smallView.launcherNavBar.getVisibility() == View.VISIBLE && snavGlass != null) {
+        snavGlass.animateGlassAlpha(SNAV_ALPHA_IDLE, 280L);
       }
       // 顶部蓝色横杠句柄与悬浮胶囊同步 3 秒静置变淡（同一透明度与动画时长）
       if (smallView.barLine != null && smallView.barLine.getVisibility() == View.VISIBLE) {
@@ -736,6 +736,7 @@ public class SmallView extends ViewOutlineProvider {
     if (clientController != null) controlPanel.setStatsController(clientController);
     controlPanel.setNavBarState(true, menuContext);
     controlPanel.setNavGroupVisible(false); // 小窗常驻悬浮胶囊，菜单最下方导航行不再显示
+    controlPanel.applyFrostedGlassBackground();
     controlPanel.setOnThemeChangeListener(() -> {
       boolean wasOpen = smallView.barView.getVisibility() == View.VISIBLE;
       applyChromeTheme();
@@ -805,8 +806,9 @@ public class SmallView extends ViewOutlineProvider {
 
   private void applySnavTheme() {
     android.content.Context ctx = AppData.applicationContext;
-    smallView.launcherNavBar.setBackground(UiTheme.roundStroke(UiTheme.surface(ctx), UiTheme.dp(ctx, 18f),
-      UiTheme.divider(ctx), UiTheme.strokePx(ctx, 1f)));
+    if (snavGlass == null) snavGlass = new top.saymzx.easycontrol.app.ui.FrostedGlassDrawable(ctx, UiTheme.dp(ctx, 18f));
+    snavGlass.setDark(UiTheme.isAppNight(ctx));
+    if (smallView.launcherNavBar.getBackground() != snavGlass) smallView.launcherNavBar.setBackground(snavGlass);
     smallView.navEdgeHandle.setBackground(UiTheme.roundStroke(android.graphics.Color.argb(120, 28, 28, 32), UiTheme.dp(ctx, 10f),
       android.graphics.Color.argb(56, 255, 255, 255), UiTheme.strokePx(ctx, 1f)));
     smallView.navEdgeHandle.setPadding(UiTheme.dp(ctx, 2f), UiTheme.dp(ctx, 3f), UiTheme.dp(ctx, 2f), UiTheme.dp(ctx, 3f));
@@ -819,9 +821,9 @@ public class SmallView extends ViewOutlineProvider {
 
   private void touchSnav() {
     if (smallView == null) return;
-    if (smallView.launcherNavBar.getAlpha() < SNAV_ALPHA_ACTIVE - 0.02f) {
-      smallView.launcherNavBar.animate().cancel();
-      smallView.launcherNavBar.animate().alpha(SNAV_ALPHA_ACTIVE).setDuration(140L).start();
+    if (smallView.launcherNavBar.getAlpha() != 1f) smallView.launcherNavBar.setAlpha(1f);
+    if (snavGlass != null && snavGlass.getGlassAlpha() < SNAV_ALPHA_ACTIVE - 0.02f) {
+      snavGlass.animateGlassAlpha(SNAV_ALPHA_ACTIVE, 140L);
     }
     if (smallView.navEdgeHandle.getAlpha() < SHANDLE_ALPHA_ACTIVE - 0.02f) {
       smallView.navEdgeHandle.animate().cancel();
@@ -962,7 +964,8 @@ public class SmallView extends ViewOutlineProvider {
         bar.setTranslationY(snavSavedTy);
         bar.setScaleX(1f);
         bar.setScaleY(1f);
-        bar.setAlpha(SNAV_ALPHA_ACTIVE);
+        bar.setAlpha(1f);
+        if (snavGlass != null) snavGlass.setGlassAlpha(SNAV_ALPHA_ACTIVE);
         handle.setAlpha(SHANDLE_ALPHA_ACTIVE);
         scheduleSnavIdleDim();
       }).start();
@@ -1036,7 +1039,8 @@ public class SmallView extends ViewOutlineProvider {
     bar.setScaleY(0.78f);
     bar.setTranslationX(sx0);
     bar.setTranslationY(sy0);
-    bar.animate().translationX(targetTx).translationY(targetTy).alpha(SNAV_ALPHA_ACTIVE).scaleX(1f).scaleY(1f)
+    if (snavGlass != null) snavGlass.setGlassAlpha(SNAV_ALPHA_ACTIVE);
+    bar.animate().translationX(targetTx).translationY(targetTy).alpha(1f).scaleX(1f).scaleY(1f)
       .setDuration(280L).setInterpolator(new android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)).start();
     scheduleSnavIdleDim();
   }
@@ -1084,8 +1088,9 @@ public class SmallView extends ViewOutlineProvider {
       if (b.getPaddingLeft() != iconPad) b.setPadding(iconPad, iconPad, iconPad, iconPad);
     }
     smallView.launcherNavBar.setPadding(padH, 0, padH, 0);
-    smallView.launcherNavBar.setBackground(UiTheme.roundStroke(UiTheme.surface(ctx), btnSize / 2f,
-      UiTheme.divider(ctx), UiTheme.strokePx(ctx, 1f)));
+    if (snavGlass == null) snavGlass = new top.saymzx.easycontrol.app.ui.FrostedGlassDrawable(ctx, btnSize / 2f);
+    snavGlass.setCornerRadius(btnSize / 2f);
+    if (smallView.launcherNavBar.getBackground() != snavGlass) smallView.launcherNavBar.setBackground(snavGlass);
 
     if (bodyW > 0) {
       FrameLayout.LayoutParams barLp = (FrameLayout.LayoutParams) smallView.launcherNavBar.getLayoutParams();
@@ -1177,16 +1182,32 @@ public class SmallView extends ViewOutlineProvider {
   }
 
   // 控制面板开关：展开时立即 VISIBLE，收起时立即 GONE（不驻留透明动画层，不影响帧延迟）
+  private android.view.View menuScrim;
+
+  private void ensureMenuScrim() {
+    if (smallView == null || menuScrim != null) return;
+    ViewGroup root = (ViewGroup) smallView.getRoot();
+    menuScrim = new View(AppData.applicationContext);
+    menuScrim.setBackgroundColor(0x00000000); // 透明遮罩，只拦截外部点击关闭菜单不加深背景
+    menuScrim.setClickable(true);
+    menuScrim.setOnClickListener(v -> hideMenu());
+    int idx = root.indexOfChild(smallView.launcherNavBar);
+    if (idx < 0) idx = 0;
+    root.addView(menuScrim, idx, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+  }
+
   private void changeBarView() {
     touchSnav();
+    ensureMenuScrim();
     boolean toShowView = smallView.barView.getVisibility() == View.GONE;
     // 打开小窗菜单前同步检查主题并刷新小窗外框/顶栏/底栏配色，避免换肤后仍是旧配色
     applyChromeTheme();
     if (toShowView && controlPanel != null && !controlPanel.isThemeUpToDate()) buildControlPanel();
     smallView.barView.animate().cancel();
-    smallView.barView.setAlpha(SNAV_ALPHA_ACTIVE); // 菜单面板与悬浮导航栏透明度一致（0.72）
+    smallView.barView.setAlpha(1f); // 普通毛玻璃菜单：背景磨砂为 0.72 透明度，View 保持 1 让文字清晰
     smallView.barView.setTranslationY(0f);
     smallView.barView.setVisibility(toShowView ? View.VISIBLE : View.GONE);
+    if (menuScrim != null) menuScrim.setVisibility(toShowView ? View.VISIBLE : View.GONE);
     if (!toShowView) smallView.menuShadow.setVisibility(View.GONE);
     alignBarToBody();
     if (toShowView) smallView.barView.post(this::alignBarToBody);
@@ -1194,6 +1215,7 @@ public class SmallView extends ViewOutlineProvider {
 
   public void hideMenu() {
     smallView.barView.animate().cancel();
+    if (menuScrim != null) menuScrim.setVisibility(View.GONE);
     touchSnav();
     smallView.barView.setAlpha(1f);
     smallView.barView.setVisibility(View.GONE);

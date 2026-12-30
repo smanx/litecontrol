@@ -50,6 +50,7 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
   // 悬浮控制按钮：中间时半透明可拖动、单击展开控制条；靠近屏幕边缘时吸附边缘并缩成小按钮
   private boolean navBarShown = true;
   private static final float FNAV_ALPHA_ACTIVE = 0.72f;
+  private top.saymzx.easycontrol.app.ui.FrostedGlassDrawable fnavGlass;
   private static final float FNAV_ALPHA_IDLE = 0.34f;
   private static final float FHANDLE_ALPHA_ACTIVE = 0.68f;
   private static final float FHANDLE_ALPHA_IDLE = 0.30f;
@@ -61,9 +62,8 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
     @Override public void run() {
       if (activityFullBinding == null || isFinishing() || isDestroyed()) return;
       if (activityFullBinding.barView != null && activityFullBinding.barView.getVisibility() == View.VISIBLE) return;
-      if (activityFullBinding.launcherNavBar.getVisibility() == View.VISIBLE) {
-        activityFullBinding.launcherNavBar.animate().cancel();
-        activityFullBinding.launcherNavBar.animate().alpha(FNAV_ALPHA_IDLE).setDuration(280L).start();
+      if (activityFullBinding.launcherNavBar.getVisibility() == View.VISIBLE && fnavGlass != null) {
+        fnavGlass.animateGlassAlpha(FNAV_ALPHA_IDLE, 280L);
       }
       if (activityFullBinding.navEdgeHandle.getVisibility() == View.VISIBLE) {
         activityFullBinding.navEdgeHandle.animate().cancel();
@@ -339,7 +339,7 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
     int sw = dm.widthPixels, sh = dm.heightPixels;
     android.view.View bar = activityFullBinding.barView;
     bar.animate().cancel();
-    bar.setAlpha(FNAV_ALPHA_ACTIVE); // 菜单面板与悬浮导航栏透明度一致（0.72）
+    bar.setAlpha(1f); // 普通毛玻璃菜单：背景磨砂为 0.72 透明度，View 保持 1 让文字清晰
     bar.setTranslationX(0f);
     bar.setTranslationY(0f);
     // 换肤后未重开投屏也要立即用最新主题：展开菜单前同步检查主题签名，不一致则原地重建面板
@@ -622,6 +622,17 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
 
   @Override
   public boolean dispatchTouchEvent(android.view.MotionEvent event) {
+    // 菜单展开时点菜单与悬浮胶囊之外的空白处关闭菜单（事件照常透传给画面）
+    if (event != null && event.getActionMasked() == MotionEvent.ACTION_DOWN
+        && activityFullBinding != null && activityFullBinding.barView != null
+        && activityFullBinding.barView.getVisibility() == View.VISIBLE) {
+      android.graphics.Rect br = new android.graphics.Rect();
+      activityFullBinding.barView.getGlobalVisibleRect(br);
+      android.graphics.Rect nr = new android.graphics.Rect();
+      if (activityFullBinding.launcherNavBar != null) activityFullBinding.launcherNavBar.getGlobalVisibleRect(nr);
+      int tx = Math.round(event.getRawX()), ty = Math.round(event.getRawY());
+      if (!br.contains(tx, ty) && (nr.isEmpty() || !nr.contains(tx, ty))) hideMenu();
+    }
     int act = event.getActionMasked();
     boolean scheduleKbCheck = false;
     if (act == android.view.MotionEvent.ACTION_DOWN) {
@@ -830,6 +841,8 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
       }
     });
     controlPanel.setToAppTileVisible(false); // 镜像全屏菜单移除「转单应用」
+    controlPanel.setNavGroupVisible(false); // 悬浮胶囊已含导航键，菜单隐藏「导航与应用」整行
+    controlPanel.applyFrostedGlassBackground();
     controlPanel.setLightState(light, menuContext);
     controlPanel.setAutoRotateState(autoRotate, menuContext);
     controlPanel.setStatsController(clientController);
@@ -874,8 +887,8 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
     activityFullBinding.navRecents.setBackground(UiTheme.rippleBorderless(UiTheme.color(this, R.color.ui_ripple_neutral)));
     activityFullBinding.navMenu.setBackground(UiTheme.rippleBorderless(UiTheme.color(this, R.color.ui_ripple_neutral)));
     activityFullBinding.navHide.setBackground(UiTheme.rippleBorderless(UiTheme.color(this, R.color.ui_ripple_neutral)));
-    activityFullBinding.launcherNavBar.setBackground(UiTheme.roundStroke(UiTheme.surface(this), UiTheme.dp(this, 24f),
-      UiTheme.divider(this), UiTheme.strokePx(this, 1f)));
+    if (fnavGlass == null) fnavGlass = new top.saymzx.easycontrol.app.ui.FrostedGlassDrawable(this, UiTheme.dp(this, 24f));
+    activityFullBinding.launcherNavBar.setBackground(fnavGlass);
     activityFullBinding.launcherNavBar.setElevation(UiTheme.dp(this, 12f));
     activityFullBinding.launcherNavBar.setClipToOutline(true);
     activityFullBinding.navEdgeHandle.setBackground(UiTheme.roundStroke(android.graphics.Color.argb(120, 28, 28, 32), UiTheme.dp(this, 10f),
@@ -897,7 +910,8 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
     activityFullBinding.navRecents.setVisibility(singleAppStart ? View.GONE : View.VISIBLE);
     activityFullBinding.launcherNavBar.setVisibility(View.VISIBLE);
     activityFullBinding.navEdgeHandle.setVisibility(View.GONE);
-    activityFullBinding.launcherNavBar.setAlpha(FNAV_ALPHA_ACTIVE);
+    activityFullBinding.launcherNavBar.setAlpha(1f);
+    if (fnavGlass != null) fnavGlass.setGlassAlpha(FNAV_ALPHA_ACTIVE);
     activityFullBinding.launcherNavBar.setTranslationX(0f);
     activityFullBinding.launcherNavBar.setTranslationY(0f);
 
@@ -920,9 +934,9 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
 
   private void touchFnav() {
     if (activityFullBinding == null) return;
-    if (activityFullBinding.launcherNavBar.getAlpha() < FNAV_ALPHA_ACTIVE - 0.02f) {
-      activityFullBinding.launcherNavBar.animate().cancel();
-      activityFullBinding.launcherNavBar.animate().alpha(FNAV_ALPHA_ACTIVE).setDuration(140L).start();
+    if (activityFullBinding.launcherNavBar.getAlpha() != 1f) activityFullBinding.launcherNavBar.setAlpha(1f);
+    if (fnavGlass != null && fnavGlass.getGlassAlpha() < FNAV_ALPHA_ACTIVE - 0.02f) {
+      fnavGlass.animateGlassAlpha(FNAV_ALPHA_ACTIVE, 140L);
     }
     if (activityFullBinding.navEdgeHandle.getAlpha() < FHANDLE_ALPHA_ACTIVE - 0.02f) {
       activityFullBinding.navEdgeHandle.animate().cancel();
@@ -1028,7 +1042,8 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
         bar.setTranslationY(fnavSavedTy);
         bar.setScaleX(1f);
         bar.setScaleY(1f);
-        bar.setAlpha(FNAV_ALPHA_ACTIVE);
+        bar.setAlpha(1f);
+        if (fnavGlass != null) fnavGlass.setGlassAlpha(FNAV_ALPHA_ACTIVE);
         handle.setAlpha(FHANDLE_ALPHA_ACTIVE);
         scheduleFnavIdleDim();
       }).start();
@@ -1110,7 +1125,8 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
     bar.setScaleY(0.78f);
     bar.setTranslationX(sx0);
     bar.setTranslationY(sy0);
-    bar.animate().translationX(targetTx).translationY(targetTy).alpha(FNAV_ALPHA_ACTIVE).scaleX(1f).scaleY(1f)
+    if (fnavGlass != null) fnavGlass.setGlassAlpha(FNAV_ALPHA_ACTIVE);
+    bar.animate().translationX(targetTx).translationY(targetTy).alpha(1f).scaleX(1f).scaleY(1f)
       .setDuration(280L).setInterpolator(new android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)).start();
     scheduleFnavIdleDim();
   }

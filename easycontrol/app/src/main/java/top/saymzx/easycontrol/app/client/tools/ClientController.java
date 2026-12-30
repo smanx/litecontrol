@@ -255,7 +255,12 @@ public class ClientController implements SurfaceHolder.Callback {
           break;
         case "buttonWake":
           panelOffHold = false;
-          if (screenOffControl != null) screenOffControl.setPanelOff(false);
+          if (screenOffControl == null) {
+            screenOffControl = new ScreenOffControlManager(device, "awake");
+            screenOffControl.start();
+          } else {
+            screenOffControl.setPanelOff(false);
+          }
           clientStream.writeToMain(ControlPacket.createPowerEvent(1));
           break;
         case "buttonLock":
@@ -263,7 +268,12 @@ public class ClientController implements SurfaceHolder.Callback {
           break;
         case "buttonLight":
           panelOffHold = false;
-          if (screenOffControl != null) screenOffControl.setPanelOff(false);
+          if (screenOffControl == null) {
+            screenOffControl = new ScreenOffControlManager(device, "awake");
+            screenOffControl.start();
+          } else {
+            screenOffControl.setPanelOff(false);
+          }
           clientStream.writeToMain(ControlPacket.createLightEvent(Display.STATE_ON));
           break;
         case "buttonLightOff":
