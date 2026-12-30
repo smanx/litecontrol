@@ -2,80 +2,101 @@
 
 [简体中文](README.md) | **English**
 
-LiteControl is an **Android-to-Android remote control** app that connects to another phone or tablet over Wireless ADB (LAN) or USB, focusing on low-latency A/V sync, multi-device and multi-window concurrency, and flexible single-app sessions.
+LiteControl is an **Android-to-Android remote control** app that connects to another phone or tablet over Wireless ADB (LAN) or USB, focusing on low-latency A/V sync, multi-device and multi-window concurrency, and desktop-style app management on resident virtual displays.
 
-- **Compact**: APK under 1 MB, requiring only Android 5.0 (API 21) or later
+- **Compact**: Lightweight APK with no native libraries, requiring only Android 5.0 (API 21) or later
 - **Low-latency A/V sync**: **H.264 / H.265 / AV1** video codecs with audio streaming, audio-clock sync, and lag catch-up; four selectable decoder modes (HW-first, SW-first, HW-only, SW-only)
-- **Multi-device & multi-window**: Control multiple phones simultaneously, or stream the same phone into several independent windows at once (Mirror, Extended display, or Single app), each running with isolated settings
-- **Single-app isolation & resumable sessions**: Per-app isolated configs; on disconnect, an app can keep running on its fixed-resolution resident virtual display and resume right where you left off—no restart (configurable keep-alive duration and max count)
-- **Built-in APK tools**: Push APKs directly to the target, export target APKs as files or pull and install them locally; import/export device configs via file or clipboard
-- **Flexible windows & power automation**: Switch freely between Fullscreen, resizable floating window, and Mini bubble with edge snapping and idle fade; automatic wake, backlight, lock/unlock, and reconnect on connect or disconnect
+- **Mirror + Desktop Cast modes**: Full main-screen mirroring, or an independent resident virtual display with a native-feeling "Desktop Cast" launcher — app list, favorites, recents cards, and virtual display management in one place
+- **Resumable sessions & decoupled cleanup**: Closing a cast only disconnects the video stream without destroying the virtual display; idle displays are released after a default 15 minutes without killing apps (tasks return to the main display and keep running)
+- **Liquid Glass UI**: New light/dark palettes with aurora ambient backgrounds, frosted glass cards, capsule buttons and segmented controls, custom liquid switch drawables, unified rounded bottom sheets, and an immersive transparent status bar on standard pages
+- **Built-in APK tools**: Push APKs directly to the target, export target APKs as files or pull and install them locally; import/export device configs via file or clipboard, plus batch multi-select management
+- **Flexible windows & power automation**: Switch freely between Fullscreen and resizable floating Small windows; theme-aware floating nav capsule with edge snapping and idle fade; built-in keep-awake-with-screen-off helper and power automation
 
 ## Screenshots
 
-### Light / Dark Themes & Media Settings
-<img src="screenshots/en/overview-themes.png" alt="Light and dark home with session cards, wireless pairing and media settings" width="100%"/>
+### Light & Dark Themes
+<img src="screenshots/en/overview-themes.png" alt="Light theme home, dark theme home, parameters and settings" width="100%"/>
 
-### Multi-Window, Cast Menu & Keep-Alive Permissions
-<img src="screenshots/en/features-multiwindow.png" alt="Concurrent mirror and single-app floating windows, dark cast menu, device console and permission checks" width="100%"/>
+### Core Features
+<img src="screenshots/en/features-multiwindow.png" alt="Desktop cast, control panel, small window, recents, app tools and device info" width="100%"/>
 
 ### Landscape Mode
-<img src="screenshots/en/landscape.png" alt="Landscape control menu, vertical performance HUD, landscape home and landscape floating window" width="100%"/>
+<img src="screenshots/en/landscape.png" alt="Landscape parameters, settings, desktop grid, panel menu, small window and performance HUD" width="100%"/>
 
 ## Features
 
-### Clean Home & Device Management
-- **One-tap quick casting**: Mirror, Extend, or Single app buttons right on each device card; tap the card body to open the device console.
-- **Active session card**: Ongoing background casts appear on the home page with **Open** (return to stream) and **Close** (disconnect) actions.
-- **Three ways to add devices**: Tap **`+`** (top right) to open the manual add sheet — it never auto-scans. Enter Wireless ADB details (supports `IP:port`), tap **Scan LAN** manually when needed, or switch to the **USB** tab for wired devices.
-- **Card menu & sorting**: Tap `⋮` or long-press a card for its bottom-sheet menu (Edit settings, Send file, Reset resolution, Clone, confirmed Delete), or tap **Sort** to drag-and-drop handles into your preferred order.
+### Liquid Glass UI & Immersive System Bars
+- **Aurora backdrop & frosted components**: Light and dark palettes in `ui_colors.xml` (with night-specific tokens) over an aurora gradient root background. Cards use 22dp rounded translucent glass with a specular border; buttons, segmented controls, inputs, and value chips share a unified capsule language.
+- **Liquid switch & bottom sheets**: Custom-drawn capsule track with a white circular thumb supporting instant ON/OFF/disabled state updates. Bottom sheets use an opaque 28dp rounded surface, capsule footer buttons, and smooth drag-down/back/outside dismissal animations.
+- **Immersive status bar**: Standard pages (Home, Parameters, Settings, Appearance, Local IP) use a fully transparent status bar with the aurora background extending behind the clock and battery icons. Content is padded below the status bar inset automatically, and status bar icon colors follow the theme.
+- **Dedicated appearance settings**: Choose Light, Dark, or Follow system, with an optional OLED pure-black mode and instant theme switching.
+
+### Home & Device Management
+- **Two-button device card**: **`镜像` (Mirror)** streams the main screen directly, **`桌面投屏` (Desktop Cast)** starts a new independent desktop session; tapping the card body resumes the previous desktop session (or creates one if none exists).
+- **Active session cards**: Ongoing background casts appear above the device list with live bitrate and status capsules, a one-tap **Return** action and a close button, with smooth expand/collapse transitions.
+- **Three ways to add devices**: Tap **`+`** at the top right (or **Add device** on empty state) to open the add sheet with three tabs:
+  - **Direct port** (`端口直连`): Enter IP and port (or `IP:port` in one field), with manual **Scan LAN** for devices with port `5555` open;
+  - **Wireless debugging** (`无线调试`): For Android 11+ pairing — enter `IP:pair_port` and the 6-digit pairing code to **Pair & add**, automatically pairing and resolving the connection port (with advanced manual connection-port override);
+  - **Local USB** (`本机 USB`): Connect an authorized USB device (with one-tap assistance to enable port-based ADB).
+- **Card menu & sorting**: Tap `⋮` or long-press a card for its bottom sheet (Edit config, Install APP, Send file to device, Background resident apps management, Clone device config, confirmed Delete, etc.). Sort mode supports drag or move up/down buttons.
 - **Backup & restore**: Export/import device lists via file or clipboard, with **Merge** (deduplicated by UUID) or **Overwrite** modes.
 
-### Three Cast Modes & Device Console
-- **Mirror screen**: Full duplicate of the target display with resolution adaptation.
-- **Extended display**: Independent virtual display without taking over the target's main screen.
-- **Single app**: Stream one specific app, with **Favorites**, **Recent**, instant keyword search, and **per-app custom configs** isolated by device and package.
-- **Concurrent instances**: Run multiple independent casting instances on the same target device at once.
-- **Built-in APK tools**: Push and install an APK onto the target (from a local file or an app installed on the controller), export an APK from the target as a file, or pull and install it locally.
-- **Seamless app switching**: Switch target apps on the fly during Single app or Extended display sessions.
+### Desktop Cast: Resident Displays, Recents & App Management
+- **Independent resident launcher**: Runs on a dedicated resident virtual display without taking over the target's main screen. App list supports **Favorites**, **All apps**, **keyword search**, cached instant rendering, and on-demand icon loading.
+- **Tap to open an app fullscreen**: Tapping an app opens it inside the current desktop session. The host window stays in immersive fullscreen — local status bar and navigation bar hidden and content filling edge-to-edge with no top inset band.
+- **Recents / multitasking layer**: Open the **Recents** card view with video-proportional card scaling, downward drag damping with spring-back, and upward swipe-to-dismiss. The header shows a live memory summary (this display / used / total) and **Clear all**; card data shares a single task parser with the virtual display manager.
+- **Rich long-press & app menus**: Long-press an app for a bottom sheet with Favorite/Unfavorite, **Multi-select mode** (batch favorite/export/install), copy package ID, export APK to controller, or pull and install locally. The **Extended display manager** sheet lists all virtual displays with their running tasks and supports force-closing displays (cleanly ending active casts before releasing the display).
+- **Residency & cleanup rules**: Closing a desktop cast disconnects only the scrcpy stream; the virtual display stays resident for 15 minutes for instant re-entry. Idle timeout release or manual display cleanup releases only the display container — apps move back to the target's main display background instead of being force-stopped (explicit "end background apps" actions remain available).
+- **Landscape grid**: Landscape desktop expands into a multi-column app grid while keeping the floating nav capsule.
 
 ### Detailed Parameters & Power Automation
-- **Grouped settings tabs**: Config options organized into **Basics / Media / Power** tabs that never lose unsaved edits when switching tabs.
-- **Quality & codec**: Max size (follow resolution or custom pixels), max FPS, bitrate, H.264 / H.265 / AV1 codecs, HW/SW decoder mode selection, audio, drag-to-resize virtual display, and custom width/height/PPI (one-tap fill with local values).
-- **Power & key automation**: Wake/light-off on connect, and ADB wake/sleep, lock/unlock after connect or on disconnect (mutually exclusive pairs) with adjustable execution delays, plus auto-reconnect on unexpected drops.
+- **Grouped parameter page**: Options organized into **Basics (`基础与行为`) / Media (`投屏与画质`) / Power (`电源操作`)** groups — capsule tabs at the top in portrait and a 182dp left category rail in landscape. Switching groups never loses unsaved edits; a capsule Save button and a confirmed **Reset to default** action sit at the bottom.
+- **Quality & codec**: Max size, max FPS, bitrate, H.264 / H.265 / AV1 codecs, HW/SW decoder mode, audio, drag-to-resize virtual display, custom width/height/PPI (one-tap fill with local values), and bottom-sheet option pickers.
+- **Keep-awake with screen off & reliable touch**: Built-in target-side `ScreenOffControl` helper refreshes `userActivity` periodically when turning the physical panel off so the system never enters Doze and drops injected touches. Screen state is determined from real SurfaceFlinger `powerMode` to avoid the "turning backlight on gets immediately turned back off" bug.
+- **Power automation**: Wake / screen-off-on-connect, wake/sleep and lock/unlock after connect or on disconnect, configurable delays, and auto-reconnect on unexpected drops; backlight and screen toggles are directly accessible in the cast panel.
 
 ### In-Cast Control Experience
-- **Grouped floating card menu**: Text-labeled grouped control card (Window / Display & device / Navigation & apps) so you never have to guess icons.
-  - Window: To single app (mirror only), Minimize, switch Window/Fullscreen, Close cast.
-  - Display & device: Rotate, Auto-rotate toggle, Power, Light off.
-  - Navigation & apps: Back, Home, Recents, Hide/Show nav, plus Switch app at the end in non-mirror modes.
-- **Flexible entry points**: Bottom-left menu key with balanced back/home/recents spacing when the nav bar is shown, or a draggable blue floating button when the nav bar is hidden.
-- **Edge snapping & idle fade**: Floating buttons snap into `16×44dp` edge strips near screen edges (3 dots on fullscreen entry, bar indicator on Mini) and turn semi-transparent after 3 seconds of inactivity; tap to restore.
-- **Flexible view modes**: Switch freely between Fullscreen, resizable/movable floating Small window, and background Mini two-button bubble.
+- **Unified floating nav capsule** (shared visual design across Fullscreen, Desktop Cast, and SmallView):
+  - Frosted glass capsule following the theme (light glass with dark icons in light mode, dark glass with light icons in dark mode) with 5 icon buttons: **Hide / snap to edge, Back, Home, Recents, Menu (`⋮`)**.
+  - Draggable, snaps to left/right edges into a compact edge handle (draggable along the edge, tap to restore, theme-aware surface and primary arrow for contrast), and fades to semi-transparent (`0.34` alpha) after 3 seconds of inactivity before restoring on touch.
+  - Fullscreen and Small windows stay in immersive fullscreen with local system status bar and navigation bar hidden.
+- **Liquid Glass grouped control panel** (opened via the capsule's menu button or top handle):
+  - `304dp` wide, 20dp rounded frosted glass popup centered horizontally above the bottom capsule, with high enough glass opacity so background app icons never bleed through text. Tapping outside the panel and capsule dismisses it.
+  - **Identical layout in portrait and landscape**: Landscape does not use segmented filters (`Window / Performance / Navigation`) — both orientations show the same **two groups of 6 rounded squircle tiles** stacked vertically (icon above label, equal-weight columns):
+    - **Window mode**: `切换小窗 / 全屏` (Switch to small window / Fullscreen, label swaps with state), `最小化` (Minimize), `关闭投屏` (Close cast — soft red danger tile).
+    - **Display & device**: `旋转屏幕` (Rotate screen), `电源键` (Power key), `关闭背光 / 开启背光` (Turn backlight off/on — highlighted accent tile while backlight is on, with live state hint).
+  - **No bottom "Navigation & apps" group inside the panel** — Back, Home, and Recents live exclusively on the floating nav capsule.
+  - Header shows device name and cast mode, green connection dot, live FPS/bitrate metrics, and a top-right close button.
+- **Floating Small window (SmallView)**: Top handle (drag to move, tap to toggle menu with a slim 16dp touch zone so buttons aren't blocked), in-window floating capsule, proportional resizing with crash-proof EXACTLY measurement, and a unified single-row top bar (device name, battery/screen status, search, virtual display manager, refresh) with an expandable full-width search bar.
+- **Concurrent instances**: Multiple independent casting windows or small windows on the same target device never overwrite each other's configs. Some app actions support **Open in independent small window**, launching a brand-new isolated instance.
 
 ### Customizable Performance HUD
-- **Modern dark rounded panel**: Vertical layout with aligned labels and monospace values (blue FPS highlight), or horizontal capsule bar with separators.
-- **Rich metrics**: Local stream/decode stats (FPS, bitrate, resolution, codec, HW/SW mode, decode latency, dropped frames, errors, decoder name) and on-demand remote stats (CPU, memory, battery, temperature, charging, Wi-Fi RSSI, ping), all with localized labels.
-- **Draggable & position memory**: Independent saved positions for vertical and horizontal modes, toggleable label titles, running independently from the decode pipeline.
+- **Dark rounded glass card**: Aligned "label + monospace value" rows (highlighted FPS) with toggleable titles.
+- **Rich metrics**: Local stream/decode stats (FPS, bitrate, resolution, codec, HW/SW mode, decode latency, dropped frames, errors, decoder name) and on-demand remote stats (CPU, memory, battery, temperature, charging, Wi-Fi RSSI, ping), with localized labels.
+- **Multi-scene mounting & position memory**: Works in Fullscreen, Desktop Cast, and Small windows (docks below the search bar on the right in Desktop Cast by default and detaches from anchor once dragged), remembers positions, and runs independently from the decode pipeline.
 
-### System & Utilities
-- **Keep-screen-on policy**: Unified card for Fullscreen, Floating window, and Floating button modes, **off by default on fresh installs**; configurable idle timeout (≥10 seconds) when keep-awake is off.
-- **Utilities**: View & copy local IP addresses, analyze and clear caches by source, and check for updates against `smanx/litecontrol` GitHub Releases.
+### Settings & Utilities
+- **Clean categorized settings**: Categories plus Appearance and a **Permissions & keep-alive** checker page (battery whitelist, OEM autostart/battery-kill guides, overlay and runtime permission status). Landscape Settings uses a left category rail.
+- **Keep-screen-on policy**: Unified controls across Fullscreen and Small window modes with configurable idle timeout.
+- **Utilities & in-app updates**: View and copy local IP addresses (portrait and landscape friendly), analyze and clear caches by source, and check for updates against `smanx/litecontrol` GitHub Releases (GitHub original URL plus mirror speed-test selection, automatic download/install, and multi-release aggregated changelog sheet).
 
 ## Getting Started
 
 ### 1. Prepare the Target Device
-1. On the target Android device, enable **Developer options → Wireless debugging** (or enable network ADB over USB once, listening on default port `5555`).
-2. Keep both devices on the same Wi-Fi/LAN, or connect them directly with a USB cable for wired ADB.
+1. Enable **Developer options → Wireless debugging** on the target (or enable network ADB via USB once so port `5555` listens).
+2. Keep both devices on the same Wi-Fi/LAN, or connect them with a USB cable.
 
 ### 2. Add a Device
-- Tap **`+`** at the top right of the home page to enter the IP and port manually (or `IP:port` directly in the address field). Alternatively, tap **Scan LAN** inside the sheet to search for devices with port `5555` open on your network.
-- Tap **Add** to save and return to Home, or **Save & configure** to save and jump straight into device parameters.
-- On the first connection, accept the **Allow USB/wireless debugging?** prompt on the target device.
+- Tap **`+`** at the top right of the home page:
+  - Choose **Direct port** (`端口直连`) for an IP/port device (or `IP:port`), optionally using **Scan LAN**;
+  - Choose **Wireless debugging** (`无线调试`) on Android 11+ to pair with `IP:pair_port` and the 6-digit pairing code.
+- For direct connections, tap **Connect & add** (`连接并添加`) to save and test back to Home, or **Save & configure** (`保存并配置`) to jump straight into parameters.
+- Accept the **Allow USB/wireless debugging?** prompt on the target device on first connect.
 
 ### 3. Cast & Control
-- Tap **Mirror / Extend** on the card to start casting immediately, or **Single app** to pick an app first. Tap elsewhere on the card to open the console for all apps and APK tools.
-- During casting, tap the bottom-left **`⋮`** (when the nav bar is visible) or the floating circle button to open the grouped control card.
+- Tap **镜像 (Mirror)** on the card to stream the main screen directly, or **桌面投屏 (Desktop Cast)** to enter the independent desktop (or tap the card body to resume the desktop session).
+- Tap **`⋮`** on the floating capsule (or the top handle in Desktop/Small windows) to open the centered control panel; tap outside it to dismiss.
+- Back, Home, Recents, and hiding the nav capsule are handled on the bottom floating capsule. Pressing Back on the desktop home screen only shakes the app icons instead of exiting the session, preventing accidental disconnects.
 
 ## Download & Requirements
 - GitHub Releases: <https://github.com/smanx/litecontrol/releases>
@@ -101,10 +122,10 @@ cd litecontrol/easycontrol
 ```bash
 # Run from litecontrol/easycontrol
 
-# Debug APK (ready to install and run)
+# Debug APK
 ./gradlew assembleDebug
 
-# Release APK (unsigned output in app/build/outputs/apk/release/, sign it yourself before installing)
+# Release APK (unsigned output in app/build/outputs/apk/release/)
 ./gradlew assembleRelease
 ```
 You can also open `easycontrol/` directly in Android Studio. Release builds automatically compile and bundle the server component into `res/raw`.

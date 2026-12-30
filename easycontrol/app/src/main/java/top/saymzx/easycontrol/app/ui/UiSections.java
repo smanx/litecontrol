@@ -24,14 +24,14 @@ public final class UiSections {
     UiSectionHeader h = header(context, title, iconRes);
     LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(
       LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-    hp.topMargin = UiTheme.dp(context, 16f);
+    hp.topMargin = UiTheme.dp(context, 12f);
     hp.bottomMargin = UiTheme.dp(context, 6f);
     h.setLayoutParams(hp);
     parent.addView(h);
 
     LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(
       LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-    cp.bottomMargin = UiTheme.dp(context, 4f);
+    cp.bottomMargin = UiTheme.dp(context, 8f);
     card.setLayoutParams(cp);
     parent.addView(card);
     return h;
@@ -44,8 +44,8 @@ public final class UiSections {
     public UiSectionHeader(Context context) {
       super(context);
       b = UiSectionHeaderBinding.inflate(LayoutInflater.from(context), this, true);
-      b.headerTitle.setTextColor(UiTheme.textSecondary(context));
-      b.headerIcon.setColorFilter(UiTheme.textSecondary(context));
+      b.headerTitle.setTextColor(UiTheme.text(context));
+      b.headerIcon.setColorFilter(UiTheme.primary(context));
     }
 
     public void setTitle(CharSequence title) { b.headerTitle.setText(title); }

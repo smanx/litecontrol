@@ -1,31 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <!-- 轻控 Soft UI 设计系统 Token（浅色 Soft UI 令牌） -->
-  <color name="ui_primary">#4F46E5</color>
-  <color name="ui_primary_text">#4338CA</color>
-  <color name="ui_primary_soft">#ECEBFE</color>
-  <color name="ui_primary_border">#474F46E5</color>
-  <color name="ui_primary_pressed">#2E4F46E5</color>
-  <color name="ui_bg">#F4F5FB</color>
-  <color name="ui_surface">#FFFFFF</color>
-  <color name="ui_surface_subtle">#EEF1F8</color>
-  <color name="ui_surface_3">#E2E7F3</color>
-  <color name="ui_elevated">#FFFFFF</color>
-  <color name="ui_text">#161B28</color>
-  <color name="ui_text_secondary">#475569</color>
-  <color name="ui_text_tertiary">#5B6577</color>
-  <color name="ui_divider">#E1E6F0</color>
-  <color name="ui_control_border">#C4CBD9</color>
-  <color name="ui_success">#047857</color>
-  <color name="ui_success_soft">#E5F6EF</color>
+  <color name="ui_primary">#1D4ED8</color>
+  <color name="ui_primary_text">#1D4ED8</color>
+  <color name="ui_primary_soft">#DBEAFE</color>
+  <color name="ui_primary_border">#331D4ED8</color>
+  <color name="ui_primary_pressed">#2E1D4ED8</color>
+  <color name="ui_bg">#EAF1FF</color>
+  <color name="ui_surface">#EBFAFCFF</color>
+  <color name="ui_surface_subtle">#F2E2EBFA</color>
+  <color name="ui_surface_3">#D5E0F5</color>
+  <color name="ui_elevated">#FAFCFF</color>
+  <color name="ui_text">#0F172A</color>
+  <color name="ui_text_secondary">#3F4C63</color>
+  <color name="ui_text_tertiary">#4A5870</color>
+  <color name="ui_divider">#DCE6F5</color>
+  <color name="ui_control_border">#B8C6DE</color>
+  <color name="ui_success">#15803D</color>
+  <color name="ui_success_soft">#DCFCE7</color>
   <color name="ui_warning">#B45309</color>
   <color name="ui_warning_soft">#FEF3C7</color>
-  <color name="ui_error">#DC2626</color>
+  <color name="ui_error">#B91C1C</color>
   <color name="ui_error_soft">#FEE2E2</color>
   <color name="ui_on_primary">#FFFFFF</color>
-  <color name="ui_ripple">#404F46E5</color>
-  <color name="ui_ripple_neutral">#264F46E5</color>
-  <color name="ui_switch_track_on">#4F46E5</color>
-  <color name="ui_switch_track_off">#D7DCE8</color>
+  <color name="ui_ripple">#331D4ED8</color>
+  <color name="ui_ripple_neutral">#261D4ED8</color>
+  <color name="ui_switch_track_on">#1D4ED8</color>
+  <color name="ui_switch_track_off">#D5E0F5</color>
   <color name="ui_sheet_drag">#94A3B8</color>
+  <color name="ui_glass_border">#E6FFFFFF</color>
 </resources>

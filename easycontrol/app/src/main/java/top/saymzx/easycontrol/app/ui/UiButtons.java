@@ -56,7 +56,7 @@ public final class UiButtons {
     b.setGravity(Gravity.CENTER);
     b.setSingleLine(true);
     b.setPadding(UiTheme.dp(context, 13f), 0, UiTheme.dp(context, 13f), 0);
-    b.setMinHeight(UiTheme.dp(context, 48f));
+    b.setMinHeight(UiTheme.dp(context, 44f));
     applyStyle(b, style);
     b.setOnClickListener(listener);
     return b;
@@ -66,14 +66,14 @@ public final class UiButtons {
   public static void applyContainerStyle(android.view.View b, int style) {
     Context context = b.getContext();
     applyPressFeedback(b);
-    float r = UiTheme.dp(context, 13f);
+    float r = UiTheme.dp(context, 999f);
     switch (style) {
       case QUICK_PRIMARY:
         b.setBackground(UiTheme.rippleStroke(UiTheme.primarySoft(context), r,
           UiTheme.primaryBorder(context), UiTheme.strokePx(context, 1f), UiTheme.color(context, R.color.ui_ripple)));
         break;
       case PRIMARY:
-        b.setBackground(UiTheme.ripple(UiTheme.primary(context), UiTheme.dp(context, 14f), UiTheme.color(context, R.color.ui_primary_pressed)));
+        b.setBackground(UiTheme.ripple(UiTheme.primary(context), UiTheme.dp(context, 999f), UiTheme.color(context, R.color.ui_primary_pressed)));
         break;
       case SOFT:
         b.setBackground(UiTheme.rippleStroke(UiTheme.primarySoft(context), r,
@@ -88,13 +88,13 @@ public final class UiButtons {
   public static void applyStyle(TextView b, int style) {
     Context context = b.getContext();
     applyPressFeedback(b);
-    float r = UiTheme.dp(context, 13f);
+    float r = UiTheme.dp(context, 999f);
     b.setGravity(Gravity.CENTER);
     b.setSingleLine(true);
-    b.setMinHeight(UiTheme.dp(context, 48f));
+    b.setMinHeight(UiTheme.dp(context, 44f));
     switch (style) {
       case PRIMARY:
-        b.setBackground(UiTheme.ripple(UiTheme.primary(context), UiTheme.dp(context, 14f),
+        b.setBackground(UiTheme.ripple(UiTheme.primary(context), r,
           UiTheme.color(context, R.color.ui_primary_pressed)));
         b.setTextColor(UiTheme.color(context, R.color.ui_on_primary));
         b.setTextSize(14f);
@@ -135,7 +135,7 @@ public final class UiButtons {
       case SECONDARY:
       default:
         b.setBackground(UiTheme.rippleStroke(UiTheme.surfaceSubtle(context), r,
-          UiTheme.divider(context), UiTheme.strokePx(context, 0.8f), UiTheme.color(context, R.color.ui_ripple_neutral)));
+          UiTheme.glassBorder(context), UiTheme.strokePx(context, 0.8f), UiTheme.color(context, R.color.ui_ripple_neutral)));
         b.setTextColor(UiTheme.text(context));
         b.setTextSize(13.5f);
         break;

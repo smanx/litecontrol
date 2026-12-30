@@ -84,8 +84,8 @@ public class UiTopBar extends LinearLayout {
   public ImageView addTintedAction(int iconRes, CharSequence contentDesc, OnClickListener listener) {
     ImageView iv = addAction(iconRes, contentDesc, listener);
     iv.setColorFilter(UiTheme.text(getContext()));
-    iv.setBackground(UiTheme.rippleStroke(UiTheme.surface(getContext()), UiTheme.dp(getContext(), 13f),
-      UiTheme.divider(getContext()), UiTheme.strokePx(getContext(), 1f), UiTheme.color(getContext(), R.color.ui_ripple_neutral)));
+    iv.setBackground(UiTheme.rippleStroke(UiTheme.surface(getContext()), UiTheme.dp(getContext(), 16f),
+      UiTheme.glassBorder(getContext()), UiTheme.strokePx(getContext(), 1f), UiTheme.color(getContext(), R.color.ui_ripple_neutral)));
     return iv;
   }
 
@@ -102,7 +102,7 @@ public class UiTopBar extends LinearLayout {
     tv.setLayoutParams(lp);
     UiButtons.applyStyle(tv, soft ? UiButtons.SOFT : UiButtons.TEXT);
     tv.setMinimumHeight(0);
-    tv.getLayoutParams().height = UiTheme.dp(getContext(), compact ? 38f : 42f);
+    tv.getLayoutParams().height = UiTheme.dp(getContext(), 44f);
     if (contentDescNonNull(text)) tv.setContentDescription(text);
     tv.setOnClickListener(listener);
     b.actions.addView(tv);

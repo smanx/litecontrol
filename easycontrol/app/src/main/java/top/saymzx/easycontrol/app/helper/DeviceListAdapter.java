@@ -223,12 +223,12 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
     boolean casting = sessions > 0;
 
     if (network) {
-      b.deviceIconBackground.setBackground(UiTheme.round(UiTheme.primarySoft(ctx), UiTheme.dp(ctx, 14f)));
+      b.deviceIconBackground.setBackground(UiTheme.round(UiTheme.primarySoft(ctx), UiTheme.dp(ctx, 16f)));
       b.deviceIcon.setImageResource(R.drawable.ui_ic_wifi);
       b.deviceIcon.setColorFilter(UiTheme.primaryText(ctx));
       b.deviceSubtitle.setText(device.address + ":" + device.adbPort);
     } else {
-      b.deviceIconBackground.setBackground(UiTheme.round(UiTheme.surface3(ctx), UiTheme.dp(ctx, 14f)));
+      b.deviceIconBackground.setBackground(UiTheme.round(UiTheme.surface3(ctx), UiTheme.dp(ctx, 16f)));
       b.deviceIcon.setImageResource(R.drawable.ui_ic_link);
       b.deviceIcon.setColorFilter(UiTheme.textSecondary(ctx));
       b.deviceSubtitle.setText(device.address);

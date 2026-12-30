@@ -329,15 +329,14 @@ public class UiBottomSheetDialog {
     lp.setMargins(UiTheme.dp(context, 4f), 0, UiTheme.dp(context, 4f), 0);
     btn.setLayoutParams(lp);
     if (style == BUTTON_PRIMARY) {
-      btn.setBackground(UiTheme.ripple(UiTheme.primary(context), UiTheme.dp(context, 12f),
+      btn.setBackground(UiTheme.ripple(UiTheme.primary(context), UiTheme.dp(context, 999f),
         UiTheme.color(context, R.color.ui_primary_pressed)));
       btn.setTextColor(UiTheme.color(context, R.color.ui_on_primary));
     } else if (style == BUTTON_DANGER) {
-      btn.setBackground(UiTheme.ripple(0x16E5484D, UiTheme.dp(context, 12f), 0x22E5484D));
+      btn.setBackground(UiTheme.ripple(UiTheme.errorSoft(context), UiTheme.dp(context, 999f), UiTheme.color(context, R.color.ui_ripple)));
       btn.setTextColor(UiTheme.error(context));
     } else {
-      btn.setBackground(UiTheme.rippleStroke(UiTheme.surfaceSubtle(context), UiTheme.dp(context, 13f),
-        UiTheme.divider(context), UiTheme.strokePx(context, 0.8f), UiTheme.color(context, R.color.ui_ripple_neutral)));
+      btn.setBackground(UiTheme.ripple(UiTheme.surfaceSubtle(context), UiTheme.dp(context, 999f), UiTheme.color(context, R.color.ui_ripple_neutral)));
       btn.setTextColor(UiTheme.text(context));
     }
     btn.setOnClickListener(v -> {

@@ -108,7 +108,9 @@
     android:gravity="center_vertical"
     android:orientation="horizontal"
     android:paddingStart="7dp"
-    android:paddingEnd="7dp">
+    android:paddingEnd="7dp"
+    android:paddingTop="5dp"
+    android:paddingBottom="5dp">
 
     <ImageView
       android:id="@+id/nav_hide"
@@ -118,7 +120,7 @@
       android:rotation="180"
       android:scaleType="centerInside"
       android:src="@drawable/ui_ic_chevron_right"
-      android:tint="@color/ui_primary_text" />
+      android:tint="@color/ui_text" />
 
     <ImageView
       android:id="@+id/nav_back"
@@ -127,7 +129,7 @@
       android:padding="10dp"
       android:scaleType="centerInside"
       android:src="@drawable/ui_ic_nav_triangle"
-      android:tint="@color/ui_primary_text" />
+      android:tint="@color/ui_text" />
 
     <ImageView
       android:id="@+id/nav_home"
@@ -136,7 +138,7 @@
       android:padding="10dp"
       android:scaleType="centerInside"
       android:src="@drawable/ui_ic_nav_circle"
-      android:tint="@color/ui_primary_text" />
+      android:tint="@color/ui_text" />
 
     <ImageView
       android:id="@+id/nav_recents"
@@ -145,7 +147,7 @@
       android:padding="10dp"
       android:scaleType="centerInside"
       android:src="@drawable/ui_ic_nav_square"
-      android:tint="@color/ui_primary_text" />
+      android:tint="@color/ui_text" />
 
     <ImageView
       android:id="@+id/nav_menu"
@@ -154,7 +156,7 @@
       android:padding="11dp"
       android:scaleType="centerInside"
       android:src="@drawable/ui_ic_more"
-      android:tint="@color/ui_primary_text" />
+      android:tint="@color/ui_text" />
 
     <ImageView
       android:id="@+id/nav_quick_switch"
@@ -163,7 +165,7 @@
       android:padding="11dp"
       android:scaleType="centerInside"
       android:src="@drawable/ui_ic_apps"
-      android:tint="@color/ui_primary_text"
+      android:tint="@color/ui_text"
       android:contentDescription="@string/ui_panel_quick_switch"
       android:visibility="gone" />
   </LinearLayout>

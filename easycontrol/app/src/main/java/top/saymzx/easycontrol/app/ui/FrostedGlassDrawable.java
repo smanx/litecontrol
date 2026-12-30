@@ -5,9 +5,11 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Outline;
 import android.graphics.Paint;
+import android.graphics.LinearGradient;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 
 /**
@@ -84,19 +86,20 @@ public final class FrostedGlassDrawable extends Drawable {
     float mul = Math.max(0f, Math.min(1.4f, glassAlpha / BASE_ALPHA));
 
     // 普通均匀毛玻璃底色：激活态约 90% 磨砂不透明度，静置态随 glassAlpha 等比变薄
-    fillPaint.setColor(dark ? Color.rgb(36, 40, 52) : Color.rgb(246, 248, 253));
-    fillPaint.setAlpha(Math.min(255, Math.round((dark ? 224 : 234) * mul)));
+    fillPaint.setColor(dark ? Color.rgb(19, 27, 45) : Color.rgb(250, 252, 255));
+    fillPaint.setAlpha(Math.min(255, Math.round((dark ? 235 : 238) * mul)));
     r.set(b.left + 1, b.top + 1, b.right - 1, b.bottom - 1);
     canvas.drawRoundRect(r, rr, rr, fillPaint);
 
-    // 低存在感柔和发丝边线：低饱和浅灰蓝（浅色）/ 极淡白（深色），不再用深墨色突兀黑边
-    if (dark) {
-      borderPaint.setColor(Color.argb(Math.min(255, Math.round(22 * mul)), 255, 255, 255));
-    } else {
-      borderPaint.setColor(Color.argb(Math.min(255, Math.round(20 * mul)), 120, 132, 152));
-    }
-    float off = borderPaint.getStrokeWidth() / 2f + 0.5f;
+    // 液态玻璃高光边缘：左上镜面亮白渐变到右下冰蓝
+    borderPaint.setStrokeWidth(Math.max(1f, 1.15f * densityVal));
+    float off = borderPaint.getStrokeWidth() / 2f + 0.8f;
     r.set(b.left + off, b.top + off, b.right - off, b.bottom - off);
+    int hiA = Math.min(255, Math.round((dark ? 96 : 220) * mul));
+    int loA = Math.min(255, Math.round((dark ? 30 : 92) * mul));
+    borderPaint.setShader(new LinearGradient(r.left, r.top, r.right, r.bottom,
+      Color.argb(hiA, 255, 255, 255), Color.argb(loA, 96, 165, 250), Shader.TileMode.CLAMP));
     canvas.drawRoundRect(r, rr, rr, borderPaint);
+    borderPaint.setShader(null);
   }
 }

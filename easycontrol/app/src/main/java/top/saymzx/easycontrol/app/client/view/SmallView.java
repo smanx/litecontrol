@@ -795,10 +795,21 @@ public class SmallView extends ViewOutlineProvider {
   private void applySnavTheme() {
     android.content.Context ctx = AppData.applicationContext;
     if (snavGlass == null) snavGlass = new top.saymzx.easycontrol.app.ui.FrostedGlassDrawable(ctx, UiTheme.dp(ctx, 18f));
-    snavGlass.setDark(UiTheme.isAppNight(ctx));
+    snavGlass.setDark(UiTheme.isAppNight(ctx)); // 液态空间胶囊跟随主题玻璃底（浅白玻/深玻）
+    snavGlass.setCornerRadius(UiTheme.dp(ctx, 999f));
+    android.content.res.ColorStateList whiteTint = android.content.res.ColorStateList.valueOf(UiTheme.text(ctx));
+    if (smallView != null) {
+      smallView.navHide.setImageTintList(whiteTint);
+      smallView.navBack.setImageTintList(whiteTint);
+      smallView.navHome.setImageTintList(whiteTint);
+      smallView.navRecents.setImageTintList(whiteTint);
+      smallView.navMenu.setImageTintList(whiteTint);
+      if (smallView.navQuickSwitch != null) smallView.navQuickSwitch.setImageTintList(whiteTint);
+    }
     if (smallView.launcherNavBar.getBackground() != snavGlass) smallView.launcherNavBar.setBackground(snavGlass);
-    smallView.navEdgeHandle.setBackground(UiTheme.roundStroke(android.graphics.Color.argb(120, 28, 28, 32), UiTheme.dp(ctx, 10f),
-      android.graphics.Color.argb(56, 255, 255, 255), UiTheme.strokePx(ctx, 1f)));
+    smallView.navEdgeHandle.setBackground(UiTheme.roundStroke(UiTheme.surface(ctx), UiTheme.dp(ctx, 8f),
+      UiTheme.glassBorder(ctx), UiTheme.strokePx(ctx, 1f)));
+    smallView.navEdgeHandle.setImageTintList(android.content.res.ColorStateList.valueOf(UiTheme.primary(ctx)));
     smallView.navEdgeHandle.setPadding(UiTheme.dp(ctx, 2f), UiTheme.dp(ctx, 3f), UiTheme.dp(ctx, 2f), UiTheme.dp(ctx, 3f));
   }
 
@@ -1076,7 +1087,7 @@ public class SmallView extends ViewOutlineProvider {
       if (b.getPaddingLeft() != iconPad) b.setPadding(iconPad, iconPad, iconPad, iconPad);
     }
     smallView.launcherNavBar.setPadding(padH, 0, padH, 0);
-    if (snavGlass == null) snavGlass = new top.saymzx.easycontrol.app.ui.FrostedGlassDrawable(ctx, btnSize / 2f);
+    if (snavGlass == null) { snavGlass = new top.saymzx.easycontrol.app.ui.FrostedGlassDrawable(ctx, UiTheme.dp(ctx, 999f)); snavGlass.setDark(UiTheme.isAppNight(ctx)); }
     snavGlass.setCornerRadius(btnSize / 2f);
     if (smallView.launcherNavBar.getBackground() != snavGlass) smallView.launcherNavBar.setBackground(snavGlass);
 

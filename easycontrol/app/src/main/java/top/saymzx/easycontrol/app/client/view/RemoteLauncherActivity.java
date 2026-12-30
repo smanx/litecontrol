@@ -226,6 +226,7 @@ public class RemoteLauncherActivity extends LcActivity {
     UiTheme.applyActivityBars(this);
     ViewTools.setFullScreen(this);
     setupViews();
+    if (b != null) { b.rootFrame.setBackground(new top.saymzx.easycontrol.app.ui.AuroraBackdropDrawable(this)); b.desktopLayer.setBackground(new top.saymzx.easycontrol.app.ui.AuroraBackdropDrawable(this)); }
     setupMemSummaryToggle();
     setupVdManageButton();
     setupLauncherPerfHud();
@@ -365,7 +366,7 @@ public class RemoteLauncherActivity extends LcActivity {
     if (sbResId > 0) sbHeightPx = getResources().getDimensionPixelSize(sbResId);
     b.recentsHeaderBar.setPadding(b.recentsHeaderBar.getPaddingLeft(), b.recentsHeaderBar.getPaddingTop() + sbHeightPx,
       b.recentsHeaderBar.getPaddingRight(), b.recentsHeaderBar.getPaddingBottom());
-    b.clearAllBtn.setBackground(UiTheme.ripple(UiTheme.surfaceSubtle(this), UiTheme.dp(this, 11f), UiTheme.color(this, R.color.ui_ripple)));
+    b.clearAllBtn.setBackground(UiTheme.ripple(UiTheme.surfaceSubtle(this), UiTheme.dp(this, 999f), UiTheme.color(this, R.color.ui_ripple)));
     UiButtons.applyStyle(b.recentBackHomeBtn, UiButtons.SOFT);
     b.clearAllBtn.setOnClickListener(v -> clearAllRecentTasks());
     b.recentBackHomeBtn.setOnClickListener(v -> {
@@ -389,13 +390,14 @@ public class RemoteLauncherActivity extends LcActivity {
 
     // 悬浮胶囊外观 + 阴影 + 圆角裁剪
     navGlass = new top.saymzx.easycontrol.app.ui.FrostedGlassDrawable(this, UiTheme.dp(this, 24f));
+    for (int id : new int[]{R.id.nav_hide, R.id.nav_back, R.id.nav_home, R.id.nav_recents, R.id.nav_menu}) { android.view.View v = b.getRoot().findViewById(id); if (v instanceof android.widget.ImageView) ((android.widget.ImageView) v).setImageTintList(android.content.res.ColorStateList.valueOf(UiTheme.text(this))); }
+    navGlass.setCornerRadius(UiTheme.dp(this, 999f));
     b.launcherNavBar.setBackground(navGlass);
     b.launcherNavBar.setElevation(UiTheme.dp(this, 12f));
     b.launcherNavBar.setClipToOutline(true);
     b.menuScrim.setOnClickListener(v -> dismissMenuPopup());
     // 吸附手柄低存在感设计：中性半透明深灰磨砂底 + 细浅描边 + 柔和浅白箭头（不再用显眼品牌蓝）
-    b.navEdgeHandle.setBackground(UiTheme.roundStroke(android.graphics.Color.argb(120, 28, 28, 32), UiTheme.dp(this, 10f),
-      android.graphics.Color.argb(56, 255, 255, 255), UiTheme.strokePx(this, 1f)));
+    b.navEdgeHandle.setBackground(UiTheme.roundStroke(UiTheme.surface(this), UiTheme.dp(this, 8f), UiTheme.glassBorder(this), UiTheme.strokePx(this, 1f)));
     b.navEdgeHandle.setImageTintList(android.content.res.ColorStateList.valueOf(android.graphics.Color.argb(215, 255, 255, 255)));
     b.navEdgeHandle.setPadding(UiTheme.dp(this, 2f), UiTheme.dp(this, 3f), UiTheme.dp(this, 2f), UiTheme.dp(this, 3f));
     b.navEdgeHandle.setOnClickListener(v -> restoreNavBarFromEdge());
@@ -2537,8 +2539,7 @@ public class RemoteLauncherActivity extends LcActivity {
       View.MeasureSpec.makeMeasureSpec(rootH, View.MeasureSpec.AT_MOST));
     int mw = b.menuPopup.getMeasuredWidth();
     int mh = b.menuPopup.getMeasuredHeight();
-    int btnCenterX = (mLoc[0] - rLoc[0]) + b.navMenu.getWidth() / 2;
-    int left = Math.max(UiTheme.dp(this, 8f), Math.min(rootW - mw - UiTheme.dp(this, 8f), btnCenterX - mw / 2));
+    int left = Math.max(UiTheme.dp(this, 8f), Math.min(rootW - mw - UiTheme.dp(this, 8f), (rootW - mw) / 2));
     int top = barTop - mh - UiTheme.dp(this, 10f);
     if (top < UiTheme.dp(this, 8f)) top = UiTheme.dp(this, 8f);
     FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) b.menuPopup.getLayoutParams();
@@ -2641,9 +2642,20 @@ public class RemoteLauncherActivity extends LcActivity {
     onNavBack();
   }
 
+  /** 桌面投屏与单应用画面全程隐藏系统状态栏/导航栏，不走普通页面的系统栏着色逻辑（避免 onResume 清掉全屏标志露出状态栏空隙）。 */
+  @Override
+  protected boolean useSoftUiSystemBars() { return false; }
+
+  @Override
+  public void onWindowFocusChanged(boolean hasFocus) {
+    super.onWindowFocusChanged(hasFocus);
+    if (hasFocus) ViewTools.setFullScreen(this);
+  }
+
   @Override
   protected void onResume() {
     super.onResume();
+    ViewTools.setFullScreen(this);
     activityResumed = true;
     setupLauncherPerfHud();
     if (statusLoopStarted) syncStatusTimer();

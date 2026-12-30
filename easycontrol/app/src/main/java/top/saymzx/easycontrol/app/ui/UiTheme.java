@@ -178,54 +178,52 @@ public final class UiTheme {
 
   /** 标准 Soft UI 卡片背景（1dp 描边 + 圆角，可带涟漪点击反馈）。 */
   public static android.graphics.drawable.Drawable cardBg(Context c, float radiusDp) {
-    return roundStroke(surface(c), dp(c, radiusDp), divider(c), strokePx(c, 1f));
+    return roundStroke(surface(c), dp(c, 22f), glassBorder(c), strokePx(c, 1f));
+  }
+
+  public static int glassBorder(Context c) {
+    return color(c, R.color.ui_glass_border);
   }
 
   public static RippleDrawable cardRipple(Context context, int strokeColor, int strokeWidthPx) {
-    GradientDrawable content = roundStroke(surface(context), dp(context, 18f), strokeColor, strokeWidthPx);
-    GradientDrawable mask = round(Color.WHITE, dp(context, 18f));
+    GradientDrawable content = roundStroke(surface(context), dp(context, 22f), strokeColor, strokeWidthPx);
+    GradientDrawable mask = round(Color.WHITE, dp(context, 22f));
     return new RippleDrawable(ColorStateList.valueOf(color(context, R.color.ui_ripple_neutral)), content, mask);
   }
 
   /** 原型标准 Switch：48×30dp 胶囊轨道、22dp 白圆钮、选中实心主色。 */
   public static void styleSwitch(android.widget.Switch sw) {
     Context context = sw.getContext();
-    int trackW = dp(context, 48f), trackH = dp(context, 30f);
-    GradientDrawable trackOn = round(color(context, R.color.ui_switch_track_on), dp(context, 15f));
-    trackOn.setSize(trackW, trackH);
-    GradientDrawable trackOff = roundStroke(color(context, R.color.ui_switch_track_off), dp(context, 15f),
-      color(context, R.color.ui_control_border), strokePx(context, 1f));
-    trackOff.setSize(trackW, trackH);
-    android.graphics.drawable.StateListDrawable track = new android.graphics.drawable.StateListDrawable();
-    track.addState(new int[]{android.R.attr.state_checked}, trackOn);
-    track.addState(new int[]{}, trackOff);
-    track.setBounds(0, 0, trackW, trackH);
-    sw.setTrackDrawable(track);
-
-    GradientDrawable thumbInner = new GradientDrawable();
-    thumbInner.setShape(GradientDrawable.OVAL);
-    thumbInner.setColor(Color.WHITE);
-    thumbInner.setStroke(strokePx(context, 0.5f), 0x33000000);
-    thumbInner.setSize(dp(context, 22f), dp(context, 22f));
-    android.graphics.drawable.InsetDrawable thumb = new android.graphics.drawable.InsetDrawable(
-      thumbInner, dp(context, 4f), dp(context, 4f), dp(context, 4f), dp(context, 4f));
-    sw.setThumbDrawable(thumb);
-
+    int trackW = dp(context, 44f), trackH = dp(context, 25f);
+    LiquidSwitchDrawable bg = new LiquidSwitchDrawable(context, sw.isChecked());
+    sw.setBackground(bg);
+    // 原生 track/thumb 用透明占位（保留 Switch 自身测量尺寸逻辑，实际绘制由背景整体完成）
+    GradientDrawable ghostTrack = round(Color.TRANSPARENT, trackH / 2f);
+    ghostTrack.setSize(trackW, trackH);
+    sw.setTrackDrawable(ghostTrack);
+    GradientDrawable ghostThumb = new GradientDrawable();
+    ghostThumb.setShape(GradientDrawable.OVAL);
+    ghostThumb.setColor(Color.TRANSPARENT);
+    ghostThumb.setSize(dp(context, 20f), dp(context, 20f));
+    sw.setThumbDrawable(ghostThumb);
     android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(trackW, trackH);
     sw.setLayoutParams(lp);
     sw.setMinWidth(trackW);
     sw.setMinHeight(trackH);
+    sw.refreshDrawableState();
   }
 
   /** 页面系统栏样式：浅色用深色图标，深色用浅色图标（支持 App 内主题切换）。 */
   public static void applyActivityBars(Activity activity) {
     if (activity == null) return;
-    activity.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS);
-    activity.getWindow().addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
-    int barBg = bg(activity);
-    activity.getWindow().setStatusBarColor(barBg);
-    activity.getWindow().setNavigationBarColor(barBg);
-    int flags = activity.getWindow().getDecorView().getSystemUiVisibility();
+    android.view.Window window = activity.getWindow();
+    window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS);
+    window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+    window.setStatusBarColor(android.graphics.Color.TRANSPARENT); // 沉浸式：状态栏透明透出极光底图
+    window.setNavigationBarColor(bg(activity));
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.setStatusBarContrastEnforced(false);
+    int flags = window.getDecorView().getSystemUiVisibility();
+    flags |= View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN;
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
       if (isNight(activity)) flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
       else flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
@@ -234,11 +232,24 @@ public final class UiTheme {
       if (isNight(activity)) flags &= ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
       else flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
     }
-    activity.getWindow().getDecorView().setSystemUiVisibility(flags);
+    window.getDecorView().setSystemUiVisibility(flags);
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-      WindowManager.LayoutParams lp = activity.getWindow().getAttributes();
+      WindowManager.LayoutParams lp = window.getAttributes();
       lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
-      activity.getWindow().setAttributes(lp);
+      window.setAttributes(lp);
     }
+    // 内容下移到状态栏之下（根背景 drawable 绘制包含 padding 区，仍铺满状态栏实现真沉浸）
+    Runnable applyInset = () -> {
+      android.view.View content = activity.findViewById(android.R.id.content);
+      if (!(content instanceof android.view.ViewGroup)) return;
+      android.view.ViewGroup cg = (android.view.ViewGroup) content;
+      if (cg.getChildCount() == 0) return;
+      if ((window.getAttributes().flags & WindowManager.LayoutParams.FLAG_FULLSCREEN) != 0) return;
+      android.view.View root = cg.getChildAt(0);
+      int sbRes = activity.getResources().getIdentifier("status_bar_height", "dimen", "android");
+      int sbH = sbRes > 0 ? activity.getResources().getDimensionPixelSize(sbRes) : dp(activity, 24f);
+      if (root.getPaddingTop() != sbH) root.setPadding(root.getPaddingLeft(), sbH, root.getPaddingRight(), root.getPaddingBottom());
+    };
+    window.getDecorView().post(applyInset);
   }
 }

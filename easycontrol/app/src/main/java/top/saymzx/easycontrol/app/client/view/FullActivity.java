@@ -332,7 +332,8 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
     int gap = PublicTools.dp2px(8f);
     android.view.ViewGroup.MarginLayoutParams lp =
       (android.view.ViewGroup.MarginLayoutParams) bar.getLayoutParams();
-    int left = ax + anchor.getWidth() / 2 - mw / 2;
+    boolean onBottomNav = anchor.getParent() instanceof android.view.View && ((android.view.View) anchor.getParent()).getId() == R.id.launcher_nav_bar;
+    int left = onBottomNav ? (sw - mw) / 2 : (ax + anchor.getWidth() / 2 - mw / 2);
     int top = ab + gap;
     if (top + mh > sh - gap) {
       top = ay - gap - mh;
@@ -365,7 +366,7 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
 
   // 悬浮按钮位置记忆：横竖屏分别保存/恢复，下次进入全屏回到上次位置
   private String morePosKey() {
-    boolean land = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+    boolean land = top.saymzx.easycontrol.app.ui.UiScreen.isLandscape(this);
     return land ? "l" : "p";
   }
 
@@ -851,11 +852,12 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
     activityFullBinding.navQuickSwitch.setBackground(UiTheme.rippleBorderless(UiTheme.color(this, R.color.ui_ripple_neutral)));
     activityFullBinding.navHide.setBackground(UiTheme.rippleBorderless(UiTheme.color(this, R.color.ui_ripple_neutral)));
     if (fnavGlass == null) fnavGlass = new top.saymzx.easycontrol.app.ui.FrostedGlassDrawable(this, UiTheme.dp(this, 24f));
+    for (int id : new int[]{R.id.nav_hide, R.id.nav_back, R.id.nav_home, R.id.nav_recents, R.id.nav_menu, R.id.nav_quick_switch}) { android.view.View v = activityFullBinding.getRoot().findViewById(id); if (v instanceof android.widget.ImageView) ((android.widget.ImageView) v).setImageTintList(android.content.res.ColorStateList.valueOf(UiTheme.text(this))); }
+    fnavGlass.setCornerRadius(UiTheme.dp(this, 999f));
     activityFullBinding.launcherNavBar.setBackground(fnavGlass);
     activityFullBinding.launcherNavBar.setElevation(UiTheme.dp(this, 12f));
     activityFullBinding.launcherNavBar.setClipToOutline(true);
-    activityFullBinding.navEdgeHandle.setBackground(UiTheme.roundStroke(android.graphics.Color.argb(120, 28, 28, 32), UiTheme.dp(this, 10f),
-      android.graphics.Color.argb(56, 255, 255, 255), UiTheme.strokePx(this, 1f)));
+    activityFullBinding.navEdgeHandle.setBackground(UiTheme.roundStroke(UiTheme.surface(this), UiTheme.dp(this, 8f), UiTheme.glassBorder(this), UiTheme.strokePx(this, 1f)));
     activityFullBinding.navEdgeHandle.setImageTintList(android.content.res.ColorStateList.valueOf(android.graphics.Color.argb(215, 255, 255, 255)));
     activityFullBinding.navEdgeHandle.setPadding(UiTheme.dp(this, 2f), UiTheme.dp(this, 3f), UiTheme.dp(this, 2f), UiTheme.dp(this, 3f));
     activityFullBinding.navEdgeHandle.setOnClickListener(v -> restoreFnavFromEdge());

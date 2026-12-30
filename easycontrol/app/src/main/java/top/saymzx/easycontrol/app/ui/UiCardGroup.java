@@ -1,24 +1,20 @@
 package top.saymzx.easycontrol.app.ui;
 
 import android.content.Context;
-import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
-import android.content.res.ColorStateList;
 import android.view.View;
 import android.widget.LinearLayout;
 
-import top.saymzx.easycontrol.app.R;
-
-/** 白色圆角分组卡片，addRow 自动补分割线，裁剪子视图涟漪。 */
+/** 液态空间玻璃分组卡片：22dp 大圆角、半透明玻璃底、镜面高光描边、柔和投影，addRow 自动补分割线。 */
 public class UiCardGroup extends LinearLayout {
   private boolean showDividers = true;
 
   public UiCardGroup(Context context) {
     super(context);
     setOrientation(VERTICAL);
-    setBackground(UiTheme.roundStroke(UiTheme.surface(context), UiTheme.dp(context, 18f),
-      UiTheme.divider(context), UiTheme.strokePx(context, 1f)));
+    setBackground(UiTheme.roundStroke(UiTheme.surface(context), UiTheme.dp(context, 22f),
+      UiTheme.glassBorder(context), UiTheme.strokePx(context, 1f)));
     setClipToOutline(true);
+    setElevation(UiTheme.dp(context, 2f));
   }
 
   public UiCardGroup setShowDividers(boolean show) { this.showDividers = show; return this; }

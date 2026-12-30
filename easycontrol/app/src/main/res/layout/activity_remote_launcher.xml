@@ -23,7 +23,7 @@
         android:id="@+id/desktop_layer"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="@color/ui_bg"
+        android:background="@android:color/transparent"
         android:orientation="vertical">
 
         <!-- 桌面页顶部：默认单行标题+状态+功能按钮（含搜索按钮）；点击搜索展开全宽搜索栏 -->
@@ -396,7 +396,9 @@
     android:gravity="center_vertical"
     android:orientation="horizontal"
     android:paddingStart="7dp"
-    android:paddingEnd="7dp">
+    android:paddingEnd="7dp"
+    android:paddingTop="5dp"
+    android:paddingBottom="5dp">
 
     <ImageView
       android:id="@+id/nav_hide"
@@ -406,7 +408,7 @@
       android:rotation="180"
       android:scaleType="centerInside"
       android:src="@drawable/ui_ic_chevron_right"
-      android:tint="@color/ui_primary_text" />
+      android:tint="@color/ui_text" />
 
     <ImageView
       android:id="@+id/nav_back"
@@ -415,7 +417,7 @@
       android:padding="10dp"
       android:scaleType="centerInside"
       android:src="@drawable/ui_ic_nav_triangle"
-      android:tint="@color/ui_primary_text" />
+      android:tint="@color/ui_text" />
 
     <ImageView
       android:id="@+id/nav_home"
@@ -424,7 +426,7 @@
       android:padding="10dp"
       android:scaleType="centerInside"
       android:src="@drawable/ui_ic_nav_circle"
-      android:tint="@color/ui_primary_text" />
+      android:tint="@color/ui_text" />
 
     <ImageView
       android:id="@+id/nav_recents"
@@ -433,7 +435,7 @@
       android:padding="10dp"
       android:scaleType="centerInside"
       android:src="@drawable/ui_ic_nav_square"
-      android:tint="@color/ui_primary_text" />
+      android:tint="@color/ui_text" />
 
     <ImageView
       android:id="@+id/nav_menu"
@@ -442,7 +444,7 @@
       android:padding="11dp"
       android:scaleType="centerInside"
       android:src="@drawable/ui_ic_more"
-      android:tint="@color/ui_primary_text" />
+      android:tint="@color/ui_text" />
   </LinearLayout>
 
   <!-- 菜单栏弹出容器（内容与之前扩展投屏的 CastControlPanel 一致） -->

@@ -38,6 +38,7 @@ public class SettingSwitchRow extends LinearLayout {
     this.listener = listener;
     b.switchView.setOnCheckedChangeListener(null);
     b.switchView.setChecked(checked);
+    UiTheme.styleSwitch(b.switchView);
     checkedListener = (buttonView, isChecked) -> {
       if (SettingSwitchRow.this.listener != null) SettingSwitchRow.this.listener.run(isChecked);
     };
@@ -66,6 +67,7 @@ public class SettingSwitchRow extends LinearLayout {
   public SettingSwitchRow setCheckedSilent(boolean checked) {
     b.switchView.setOnCheckedChangeListener(null);
     b.switchView.setChecked(checked);
+    UiTheme.styleSwitch(b.switchView);
     if (checkedListener != null) b.switchView.setOnCheckedChangeListener(checkedListener);
     return this;
   }

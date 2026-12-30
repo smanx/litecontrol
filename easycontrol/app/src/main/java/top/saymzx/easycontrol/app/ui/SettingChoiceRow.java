@@ -33,7 +33,7 @@ public class SettingChoiceRow extends LinearLayout {
     int hPad = has ? UiTheme.dp(getContext(), 8f) : 0;
     int vPad = has ? UiTheme.dp(getContext(), 3f) : 0;
     b.value.setPadding(hPad, vPad, hPad, vPad);
-    b.value.setBackground(has ? UiTheme.round(UiTheme.primarySoft(getContext()), UiTheme.dp(getContext(), 9f)) : null);
+    b.value.setBackground(has ? UiTheme.round(UiTheme.primarySoft(getContext()), UiTheme.dp(getContext(), 999f)) : null);
     return this;
   }
 

@@ -238,8 +238,8 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     settingsBtn.setContentDescription(getString(R.string.set_title));
     LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(UiTheme.dp(this, 44f), UiTheme.dp(this, 44f));
     settingsBtn.setLayoutParams(slp);
-    settingsBtn.setBackground(UiTheme.rippleStroke(UiTheme.surface(this), UiTheme.dp(this, 13f),
-      UiTheme.divider(this), UiTheme.strokePx(this, 1f), UiTheme.color(this, R.color.ui_ripple_neutral)));
+    settingsBtn.setBackground(UiTheme.rippleStroke(UiTheme.surface(this), UiTheme.dp(this, 16f),
+      UiTheme.glassBorder(this), UiTheme.strokePx(this, 1f), UiTheme.color(this, R.color.ui_ripple_neutral)));
     settingsBtn.setOnClickListener(v -> startActivity(new Intent(this, SetActivity.class)));
     row.addView(settingsBtn);
     return row;

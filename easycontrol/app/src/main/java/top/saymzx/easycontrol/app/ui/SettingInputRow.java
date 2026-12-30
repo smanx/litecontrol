@@ -24,8 +24,8 @@ public class SettingInputRow extends LinearLayout {
     super(context);
     b = UiInputRowBinding.inflate(LayoutInflater.from(context), this, true);
     innerRoot = (LinearLayout) b.title.getParent();
-    b.inputContainer.setBackground(UiTheme.roundStroke(UiTheme.surface(context),
-      UiTheme.dp(context, 13f), UiTheme.color(context, R.color.ui_control_border), UiTheme.strokePx(context, 1f)));
+    b.inputContainer.setBackground(UiTheme.roundStroke(UiTheme.surfaceSubtle(context),
+      UiTheme.dp(context, 24f), UiTheme.color(context, R.color.ui_control_border), UiTheme.strokePx(context, 1f)));
     b.input.setOnFocusChangeListener((v, hasFocus) -> refreshInputBorder());
     // 用户继续输入时先清除旧错误提示（外部校验监听在构造之后注册，仍会覆盖此结果）
     b.input.addTextChangedListener(new TextWatcher() {
@@ -151,8 +151,8 @@ public class SettingInputRow extends LinearLayout {
   private void refreshInputBorder() {
     if (b.error.getVisibility() == VISIBLE) return;
     boolean focus = b.input.hasFocus();
-    b.inputContainer.setBackground(UiTheme.roundStroke(UiTheme.surface(getContext()),
-      UiTheme.dp(getContext(), 13f), focus ? UiTheme.primaryText(getContext()) : UiTheme.color(getContext(), R.color.ui_control_border),
+    b.inputContainer.setBackground(UiTheme.roundStroke(UiTheme.surfaceSubtle(getContext()),
+      UiTheme.dp(getContext(), 24f), focus ? UiTheme.primary(getContext()) : UiTheme.color(getContext(), R.color.ui_control_border),
       UiTheme.strokePx(getContext(), focus ? 1.3f : 1f)));
   }
 

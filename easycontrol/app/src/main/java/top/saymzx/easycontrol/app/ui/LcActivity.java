@@ -28,7 +28,13 @@ public abstract class LcActivity extends Activity {
 
   @Override
   protected void attachBaseContext(Context newBase) {
-    super.attachBaseContext(UiTheme.wrapContext(newBase));
+    // 只覆盖 uiMode 夜间位：既让 values-night 随 App 主题生效，又避免 createConfigurationContext 快照冻结 Configuration。
+    android.content.res.Configuration overrideCfg = new android.content.res.Configuration();
+    int nightBit = UiTheme.isAppNight(newBase) ? android.content.res.Configuration.UI_MODE_NIGHT_YES
+      : android.content.res.Configuration.UI_MODE_NIGHT_NO;
+    overrideCfg.uiMode = nightBit;
+    applyOverrideConfiguration(overrideCfg);
+    super.attachBaseContext(newBase);
   }
 
   @Override
@@ -59,7 +65,7 @@ public abstract class LcActivity extends Activity {
     UiTheme.applyActivityBars(this);
     View content = findViewById(android.R.id.content);
     if (content instanceof android.view.ViewGroup && ((android.view.ViewGroup) content).getChildCount() > 0) {
-      ((android.view.ViewGroup) content).getChildAt(0).setBackgroundColor(UiTheme.bg(this));
+      ((android.view.ViewGroup) content).getChildAt(0).setBackground(new AuroraBackdropDrawable(this));
     }
   }
 

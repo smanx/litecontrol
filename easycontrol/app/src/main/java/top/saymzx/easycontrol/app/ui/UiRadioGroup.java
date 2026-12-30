@@ -112,8 +112,8 @@ public class UiRadioGroup extends LinearLayout {
       boolean sel = i == selectedIndex;
       LinearLayout row = rowViews.get(i);
       row.setBackground(sel
-        ? UiTheme.rippleStroke(UiTheme.primarySoft(c), UiTheme.dp(c, 14f), UiTheme.primaryText(c), UiTheme.strokePx(c, 1.5f), UiTheme.color(c, R.color.ui_ripple))
-        : UiTheme.rippleStroke(UiTheme.surface(c), UiTheme.dp(c, 14f), UiTheme.divider(c), UiTheme.strokePx(c, 1f), UiTheme.color(c, R.color.ui_ripple_neutral)));
+        ? UiTheme.rippleStroke(UiTheme.primarySoft(c), UiTheme.dp(c, 16f), UiTheme.primaryText(c), UiTheme.strokePx(c, 1.5f), UiTheme.color(c, R.color.ui_ripple))
+        : UiTheme.rippleStroke(UiTheme.surface(c), UiTheme.dp(c, 16f), UiTheme.divider(c), UiTheme.strokePx(c, 1f), UiTheme.color(c, R.color.ui_ripple_neutral)));
       GradientDrawable ringBg = new GradientDrawable();
       ringBg.setShape(GradientDrawable.OVAL);
       ringBg.setColor(Color.TRANSPARENT);
