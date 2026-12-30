@@ -332,9 +332,46 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
 
   /** 桌面投屏入口：进入单块共享虚拟屏的本地启动器桌面模式（RemoteLauncherActivity）。 */
   private void openDesktopCast(Device device) {
-    Intent intent = new Intent(activity, RemoteLauncherActivity.class);
-    intent.putExtra("uuid", device.uuid);
-    activity.startActivity(intent);
+    Device fresh = AppData.dbHelper.getByUUID(device.uuid);
+    boolean openFull = fresh != null ? fresh.changeToFullOnConnect : device.changeToFullOnConnect;
+    String originUuid = device.getOriginUuid();
+    String existingSu = Client.findLauncherSessionUuid(originUuid);
+    top.saymzx.easycontrol.app.client.tools.ClientController existingCc =
+      existingSu != null ? Client.getClientController(existingSu) : null;
+
+    if (openFull) {
+      // 配置开启「默认全屏启动」：已有小窗/Mini 会话则走原生恢复全屏（抓过渡帧 + 隐藏小窗 + 复用同一会话）
+      if (existingCc != null && existingCc.viewMode != 3) {
+        existingCc.handleAction("changeToFull", null, 0);
+        return;
+      }
+      Intent intent = new Intent(activity, RemoteLauncherActivity.class);
+      intent.putExtra("uuid", device.uuid);
+      activity.startActivity(intent);
+      return;
+    }
+
+    // 配置未开启全屏启动：直接以小窗形态打开桌面投屏；但不支持虚拟屏（Android < 10）时也要直接进入 APP 列表
+    if (existingCc != null) {
+      existingCc.handleAction("changeToSmall", null, 0);
+      return;
+    }
+    // 点击瞬间（0ms 不等网络查询/不等 VD 连接）直接弹出本地列表小窗；随后后台建虚拟屏会话连好原地挂画面
+    Integer cachedSdk = LauncherBridge.getCachedRemoteSdk(device);
+    boolean lowSdk = cachedSdk != null && cachedSdk > 0 && cachedSdk < 29;
+    Device d = device.clone(UUID.randomUUID().toString());
+    d.ephemeral = true;
+    d.castMode = CastMode.EXTEND;
+    d.launcherHosted = true;
+    d.startApp = "";
+    d.showNavBarOnConnect = true;
+    d.dragResize = false;
+    d.changeToFullOnConnect = false;
+    d.changeResolutionOnRunning = false;
+    d.launcherOpenInSmall = true;
+    top.saymzx.easycontrol.app.client.view.SmallView.openBootstrapWindow(d, lowSdk);
+    if (lowSdk) return; // 已知不支持虚拟屏：只开本地列表小窗不建虚拟屏，点 APP 时弹框提示
+    Client.startDevice(d, null, activity);
   }
 
   private void moveDevice(Device target, int delta) {

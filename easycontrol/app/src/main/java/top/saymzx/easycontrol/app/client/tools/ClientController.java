@@ -527,6 +527,11 @@ public class ClientController implements SurfaceHolder.Callback {
     });
   }
 
+  public void attachExistingSmallView(SmallView sv) {
+    this.smallView = sv;
+    this.viewMode = 2;
+  }
+
   private synchronized void changeToSmall() {
     // 先检查悬浮窗权限：无权限时不 hide() 销毁当前画面、不重建闪屏，直接弹 Soft UI 权限引导抽屉
     if (noFloatPermission()) {

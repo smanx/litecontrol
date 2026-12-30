@@ -49,6 +49,10 @@ public class MyViewForSmallView extends FrameLayout {
         }
       }
     }
+    if ((picW <= 0 || picH <= 0) && tvl != null) {
+      picW = tvl.getLayoutParams().width;
+      picH = tvl.getLayoutParams().height;
+    }
     if (body != null && body.getVisibility() != GONE && picW > 0 && picH > 0) {
       int barH = 0;
       android.view.View bar = findViewById(R.id.bar);

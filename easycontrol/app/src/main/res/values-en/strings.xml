@@ -123,10 +123,10 @@
   <string name="device_ppi_hint">Empty for local PPI (currently %1$d); adjust app display size</string>
   <string name="device_resident_minutes">Single-app background keep-alive</string>
   <string name="device_resident_minutes_unit">min</string>
-  <string name="device_resident_minutes_hint">Idle time kept on its resident display; on timeout releases display and stops app. 0=off, -1=forever</string>
+  <string name="device_resident_minutes_hint">Idle time kept on its resident display; timeout releases the display only (app returns to main screen, not stopped). 0=off, -1=forever</string>
   <string name="device_resident_max">Max resident single-apps</string>
   <string name="device_resident_max_unit">apps</string>
-  <string name="device_resident_max_hint">Max simultaneous resident apps; oldest inactive is evicted first. 0=unlimited</string>
+  <string name="device_resident_max_hint">Max resident displays at once; excess oldest displays are released without stopping apps; 0=unlimited</string>
   <string name="device_use_local_resolution">Local resolution/PPI</string>
   <string name="device_clear_resolution">Clear resolution</string>
   <string name="device_resolution_scope">Resolution and PPI apply only to empty extended display and single-app casting, not to mirroring</string>
@@ -141,7 +141,7 @@
   <string name="device_light_off_on_connect">Backlight off</string>
   <string name="device_light_off_on_connect_detail">Turn off remote device\'s backlight when connected</string>
   <string name="device_change_to_full_on_connect">Fullscreen mode</string>
-  <string name="device_change_to_full_on_connect_detail">When connected,enter fullscreen mode</string>
+  <string name="device_change_to_full_on_connect_detail">On: open fullscreen by default; Off: Desktop and mirror open in a small window</string>
 
   <string name="device_on_running">Set action on running</string>
   <string name="device_keep_wake_on_running">Keep remote device unlocked</string>

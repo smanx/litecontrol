@@ -38,7 +38,74 @@ import top.saymzx.easycontrol.app.ui.UiTheme;
 public class SmallView extends ViewOutlineProvider {
   private final Device device;
   private ClientController clientController;
-  private boolean isShow = false;
+  private boolean isBootstrap = false;
+  private boolean bootstrapAwaitSession = false;
+  private static final java.util.Map<String, SmallView> BOOTSTRAP_MAP = new java.util.concurrent.ConcurrentHashMap<>();
+  private static final java.util.Set<String> CLOSED_BOOTSTRAPS =
+    java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
+
+  // 点击瞬间弹出的预显示桌面小窗：不依赖 VD 连接，先显示 APP 列表，会话连好后原地挂视频
+  public static void openBootstrapWindow(Device sessionDevice, boolean versionTooLow) {
+    AppData.uiHandler.post(() -> {
+      try {
+        SmallView sv = new SmallView(sessionDevice, true);
+        sv.bootstrapAwaitSession = true;
+        BOOTSTRAP_MAP.put(sessionDevice.uuid, sv);
+        launcherPanelsBindClose(sv);
+        sv.show();
+        if (versionTooLow) sv.markSessionUnavailable(true);
+      } catch (Exception e) {
+        e.printStackTrace();
+      }
+    });
+  }
+
+  // 纯本地列表小窗：完全不启动也不依赖扩展虚拟屏，只承载桌面 APP 列表与窗口外壳
+  public static void openLocalListWindow(Device device, boolean versionTooLow) {
+    AppData.uiHandler.post(() -> {
+      try {
+        SmallView sv = new SmallView(device, true);
+        sv.bootstrapAwaitSession = false;
+        sv.show();
+        sv.markSessionUnavailable(versionTooLow);
+      } catch (Exception e) {
+        e.printStackTrace();
+      }
+    });
+  }
+
+  private static void launcherPanelsBindClose(SmallView sv) {
+    // 占位无需操作（onRequestClose 在 launcherPanels 创建时赋值）
+  }
+
+  // 返回 true 表示已处理（含用户在连接途中关窗后需要补关会话的情况），false 表示非预显示会话
+  public static boolean handleBootstrapConnected(String sessionUuid, ClientController cc) {
+    SmallView sv = BOOTSTRAP_MAP.get(sessionUuid);
+    if (sv == null) {
+      if (CLOSED_BOOTSTRAPS.remove(sessionUuid)) {
+        Client.sendAction(sessionUuid, "close", null, 0);
+        return true;
+      }
+      return false;
+    }
+    BOOTSTRAP_MAP.remove(sessionUuid, sv);
+    AppData.uiHandler.post(() -> sv.attachClientController(cc));
+    return true;
+  }
+
+  public static boolean handleBootstrapConnectFailed(String sessionUuid) {
+    SmallView sv = BOOTSTRAP_MAP.get(sessionUuid);
+    if (sv != null) {
+      AppData.uiHandler.post(() -> sv.markSessionUnavailable(false));
+      return true;
+    }
+    if (CLOSED_BOOTSTRAPS.remove(sessionUuid)) return true; // 用户已手动关窗：静默不再弹任何窗口
+    return false;
+  }
+
+  private void markSessionUnavailable(boolean versionTooLow) {
+    if (launcherPanels != null) launcherPanels.setSessionUnavailable(versionTooLow);
+  }  private boolean isShow = false;
   private boolean light = true;
   private PerfHud perfHud;
   private CastControlPanel controlPanel;
@@ -148,10 +215,20 @@ public class SmallView extends ViewOutlineProvider {
     device = Client.getDevice(uuid);
     clientController = Client.getClientController(uuid);
     if (device == null || clientController == null) return;
+    initCommonView();
+  }
+
+  public SmallView(Device bootstrapDevice, boolean bootstrap) {
+    this.device = bootstrapDevice;
+    this.clientController = null;
+    this.isBootstrap = bootstrap;
+    initCommonView();
+  }
+
+  private void initCommonView() {
     smallViewParams.gravity = Gravity.START | Gravity.TOP;
     menuContext = AppData.mainActivity != null ? AppData.mainActivity : AppData.applicationContext;
     smallView.barView.setVisibility(View.GONE);
-    // bar_view 与四角透明缩放热区仅借 elevation 抬升触控层级，自身背景透明不应投射矩形阴影（否则圆角外出现方角阴影）
     UiTheme.disableShadowOutline(smallView.barView);
     UiTheme.disableShadowOutline(smallView.barLine);
     UiTheme.disableShadowOutline(smallView.reSizeTl);
@@ -160,31 +237,23 @@ public class SmallView extends ViewOutlineProvider {
     UiTheme.disableShadowOutline(smallView.reSizeBr);
     setupSoftShadows();
     buildControlPanel();
-    // 导航条状态由 ClientController 统一持有，继承当前运行时状态而非连接配置
-    setNavBarHide(true); // 小窗默认常驻悬浮导航胶囊（与全屏一致）
-    // 设置监听控制
+    setNavBarHide(true);
     setFloatVideoListener();
     setReSizeListener();
     setBarListener();
     setButtonListener();
     setKeyEvent();
-    // 原型 lc-float-titlebar 右侧按钮：最小化为 Mini 悬浮胶囊、关闭当前投屏（左侧标题区仍可拖动与点击展开菜单）
     updateTitleBarText();
     applyChromeTheme();
-    // 顶栏右侧：切全屏按钮位于最小化左边
     smallView.barFull.setOnClickListener(v -> {
       hideMenu();
-      clientController.handleAction("changeToFull", null, 0);
+      if (clientController != null) clientController.handleAction("changeToFull", null, 0);
     });
     smallView.barMinimize.setOnClickListener(v -> {
       hideMenu();
-      clientController.handleAction("changeToMini", null, 0);
+      if (clientController != null) clientController.handleAction("changeToMini", null, 0);
     });
-    smallView.barClose.setOnClickListener(v -> {
-      hideMenu();
-      Client.sendAction(device.uuid, "close", null, 0);
-    });
-    // 设置圆角
+    smallView.barClose.setOnClickListener(v -> closeWindowByUser());
     smallView.body.setOutlineProvider(this);
     smallView.body.setClipToOutline(true);
     smallView.body.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
@@ -192,22 +261,78 @@ public class SmallView extends ViewOutlineProvider {
       alignSmallFloatingNav();
     });
     smallView.getRoot().getViewTreeObserver().addOnGlobalLayoutListener(this::alignBarToBody);
-    // 点击小窗画面时若控制面板展开则收起（返回 false 不消费画面触摸）
     smallView.textureViewLayout.setOnTouchListener((v, e) -> {
       if (e.getActionMasked() == MotionEvent.ACTION_DOWN) hideMenu();
       return false;
     });
   }
 
+  private void closeWindowByUser() {
+    hideMenu();
+    if (isBootstrap && clientController == null) {
+      if (device != null) {
+        if (bootstrapAwaitSession) CLOSED_BOOTSTRAPS.add(device.uuid);
+        BOOTSTRAP_MAP.remove(device.uuid, this);
+      }
+      // 若会话已经建立（如即将回调），发关闭指令防残留；未建立时 handleBootstrapConnected 会因 CLOSED_BOOTSTRAPS 补关
+      if (Client.getDevice(device.uuid) != null) Client.sendAction(device.uuid, "close", null, 0);
+      hide();
+    } else {
+      Client.sendAction(device.uuid, "close", null, 0);
+      hide();
+    }
+  }
+
+  // 会话就绪后原地挂载 Surface 与控制器（保留已显示的窗口与 APP 列表面板，不打断用户）
+  private void attachClientController(ClientController cc) {
+    if (cc == null || smallView == null) return;
+    this.clientController = cc;
+    this.isBootstrap = false;
+    cc.attachExistingSmallView(this);
+    android.view.View sv = cc.getTextureView();
+    if (sv.getParent() instanceof ViewGroup) ((ViewGroup) sv.getParent()).removeView(sv);
+    // 先把 SurfaceView 初始宽高钳在当前小窗 body 尺寸内，避免 attach 前默认全屏宽高瞬间撑大预显示窗口
+    int bw = smallView.body.getWidth(), bh = smallView.body.getHeight();
+    ViewGroup.LayoutParams slp = sv.getLayoutParams();
+    if (slp != null && bw > 0 && bh > 0) {
+      slp.width = bw; slp.height = bh;
+      sv.setLayoutParams(slp);
+    }
+    ViewGroup.LayoutParams hlp = smallView.textureViewLayout.getLayoutParams();
+    hlp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+    hlp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+    smallView.textureViewLayout.setLayoutParams(hlp);
+    smallView.textureViewLayout.addView(sv, 0);
+    updateMaxSize();
+    cc.attachFreezeHint(smallView.getRoot());
+    if (perfHud == null) perfHud = new PerfHud(AppData.applicationContext);
+    perfHud.attach(smallView.getRoot(), true, smallView.body);
+    cc.registerPerfHud(perfHud);
+    top.saymzx.easycontrol.app.client.tools.KeyboardImeHelper.applyMirrorForMode(device, device.useLocalKeyboard, cc.getRemoteSdk(), cc);
+    if (device.launcherHosted) {
+      if (launcherPanels == null) launcherPanels = new LauncherSmallPanels(device, cc, smallView.textureViewLayout);
+      launcherPanels.attachController(cc);
+    }
+    touchSnav();
+  }
+
   public void show() {
-    if (device == null || clientController == null) return;
+    if (device == null || (clientController == null && !isBootstrap)) return;
     applyChromeTheme();
-    setNavBarHide(true); // 小窗默认常驻悬浮导航胶囊（与全屏一致）
-    // 初始化
+    setNavBarHide(true);
     smallView.barView.setVisibility(View.GONE);
     smallViewParams.x = device.smallX;
     smallViewParams.y = device.smallY;
-    updateMaxSize();
+    if (clientController != null) updateMaxSize();
+    else {
+      // 预显示模式先用固定默认面板尺寸占位，连接后由 SurfaceView 目标宽高接管精确测量
+      android.util.DisplayMetrics dm = PublicTools.getScreenSize();
+      int dw = Math.min(PublicTools.dp2px(250f), Math.max(PublicTools.dp2px(200f), dm.widthPixels - PublicTools.dp2px(60f)));
+      int dh = Math.min(Math.round(dw * 2.0f), Math.max(PublicTools.dp2px(360f), dm.heightPixels - PublicTools.dp2px(170f)));
+      ViewGroup.LayoutParams tlp = smallView.textureViewLayout.getLayoutParams();
+      tlp.width = dw; tlp.height = dh;
+      smallView.textureViewLayout.setLayoutParams(tlp);
+    }
     updateTitleBarText();
     boolean hideNavApps = !Objects.equals(device.startApp, "") && !device.launcherHosted;
     smallView.navHome.setVisibility(hideNavApps ? View.GONE : View.VISIBLE);
@@ -220,7 +345,7 @@ public class SmallView extends ViewOutlineProvider {
     // 自定义分辨率(2:1)；自定义分辨率/PPI 只对扩展屏/单应用生效，镜像投屏忽略该配置
     boolean customResolutionApplies = device.castMode != top.saymzx.easycontrol.app.entity.CastMode.MIRROR
       && device.customResolutionOnConnect;
-    if (!customResolutionApplies && device.changeResolutionOnRunning) clientController.handleAction("writeByteBuffer", ControlPacket.createChangeResolutionEvent(0.5f), 0);
+    if (!customResolutionApplies && device.changeResolutionOnRunning && clientController != null) clientController.handleAction("writeByteBuffer", ControlPacket.createChangeResolutionEvent(0.5f), 0);
     // 显示
     snavUserDragged = false;
     smallView.navEdgeHandle.setVisibility(View.GONE);
@@ -231,38 +356,54 @@ public class SmallView extends ViewOutlineProvider {
     smallView.getRoot().post(() -> { alignSmallFloatingNav(); touchSnav(); });
     registerOverlay(smallView.getRoot());
     topOverlay = new java.lang.ref.WeakReference<>(smallView.getRoot()); // 新显示的窗口即顶层
-    smallView.textureViewLayout.addView(clientController.getTextureView(), 0);
+    if (clientController != null) {
+      android.view.View sv = clientController.getTextureView();
+      if (sv.getParent() instanceof ViewGroup) ((ViewGroup) sv.getParent()).removeView(sv);
+      smallView.textureViewLayout.addView(sv, 0);
+    }
     if (device.launcherHosted) {
-      // 远端启动器切到 SmallView：底栏主页/多任务用共享面板，顶栏/缩放/最小化/菜单均由原生 SmallView 提供
-      if (launcherPanels == null) launcherPanels = new LauncherSmallPanels(device, clientController, smallView.textureViewLayout);
+      if (launcherPanels == null) {
+        launcherPanels = new LauncherSmallPanels(device, clientController, smallView.textureViewLayout);
+        launcherPanels.onRequestClose = this::markClosedAndHide;
+      }
       launcherPanels.onShow();
     }
-    clientController.attachFreezeHint(smallView.getRoot());
-    // 性能信息 HUD：覆盖在投屏画面顶部，可拖动；SmallView 对象复用，仅重新挂载并注册
-    if (perfHud == null) perfHud = new PerfHud(AppData.applicationContext);
-    perfHud.attach(smallView.getRoot(), true, smallView.body);
-    clientController.registerPerfHud(perfHud);
+    if (clientController != null) {
+      clientController.attachFreezeHint(smallView.getRoot());
+      if (perfHud == null) perfHud = new PerfHud(AppData.applicationContext);
+      perfHud.attach(smallView.getRoot(), true, smallView.body);
+      clientController.registerPerfHud(perfHud);
+    }
     ViewTools.viewAnim(smallView.getRoot(), true, 0, PublicTools.dp2px(40f), null);
     // 本机屏幕常亮策略（悬浮小窗模式）
     top.saymzx.easycontrol.app.helper.ScreenOnManager.start(
       top.saymzx.easycontrol.app.helper.ScreenOnManager.MODE_SMALL);
   }
 
+  private void markClosedAndHide() {
+    if (device != null && clientController == null && bootstrapAwaitSession) CLOSED_BOOTSTRAPS.add(device.uuid);
+    if (device != null) BOOTSTRAP_MAP.remove(device.uuid, this);
+    hide();
+  }
+
   public void hide() {
     snavHandler.removeCallbacks(snavIdleDimTask);
     if (launcherPanels != null) launcherPanels.hide();
-    if (device == null || clientController == null) return;
-    clientController.detachFreezeHint(smallView.getRoot());
-    try {
-      if (perfHud != null) {
-        clientController.unregisterPerfHud(perfHud);
-        perfHud.detach();
+    if (device != null) BOOTSTRAP_MAP.remove(device.uuid, this);
+    if (device == null) return;
+    if (clientController != null) {
+      clientController.detachFreezeHint(smallView.getRoot());
+      try {
+        if (perfHud != null) {
+          clientController.unregisterPerfHud(perfHud);
+          perfHud.detach();
+        }
+      } catch (Exception ignored) {
       }
-    } catch (Exception ignored) {
-    }
-    try {
-      smallView.textureViewLayout.removeView(clientController.getTextureView());
-    } catch (Exception ignored) {
+      try {
+        smallView.textureViewLayout.removeView(clientController.getTextureView());
+      } catch (Exception ignored) {
+      }
     }
     try {
       AppData.windowManager.removeView(smallView.getRoot());
@@ -293,7 +434,7 @@ public class SmallView extends ViewOutlineProvider {
         smallView.getRoot().post(() -> bringOverlayToFront(smallView.getRoot(), smallViewParams, clientController));
       }
       if (event.getAction() == MotionEvent.ACTION_OUTSIDE) {
-        if (device.smallToMiniOnRunning) clientController.handleAction("changeToMini", ByteBuffer.wrap("changeToSmall".getBytes()), 0);
+        if (device.smallToMiniOnRunning && clientController != null) clientController.handleAction("changeToMini", ByteBuffer.wrap("changeToSmall".getBytes()), 0);
         else if (smallViewParams.flags != LayoutParamsFlagNoFocus) {
           if (device.useLocalKeyboard) smallView.editText.hideSoftKeyboard();
           smallView.editText.clearFocus();
@@ -318,11 +459,11 @@ public class SmallView extends ViewOutlineProvider {
       }
     });
     initKeyboardAvoidanceForSmallView();
-    top.saymzx.easycontrol.app.client.tools.KeyboardImeHelper.applyMirrorForMode(device, device.useLocalKeyboard, clientController.getRemoteSdk(), clientController);
+    if (clientController != null) top.saymzx.easycontrol.app.client.tools.KeyboardImeHelper.applyMirrorForMode(device, device.useLocalKeyboard, clientController.getRemoteSdk(), clientController);
   }
 
   private final Runnable smallAutoKbTask = () -> {
-    final Device dev = clientController.getDevice();
+    final Device dev = clientController != null ? clientController.getDevice() : null;
     if (dev == null || !dev.useLocalKeyboard || smallView == null) return;
     new Thread(() -> {
       final boolean wanted = top.saymzx.easycontrol.app.client.tools.KeyboardImeHelper.isRemoteImeRequested(dev);
@@ -395,6 +536,7 @@ public class SmallView extends ViewOutlineProvider {
   }
 
   private void switchKeyboardMode() {
+    if (clientController == null) return;
     final boolean target = !device.useLocalKeyboard;
     try {
       Device dbDev = AppData.dbHelper.getByUUID(device.getOriginUuid());
@@ -486,27 +628,42 @@ public class SmallView extends ViewOutlineProvider {
   private void buildControlPanel() {
     controlPanel = new CastControlPanel(menuContext, device, false, new CastControlPanel.Listener() {
       @Override public void onToApp() {
+        if (clientController == null) { hideMenu(); return; }
         clientController.handleAction("changeToApp", null, 0);
         hideMenu();
       }
 
       @Override public void onMini() {
         hideMenu();
+        if (clientController == null) return;
         clientController.handleAction("changeToMini", null, 0);
       }
 
       @Override public void onWindowSwitch() {
         hideMenu();
-        clientController.handleAction("changeToFull", null, 0);
+        if (clientController != null) {
+          clientController.handleAction("changeToFull", null, 0);
+        } else {
+          // 纯本地列表小窗无视频会话：切回全屏纯列表模式（同样不依赖扩展虚拟屏）
+          try {
+            android.content.Intent it = new android.content.Intent(AppData.applicationContext,
+              top.saymzx.easycontrol.app.client.view.RemoteLauncherActivity.class);
+            it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+            it.putExtra("uuid", device != null ? device.getOriginUuid() : "");
+            it.putExtra("launcherListOnly", true);
+            it.putExtra("launcherVdFailed", true);
+            AppData.applicationContext.startActivity(it);
+            hide();
+          } catch (Exception ignored) {}
+        }
       }
 
       @Override public void onCloseCast() {
-        hideMenu();
-        Client.sendAction(device.uuid, "close", null, 0);
+        closeWindowByUser();
       }
 
       @Override public void onRotate() {
-        clientController.handleAction("buttonRotate", null, 0);
+        if (clientController != null) clientController.handleAction("buttonRotate", null, 0);
         hideMenu();
       }
 
@@ -520,14 +677,14 @@ public class SmallView extends ViewOutlineProvider {
       }
 
       @Override public void onPower() {
-        clientController.handleAction("buttonPower", null, 0);
+        if (clientController != null) clientController.handleAction("buttonPower", null, 0);
         hideMenu();
       }
 
       @Override public void onToggleLight() {
         light = !light;
         controlPanel.setLightState(light, menuContext);
-        clientController.handleAction(light ? "buttonLight" : "buttonLightOff", null, 0);
+        if (clientController != null) clientController.handleAction(light ? "buttonLight" : "buttonLightOff", null, 0);
         hideMenu();
       }
 
@@ -560,7 +717,7 @@ public class SmallView extends ViewOutlineProvider {
       }
     });
     controlPanel.setLightState(light, menuContext);
-    controlPanel.setStatsController(clientController);
+    if (clientController != null) controlPanel.setStatsController(clientController);
     controlPanel.setNavBarState(true, menuContext);
     controlPanel.setNavGroupVisible(false); // 小窗常驻悬浮胶囊，菜单最下方导航行不再显示
     controlPanel.setOnThemeChangeListener(() -> {
@@ -623,7 +780,7 @@ public class SmallView extends ViewOutlineProvider {
 
   private void applySnavTheme() {
     android.content.Context ctx = AppData.applicationContext;
-    smallView.launcherNavBar.setBackground(UiTheme.roundStroke(UiTheme.surface(ctx), UiTheme.dp(ctx, 24f),
+    smallView.launcherNavBar.setBackground(UiTheme.roundStroke(UiTheme.surface(ctx), UiTheme.dp(ctx, 18f),
       UiTheme.divider(ctx), UiTheme.strokePx(ctx, 1f)));
     smallView.navEdgeHandle.setBackground(UiTheme.round(UiTheme.primary(ctx), UiTheme.dp(ctx, 10f)));
     smallView.navEdgeHandle.setPadding(UiTheme.dp(ctx, 2f), UiTheme.dp(ctx, 3f), UiTheme.dp(ctx, 2f), UiTheme.dp(ctx, 3f));
@@ -726,20 +883,59 @@ public class SmallView extends ViewOutlineProvider {
     smallView.navEdgeHandle.setRotation(snavDockLeft ? 0f : 180f);
   }
 
+  private boolean snavCollapseAnimating = false;
+  private float snavSavedTx = 0f, snavSavedTy = 0f;
+
   private void collapseSnavToEdge() {
-    if (smallView == null || smallView.navEdgeHandle.getVisibility() == View.VISIBLE) return;
+    if (smallView == null || snavCollapseAnimating) return;
     hideMenu();
     if (smallView.body.getWidth() <= 0) return;
-    float cx = smallView.launcherNavBar.getLeft() + smallView.launcherNavBar.getWidth() / 2f
-      + smallView.launcherNavBar.getTranslationX();
-    float cy = smallView.launcherNavBar.getTop() + smallView.launcherNavBar.getHeight() / 2f
-      + smallView.launcherNavBar.getTranslationY();
-    snavDockLeft = cx < smallView.body.getLeft() + smallView.body.getWidth() / 2f;
-    smallView.launcherNavBar.setVisibility(View.GONE);
+    if (smallView.navEdgeHandle.getVisibility() == View.VISIBLE) return;
+
+    final android.widget.LinearLayout bar = smallView.launcherNavBar;
+    final android.widget.ImageView handle = smallView.navEdgeHandle;
+    bar.animate().cancel();
+    handle.animate().cancel();
+
+    final float savedTx = bar.getTranslationX(), savedTy = bar.getTranslationY();
+    snavSavedTx = savedTx; snavSavedTy = savedTy;
+    final float cx = bar.getLeft() + bar.getWidth() / 2f + savedTx;
+    final float cy = bar.getTop() + bar.getHeight() / 2f + savedTy;
+    float bodyL = smallView.body.getLeft(), bodyR = smallView.body.getRight();
+    float distLeft = cx - bodyL, distRight = bodyR - cx;
+    snavDockLeft = !(distRight < distLeft); // 只有离右窗缘距离 < 离左窗缘才吸右，否则优先吸左
+
     updateSnavHandleEdgePosition((int) (cy - UiTheme.dp(AppData.applicationContext, 20.5f)));
-    smallView.navEdgeHandle.setVisibility(View.VISIBLE);
-    smallView.navEdgeHandle.setAlpha(SHANDLE_ALPHA_ACTIVE);
-    scheduleSnavIdleDim();
+    FrameLayout.LayoutParams hlp = (FrameLayout.LayoutParams) handle.getLayoutParams();
+    int hw = hlp.width, hh = hlp.height;
+    float hCx = hlp.leftMargin + hw / 2f, hCy = hlp.topMargin + hh / 2f;
+    float targetTx = hCx - (bar.getLeft() + bar.getWidth() / 2f);
+    float targetTy = hCy - (bar.getTop() + bar.getHeight() / 2f);
+
+    snavHandler.removeCallbacks(snavIdleDimTask);
+    snavCollapseAnimating = true;
+
+    handle.setAlpha(0f);
+    handle.setScaleX(0.55f);
+    handle.setScaleY(0.55f);
+    handle.setVisibility(View.VISIBLE);
+    handle.animate().alpha(SHANDLE_ALPHA_ACTIVE).scaleX(1f).scaleY(1f)
+      .setStartDelay(110L).setDuration(190L).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+
+    bar.animate().translationX(targetTx).translationY(targetTy).scaleX(0.55f).scaleY(0.55f).alpha(0f)
+      .setDuration(250L).setInterpolator(new android.view.animation.PathInterpolator(0.4f, 0f, 0.2f, 1f))
+      .withEndAction(() -> {
+        snavCollapseAnimating = false;
+        if (smallView == null) return;
+        bar.setVisibility(View.GONE);
+        bar.setTranslationX(snavSavedTx);
+        bar.setTranslationY(snavSavedTy);
+        bar.setScaleX(1f);
+        bar.setScaleY(1f);
+        bar.setAlpha(SNAV_ALPHA_ACTIVE);
+        handle.setAlpha(SHANDLE_ALPHA_ACTIVE);
+        scheduleSnavIdleDim();
+      }).start();
   }
 
   // 吸附手柄：按住可沿小窗左/右窗口边缘上下滑动（左右贴边位置不动），轻点展开还原胶囊
@@ -781,50 +977,93 @@ public class SmallView extends ViewOutlineProvider {
   }
 
   private void restoreSnavFromEdge() {
-    if (smallView == null || smallView.launcherNavBar.getVisibility() == View.VISIBLE) return;
-    touchSnav();
-    smallView.navEdgeHandle.setVisibility(View.GONE);
-    smallView.launcherNavBar.setVisibility(View.VISIBLE);
-    applyClampedSnavTranslation(smallView.launcherNavBar.getTranslationX(), smallView.launcherNavBar.getTranslationY());
-    smallView.launcherNavBar.setAlpha(0f);
-    smallView.launcherNavBar.setScaleX(0.85f);
-    smallView.launcherNavBar.setScaleY(0.85f);
-    smallView.launcherNavBar.animate().alpha(SNAV_ALPHA_ACTIVE).scaleX(1f).scaleY(1f).setDuration(220L).start();
+    if (smallView == null) return;
+    final android.widget.LinearLayout bar = smallView.launcherNavBar;
+    final android.widget.ImageView handle = smallView.navEdgeHandle;
+    if (bar.getVisibility() == View.VISIBLE && handle.getVisibility() != View.VISIBLE) return;
+
+    snavCollapseAnimating = false;
+    bar.animate().cancel();
+    handle.animate().cancel();
+
+    FrameLayout.LayoutParams hlp = (FrameLayout.LayoutParams) handle.getLayoutParams();
+    float hw = hlp.width, hh = hlp.height;
+    float hCx = hlp.leftMargin + hw / 2f, hCy = hlp.topMargin + hh / 2f;
+
+    handle.animate().alpha(0f).scaleX(0.65f).scaleY(0.65f).setDuration(150L)
+      .withEndAction(() -> { handle.setVisibility(View.GONE); handle.setScaleX(1f); handle.setScaleY(1f); }).start();
+
+    applyClampedSnavTranslation(snavSavedTx, snavSavedTy);
+    float targetTx = bar.getTranslationX(), targetTy = bar.getTranslationY();
+    float startTx = hCx - (bar.getLeft() + bar.getWidth() / 2f);
+    float startTy = hCy - (bar.getTop() + bar.getHeight() / 2f);
+    applyClampedSnavTranslation(startTx, startTy);
+    float sx0 = bar.getTranslationX(), sy0 = bar.getTranslationY();
+
+    bar.setVisibility(View.VISIBLE);
+    bar.setAlpha(0f);
+    bar.setScaleX(0.78f);
+    bar.setScaleY(0.78f);
+    bar.setTranslationX(sx0);
+    bar.setTranslationY(sy0);
+    bar.animate().translationX(targetTx).translationY(targetTy).alpha(SNAV_ALPHA_ACTIVE).scaleX(1f).scaleY(1f)
+      .setDuration(280L).setInterpolator(new android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)).start();
     scheduleSnavIdleDim();
   }
 
-  // 窄小窗自适应：按钮在 46dp 基础上等比收窄，保证整条胶囊宽不出窗口 body；并钳制胶囊与手柄在窗口边缘内
+  private int snavScreenEdgeMarginPx() {
+    // 最小屏幕边框间距：导航条长度上限 = 屏幕宽度 - 2 倍该间距
+    return UiTheme.dp(AppData.applicationContext, 8f);
+  }
+
+  // 小窗悬浮胶囊：默认尺寸比全屏小一号（36dp 方块按钮 vs 全屏 46dp），图标同步缩小；
+  // 长度上限按屏幕宽 - 2*屏幕边框间距，窗口比胶囊窄时进一步同比缩小
   private void alignSmallFloatingNav() {
     if (smallView == null) return;
     android.content.Context ctx = AppData.applicationContext;
-    applySnavTheme();
     smallView.navBar.setVisibility(View.GONE);
     int bodyW = smallView.body.getWidth();
+    int padH = UiTheme.dp(ctx, 5f);
+    View[] btns = {smallView.navHide, smallView.navBack, smallView.navHome, smallView.navRecents, smallView.navMenu};
+    int visCount = 0;
+    for (View b : btns) if (b.getVisibility() == View.VISIBLE) visCount++;
+    visCount = Math.max(1, visCount);
+
+    android.util.DisplayMetrics dm = PublicTools.getScreenSize();
+    int maxBarWByScreen = dm.widthPixels - 2 * snavScreenEdgeMarginPx();
+    int baseBtn = UiTheme.dp(ctx, 36f); // 小窗默认按钮 36dp，全屏为 46dp
+    int btnSize = baseBtn;
     if (bodyW > 0) {
-      int padH = UiTheme.dp(ctx, 7f);
-      int btnW = Math.min(UiTheme.dp(ctx, 46f), Math.max(UiTheme.dp(ctx, 28f), (bodyW - padH * 2) / 5));
-      int iconPad = Math.max(UiTheme.dp(ctx, 4f), (btnW - UiTheme.dp(ctx, 24f)) / 2);
-      View[] btns = {smallView.navHide, smallView.navBack, smallView.navHome, smallView.navRecents, smallView.navMenu};
-      int visCount = 0;
-      for (View b : btns) {
-        if (b.getVisibility() == View.VISIBLE) visCount++;
-        ViewGroup.LayoutParams lp = b.getLayoutParams();
-        if (lp.width != btnW) {
-          lp.width = btnW;
-          b.setLayoutParams(lp);
-        }
-        if (b.getPaddingLeft() != iconPad) b.setPadding(iconPad, iconPad, iconPad, iconPad);
+      int maxBarWByBody = bodyW - UiTheme.dp(ctx, 8f);
+      int targetBarW = Math.min(maxBarWByScreen, maxBarWByBody);
+      btnSize = Math.min(baseBtn, (targetBarW - padH * 2) / visCount);
+      btnSize = Math.max(UiTheme.dp(ctx, 18f), btnSize);
+    } else {
+      btnSize = Math.min(baseBtn, (maxBarWByScreen - padH * 2) / visCount);
+    }
+    final int iconPad = Math.max(UiTheme.dp(ctx, 3f), Math.round(btnSize * 0.25f));
+    for (View b : btns) {
+      ViewGroup.LayoutParams lp = b.getLayoutParams();
+      if (lp.width != btnSize || lp.height != btnSize) {
+        lp.width = btnSize;
+        lp.height = btnSize;
+        b.setLayoutParams(lp);
       }
+      if (b.getPaddingLeft() != iconPad) b.setPadding(iconPad, iconPad, iconPad, iconPad);
+    }
+    smallView.launcherNavBar.setPadding(padH, 0, padH, 0);
+    smallView.launcherNavBar.setBackground(UiTheme.roundStroke(UiTheme.surface(ctx), btnSize / 2f,
+      UiTheme.divider(ctx), UiTheme.strokePx(ctx, 1f)));
+
+    if (bodyW > 0) {
       FrameLayout.LayoutParams barLp = (FrameLayout.LayoutParams) smallView.launcherNavBar.getLayoutParams();
       barLp.gravity = Gravity.TOP | Gravity.START;
       if (!snavUserDragged) {
-        // 显式按 body 矩形定位：窗口画面底部居中，距窗口底边 14dp（根容器为 wrap_content，不依赖默认 gravity 时序）
-        int expectW = btnW * Math.max(1, visCount) + padH * 2;
-        int barH = smallView.navBack.getLayoutParams().height > 0 ? smallView.navBack.getLayoutParams().height : UiTheme.dp(ctx, 46f);
+        int expectW = btnSize * visCount + padH * 2;
         int topBarH = smallTopChromeH();
-        int minTop = smallView.body.getTop() + topBarH + UiTheme.dp(ctx, 6f);
+        int minTop = smallView.body.getTop() + topBarH + UiTheme.dp(ctx, 4f);
         int nl = smallView.body.getLeft() + Math.max(0, (bodyW - expectW) / 2);
-        int nt = Math.max(minTop, smallView.body.getBottom() - barH - UiTheme.dp(ctx, 14f));
+        int nt = Math.max(minTop, smallView.body.getBottom() - btnSize - UiTheme.dp(ctx, 12f));
         if (barLp.leftMargin != nl || barLp.topMargin != nt) {
           barLp.leftMargin = nl;
           barLp.topMargin = nt;
@@ -844,17 +1083,17 @@ public class SmallView extends ViewOutlineProvider {
 
   private void navBackAction() {
     if (device.launcherHosted && launcherPanels != null) launcherPanels.onNavBack();
-    else clientController.handleAction("buttonBack", null, 0);
+    else if (clientController != null) clientController.handleAction("buttonBack", null, 0);
   }
 
   private void navHomeAction() {
     if (device.launcherHosted && launcherPanels != null) launcherPanels.onNavHome();
-    else clientController.handleAction("buttonHome", null, 0);
+    else if (clientController != null) clientController.handleAction("buttonHome", null, 0);
   }
 
   private void navRecentsAction() {
     if (device.launcherHosted && launcherPanels != null) launcherPanels.onNavRecents();
-    else clientController.handleAction("buttonSwitch", null, 0);
+    else if (clientController != null) clientController.handleAction("buttonSwitch", null, 0);
   }
 
   private void showSwitchAppDialog() {
@@ -866,7 +1105,7 @@ public class SmallView extends ViewOutlineProvider {
 
   // 小窗导航栏：常驻悬浮胶囊；顶部标题栏恒 GONE，顶部居中只留横杠句柄（拖动移窗/点击弹菜单）
   private void setNavBarHide(boolean ignored) {
-    clientController.setNavBarShown(true);
+    if (clientController != null) clientController.setNavBarShown(true);
     smallView.navBar.setVisibility(View.GONE);
     smallView.bar.setVisibility(View.GONE);
     smallView.barLine.setVisibility(View.VISIBLE);
@@ -1121,6 +1360,7 @@ public class SmallView extends ViewOutlineProvider {
     handle.setOnTouchListener((v, event) -> {
       switch (event.getActionMasked()) {
         case MotionEvent.ACTION_DOWN:
+          if (clientController == null) return true;
           downX[0] = (int) event.getRawX();
           downY[0] = (int) event.getRawY();
           ViewGroup.LayoutParams lp = clientController.getTextureView().getLayoutParams();
@@ -1173,6 +1413,7 @@ public class SmallView extends ViewOutlineProvider {
 
   // 直接把宽高交给控制器设置，绕开按比例 contain 缩放
   private void setSmallWindowSize(int width, int height) {
+    if (clientController == null) return;
     ByteBuffer byteBuffer = ByteBuffer.allocate(8);
     byteBuffer.putInt(width);
     byteBuffer.putInt(height);
@@ -1204,11 +1445,13 @@ public class SmallView extends ViewOutlineProvider {
   }
 
   private void sendResize(int width, int height) {
+    if (clientController == null) return;
     clientController.handleAction("writeByteBuffer",
       top.saymzx.easycontrol.app.client.tools.ControlPacket.createChangeResolutionEvent(width, height), 0);
   }
 
   private void updateSite(int x, int y) {
+    if (clientController == null) return;
     ByteBuffer byteBuffer = ByteBuffer.allocate(8);
     byteBuffer.putInt(x);
     byteBuffer.putInt(y);
@@ -1223,6 +1466,7 @@ public class SmallView extends ViewOutlineProvider {
   }
 
   private void updateMaxSize() {
+    if (clientController == null) return;
     ByteBuffer byteBuffer = ByteBuffer.allocate(8);
     byteBuffer.putInt(device.smallLength);
     byteBuffer.putInt(device.smallLengthLan);
@@ -1238,8 +1482,8 @@ public class SmallView extends ViewOutlineProvider {
   public int[] getWindowRect() {
     int w = smallView.getRoot().getWidth();
     int h = smallView.getRoot().getHeight();
-    if (w <= 0) w = clientController.getTextureView().getWidth();
-    if (h <= 0) h = clientController.getTextureView().getHeight();
+    if (w <= 0 && clientController != null) w = clientController.getTextureView().getWidth();
+    if (h <= 0 && clientController != null) h = clientController.getTextureView().getHeight();
     return new int[]{smallViewParams.x, smallViewParams.y, w, h};
   }
 
@@ -1247,17 +1491,17 @@ public class SmallView extends ViewOutlineProvider {
   private void setKeyEvent() {
     smallView.editText.setRemoteInputListener(new RemoteInputEditText.RemoteInputListener() {
       @Override public void onCommitText(String text) {
-        clientController.sendLocalInputText(text);
+        if (clientController != null) clientController.sendLocalInputText(text);
       }
       @Override public void onKeyAction(int keyCode) {
-        clientController.sendLocalInputKey(keyCode, 0);
+        if (clientController != null) clientController.sendLocalInputKey(keyCode, 0);
       }
     });
     smallView.editText.setLocalKeyboardMode(device.useLocalKeyboard);
     smallView.editText.setOnKeyListener((v, keyCode, event) -> {
       if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) return false;
       if (event.getAction() == KeyEvent.ACTION_DOWN && smallView.editText.handleSpecialKey(keyCode)) {
-        clientController.handleAction("writeByteBuffer", ControlPacket.createKeyEvent(keyCode, event.getMetaState()), 0);
+        if (clientController != null) clientController.handleAction("writeByteBuffer", ControlPacket.createKeyEvent(keyCode, event.getMetaState()), 0);
         return true;
       }
       return false;

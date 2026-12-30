@@ -58,6 +58,8 @@ public class PerfHud {
   private float dragStartX, dragStartY;
   private int dragBaseX, dragBaseY;
   private boolean inDrag = false;
+  private boolean anchorTopRightMode = false;
+  private int anchorTopPx = 0, anchorRightMarginPx = 0;
   private final int baseMargin;
 
   public PerfHud(Context context) {
@@ -101,7 +103,7 @@ public class PerfHud {
     mask.setClipChildren(true);
     mask.setClipToPadding(true);
     // mask 需盖在小窗 body(elevation=4dp) 之上，否则 HUD 被画面挡住；panelView 自身不加 elevation 保证被 mask 裁剪
-    mask.setElevation(PublicTools.dp2px(12f));
+    mask.setElevation(PublicTools.dp2px(15f)); // 高于小窗列表(4dp)与悬浮胶囊(14dp)，低于菜单弹层(16dp)
     offsetXV = AppData.setting.getPerfHudX();
     offsetYV = AppData.setting.getPerfHudY();
     offsetXH = AppData.setting.getPerfHudHorizontalX();
@@ -366,7 +368,7 @@ public class PerfHud {
     if (windowMode) {
       if (windowW > 0 && windowH > 0) mask.setLayoutParams(buildMaskParams());
     }
-    saveOffset();
+    if (!anchorTopRightMode) saveOffset();
   }
 
   private void doAttach() {
@@ -378,6 +380,7 @@ public class PerfHud {
         mask.addView(panelView, buildPanelParams());
         parent.addView(mask, buildMaskParams());
       } else {
+        panelView.setElevation(PublicTools.dp2px(15f)); // 全屏根容器上不被 bringToFront 的画面/底栏盖掉
         parent.addView(panelView, buildPanelParams());
       }
       parent.removeOnLayoutChangeListener(boundsListener);
@@ -407,6 +410,24 @@ public class PerfHud {
   public void detach() {
     doDetach();
     parent = null;
+  }
+
+  /** 在当前实例内锚定右上角默认落点（随内容宽度动态保持右间距；用户手动拖动后解除锚定，不写入全局位置偏好）。 */
+  public void placeTopRightTransient(int topPx, int rightMarginPx) {
+    anchorTopRightMode = true;
+    anchorTopPx = topPx;
+    anchorRightMarginPx = rightMarginPx;
+    computeAnchorOffsets();
+    if (attached) panelView.setLayoutParams(buildPanelParams());
+  }
+
+  private void computeAnchorOffsets() {
+    int[] b = resolveParentBounds();
+    measureContentWidth();
+    int w = contentWidth > 0 ? contentWidth : panelView.getWidth();
+    int leftPx = Math.max(0, b[0] - w - anchorRightMarginPx);
+    offsetX = lastVertical ? leftPx : (leftPx - (b[0] - w) / 2);
+    offsetY = anchorTopPx - baseMargin;
   }
 
   /** ClientController 推送性能文本；同时感知全局设置变化实时生效。 */
@@ -499,6 +520,7 @@ public class PerfHud {
 
   /** 把 HUD 完整钳制在当前可视父容器内（兼顾竖列与 CENTER_HORIZONTAL 横条两种 gravity），保证任何旋转后都能找到。 */
   private void clampOffset() {
+    if (anchorTopRightMode) computeAnchorOffsets();
     if (panelView.getParent() == null) return;
     int[] b = resolveParentBounds();
     int pw = b[0], ph = b[1];
@@ -535,6 +557,7 @@ public class PerfHud {
           dragBaseY = offsetY;
           return true;
         case MotionEvent.ACTION_MOVE:
+          anchorTopRightMode = false; // 用户一旦手动拖动，解除默认右上锚定
           offsetX = (int) (dragBaseX + event.getRawX() - dragStartX);
           offsetY = (int) (dragBaseY + event.getRawY() - dragStartY);
           // 横条居中 gravity 下 offsetY 同理走统一钳制；拖拽过程也绝不拖出当前屏幕/窗口外

@@ -22,7 +22,7 @@ import top.saymzx.easycontrol.app.entity.Device;
  * 因此游戏全程留在同一块分辨率/DPI 不变的虚拟屏上，断开重连不会回主屏、不会触发 configuration 重建。
  *
  * 虚拟屏生命周期绑定于 holder 进程：Android 在 holder 进程死亡（含 SIGKILL）时会自动回收其虚拟屏，绝不残留孤儿屏。
- * 用户若希望彻底关闭后台保留的游戏，可调用 releaseResidentDisplay()（释放虚拟屏并按需 force-stop 应用）。
+ * 释放虚拟屏与结束 App 彻底解耦：超时/上限淘汰只收回虚拟屏（应用退回主屏继续运行）；仅用户显式点「结束应用」才 force-stop。
  *
  * 所有 ADB 操作均使用独立新建的临时 ADB 连接，在 finally 关闭，绝不占用/干扰投屏主 ADB 连接。
  */
@@ -269,7 +269,7 @@ public final class VdHolderManager {
 
   /**
    * LRU 数量上限控制：新建一块驻留屏前，若当前存活驻留数量已达到上限，按 .active 文件修改时间（最后投屏活跃时间）
-   * 升序挑选最久未投屏的应用淘汰（释放其虚拟屏并 force-stop 彻底结束），为即将新建的屏腾出名额。
+   * 升序挑选最久未投屏的应用淘汰：只释放其驻留虚拟屏（任务退回主屏、绝不 force-stop 应用进程），为新屏腾出名额。
    * 保护当前正被本机投屏会话使用的其它应用不被淘汰。
    */
   private static void evictLruIfNeeded(Adb adb, Device device, String newPkg, int maxCount) throws Exception {
@@ -319,16 +319,16 @@ public final class VdHolderManager {
       if (evicted >= toEvict) break;
       String victimPkg = entry[1];
       if (protecting.contains(victimPkg)) continue;
-      android.util.Log.i("Easycontrol_stream", "LRU evict resident app: " + victimPkg + " to make room for " + newPkg);
+      android.util.Log.i("Easycontrol_stream", "LRU release resident display (app kept alive): " + victimPkg + " to make room for " + newPkg);
       stopHolderProcesses(adb, victimPkg, null);
-      adb.runAdbCmd("am force-stop " + victimPkg + "; rm -f " + stateFile(victimPkg)
+      adb.runAdbCmd("rm -f " + stateFile(victimPkg)
         + " " + stateFile(victimPkg) + ".active " + stateFile(victimPkg) + ".cfg " + logFile(victimPkg));
       evicted++;
     }
   }
 
   /**
-   * 彻底结束后台驻留：释放该包名的常驻虚拟屏（应用在释放时退回主屏），并按需 force-stop 该应用进程。
+   * 释放指定包名的常驻虚拟屏（应用随任务退回主屏继续运行）；仅当 forceStopApp=true（用户显式点「结束应用」）时才 force-stop。
    */
   public static void releaseResidentDisplay(Device device, String pkg, boolean forceStopApp) throws Exception {
     Adb adb = openAdb(device);

@@ -616,7 +616,7 @@ public class DbHelper extends SQLiteOpenHelper {
     d.wakeOnConnect = o.optBoolean("wakeOnConnect", true);
     d.lightOffOnConnect = o.optBoolean("lightOffOnConnect", false);
     d.showNavBarOnConnect = o.optBoolean("showNavBarOnConnect", true);
-    d.changeToFullOnConnect = o.optBoolean("changeToFullOnConnect", false);
+    d.changeToFullOnConnect = o.optBoolean("changeToFullOnConnect", true);
     d.keepWakeOnRunning = o.optBoolean("keepWakeOnRunning", true);
     d.changeResolutionOnRunning = o.optBoolean("changeResolutionOnRunning", false);
     d.dragResize = o.optBoolean("dragResize", false);

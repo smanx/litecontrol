@@ -54,7 +54,10 @@ public class LauncherSmallPanels {
   public static final int S_DESKTOP = 0, S_APP = 1, S_RECENTS = 2;
 
   private final Device device;
-  private final ClientController cc;
+  private ClientController cc;
+  private boolean sessionUnavailable = false;
+  private boolean sessionFailVersionTooLow = false;
+  public Runnable onRequestClose;
   private final FrameLayout host;
   private final android.content.Context ctx;
   private final int panelBg, textMain, textSub;
@@ -72,6 +75,14 @@ public class LauncherSmallPanels {
   private final Map<String, Bitmap> snapshots;
   private final LinearLayout recentsRoot;
   private final RecyclerView recList;
+  private final TextView memSummaryTv;
+  private final Runnable memLoopTask = new Runnable() {
+    @Override public void run() {
+      if (recentsRoot == null || recentsRoot.getVisibility() != View.VISIBLE) return;
+      refreshSmallMem();
+      uiHandler.postDelayed(this, 4000L);
+    }
+  };
   private final RecentsAdapter recAdapter;
   private final LinearLayout recEmpty;
   private final android.os.Handler uiHandler = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -100,7 +111,7 @@ public class LauncherSmallPanels {
     homeTitle.setTextColor(textMain);
     homeTitle.setTextSize(12f);
     homeTitle.setTypeface(Typeface.DEFAULT_BOLD);
-    homeTitle.setPadding(dp(12), dp(6), dp(12), dp(2));
+    homeTitle.setPadding(dp(12), dp(22), dp(12), dp(3));
     homeRoot.addView(homeTitle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
     searchInput = new EditText(ctx);
@@ -170,6 +181,14 @@ public class LauncherSmallPanels {
     LinearLayout.LayoutParams cbLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(26));
     recHeader.addView(clearBtn, cbLp);
     recentsRoot.addView(recHeader, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    memSummaryTv = new TextView(ctx);
+    memSummaryTv.setTextSize(10f);
+    memSummaryTv.setTextColor(textSub);
+    memSummaryTv.setGravity(Gravity.CENTER_VERTICAL);
+    memSummaryTv.setSingleLine(true);
+    memSummaryTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+    memSummaryTv.setPadding(dp(12), 0, dp(8), 0);
+    recentsRoot.addView(memSummaryTv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(20)));
 
     FrameLayout recBody = new FrameLayout(ctx);
     recBody.setClipChildren(false);
@@ -226,14 +245,14 @@ public class LauncherSmallPanels {
     host.addView(recentsRoot, overlayLp());
     homeRoot.setVisibility(View.GONE);
     recentsRoot.setVisibility(View.GONE);
-    cc.getTextureView().addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or_, ob) -> syncOverlaySize());
+    host.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or_, ob) -> syncOverlaySize());
     loadAppsIfNeeded();
   }
 
   private int dp(float v) { return UiTheme.dp(ctx, v); }
 
   private FrameLayout.LayoutParams overlayLp() {
-    View sv = cc.getTextureView();
+    View sv = host;
     int w = sv.getWidth() > 0 ? sv.getWidth() : (sv.getLayoutParams() != null ? sv.getLayoutParams().width : 0);
     int h = sv.getHeight() > 0 ? sv.getHeight() : (sv.getLayoutParams() != null ? sv.getLayoutParams().height : 0);
     if (w <= 0) w = dp(240);
@@ -243,7 +262,7 @@ public class LauncherSmallPanels {
 
   // 覆盖层严格用视频 View 的实际像素宽高，绝不参与 SmallView wrap_content 测量，保证窗口无黑边、底栏不挤出
   private void syncOverlaySize() {
-    View sv = cc.getTextureView();
+    View sv = host;
     int w = sv.getWidth() > 0 ? sv.getWidth() : (sv.getLayoutParams() != null ? sv.getLayoutParams().width : 0);
     int h = sv.getHeight() > 0 ? sv.getHeight() : (sv.getLayoutParams() != null ? sv.getLayoutParams().height : 0);
     if (w <= 0 || h <= 0) return;
@@ -357,11 +376,41 @@ public class LauncherSmallPanels {
     return new int[]{Math.max(dp(88), pw + ix * 2), headerH + it + ph + ib};
   }
 
+  public void attachController(ClientController newCc) {
+    this.cc = newCc;
+    syncOverlaySize();
+    onShow();
+  }
+
+  public void setSessionUnavailable(boolean versionTooLow) {
+    this.sessionUnavailable = true;
+    this.sessionFailVersionTooLow = versionTooLow;
+  }
+
+  private void showSessionUnavailableDialog() {
+    try {
+      top.saymzx.easycontrol.app.ui.UiBottomSheetDialog sheet =
+        new top.saymzx.easycontrol.app.ui.UiBottomSheetDialog(ctx, true)
+          .setTitle(ctx.getString(R.string.ui_launcher_vd_dialog_title))
+          .setCloseVisible(true);
+      TextView body = new TextView(ctx);
+      body.setText(sessionFailVersionTooLow ? R.string.ui_launcher_vd_dialog_msg_version : R.string.ui_launcher_vd_dialog_msg_fail);
+      body.setTextSize(14.5f);
+      body.setTextColor(UiTheme.text(ctx));
+      body.setLineSpacing(0f, 1.25f);
+      int px = UiTheme.dp(ctx, 20f);
+      body.setPadding(px, UiTheme.dp(ctx, 2f), px, UiTheme.dp(ctx, 6f));
+      sheet.setScrollContent(body, 300f);
+      sheet.addButton(ctx.getString(R.string.ui_launcher_vd_dialog_ok), top.saymzx.easycontrol.app.ui.UiBottomSheetDialog.BUTTON_PRIMARY, (Runnable) null);
+      sheet.show();
+    } catch (Exception ignored) {}
+  }
+
   public void onShow() {
     if (homeRoot.getParent() != host) host.addView(homeRoot, overlayLp());
     if (recentsRoot.getParent() != host) host.addView(recentsRoot, overlayLp());
     syncOverlaySize();
-    int st = cc != null ? cc.launcherUiState : S_APP;
+    int st = cc != null ? cc.launcherUiState : S_DESKTOP;
     if (st == S_DESKTOP) showHome();
     else if (st == S_RECENTS) showRecents();
     else showApp();
@@ -370,6 +419,7 @@ public class LauncherSmallPanels {
   }
 
   public void hide() {
+    stopSmallMemLoop();
     if (homeRoot.getParent() == host) host.removeView(homeRoot);
     if (recentsRoot.getParent() == host) host.removeView(recentsRoot);
     homeRoot.setVisibility(View.GONE);
@@ -377,6 +427,7 @@ public class LauncherSmallPanels {
   }
 
   public void showApp() {
+    stopSmallMemLoop();
     homeRoot.setVisibility(View.GONE);
     recentsRoot.setVisibility(View.GONE);
     if (cc != null) cc.launcherUiState = S_APP;
@@ -419,6 +470,7 @@ public class LauncherSmallPanels {
   static final java.util.concurrent.atomic.AtomicLong sTransitionFrameTime = new java.util.concurrent.atomic.AtomicLong(0L);
 
   public void showHome() {
+    stopSmallMemLoop();
     syncOverlaySize();
     recentsRoot.setVisibility(View.GONE);
     homeRoot.setVisibility(View.VISIBLE);
@@ -438,9 +490,41 @@ public class LauncherSmallPanels {
     captureCurrentSnapshot(() -> { if (recentsRoot.getVisibility() == View.VISIBLE) recAdapter.notifyDataSetChanged(); });
     refreshTasks();
     updateRecentsVisibility();
+    uiHandler.removeCallbacks(memLoopTask);
+    refreshSmallMem();
+    uiHandler.postDelayed(memLoopTask, 4000L);
   }
 
-  public void onNavHome() { showHome(); }
+  private void stopSmallMemLoop() { uiHandler.removeCallbacks(memLoopTask); }
+
+  private void refreshSmallMem() {
+    if (device == null) return;
+    String ou = device.getOriginUuid();
+    top.saymzx.easycontrol.app.helper.LauncherMemStats.Snapshot cached =
+      top.saymzx.easycontrol.app.helper.LauncherMemStats.getCached(ou);
+    if (cached != null && memSummaryTv != null) applySmallMem(cached);
+    java.util.List<String> pkgs = new ArrayList<>();
+    synchronized (recentCards) { for (RecentCard c : recentCards) pkgs.add(c.pkg); }
+    top.saymzx.easycontrol.app.helper.LauncherMemStats.fetch(device, pkgs, snap -> {
+      if (snap == null || recentsRoot.getVisibility() != View.VISIBLE) return;
+      applySmallMem(snap);
+    });
+  }
+
+  private void applySmallMem(top.saymzx.easycontrol.app.helper.LauncherMemStats.Snapshot snap) {
+    if (memSummaryTv != null) {
+      memSummaryTv.setTextSize(9.5f);
+      memSummaryTv.setText(ctx.getString(R.string.ui_mem_summary_fmt_compact,
+        top.saymzx.easycontrol.app.helper.LauncherMemStats.formatMem(snap.totalKb),
+        top.saymzx.easycontrol.app.helper.LauncherMemStats.formatMem(snap.usedKb),
+        top.saymzx.easycontrol.app.helper.LauncherMemStats.formatMem(snap.vdAppsKb)));
+    }
+    if (recAdapter != null) {
+      try { recAdapter.notifyItemRangeChanged(0, recentCards.size(), top.saymzx.easycontrol.app.helper.LauncherMemStats.PAYLOAD); } catch (Exception ignored) {}
+    }
+  }
+
+  public void onNavHome() { showHome(); stopSmallMemLoop(); }
 
   public void onNavRecents() {
     if (cc != null && cc.launcherUiState == S_RECENTS) {
@@ -449,18 +533,19 @@ public class LauncherSmallPanels {
   }
 
   public void onNavBack() {
-    int cur = cc != null ? cc.launcherUiState : S_APP;
+    int cur = cc != null ? cc.launcherUiState : S_DESKTOP;
     if (cur == S_RECENTS) {
       if (lastNonRecentsState == S_APP) showApp(); else showHome();
     } else if (cur == S_DESKTOP) {
-      showApp();
+      if (cc != null) showApp(); else if (onRequestClose != null) onRequestClose.run();
     } else {
-      cc.handleAction("buttonBack", null, 0);
+      if (cc != null) cc.handleAction("buttonBack", null, 0);
     }
   }
 
   private void launchApp(String pkg, String name) {
     if (device == null) return;
+    if (sessionUnavailable) { showSessionUnavailableDialog(); return; }
     AppStore.addRecent(device.getOriginUuid(), pkg, name);
     LauncherRecentStore.bump(recentCards, pkg, name);
     if (cc != null) cc.launcherCurrentPkg = pkg;
@@ -685,7 +770,7 @@ public class LauncherSmallPanels {
 
   private void captureCurrentSnapshot(Runnable onDone) {
     String fgPkg = cc != null ? cc.launcherCurrentPkg : "";
-    if (fgPkg == null || fgPkg.isEmpty()) { if (onDone != null) onDone.run(); return; }
+    if (fgPkg == null || fgPkg.isEmpty() || cc == null) { if (onDone != null) onDone.run(); return; }
     View v = cc.getTextureView();
     if (!(v instanceof android.view.SurfaceView) || android.os.Build.VERSION.SDK_INT < 26
         || v.getWidth() <= 0 || v.getHeight() <= 0) { if (onDone != null) onDone.run(); return; }
@@ -833,6 +918,7 @@ public class LauncherSmallPanels {
       row.cardPlaceholder.setTextSize(11f);
 
       row.cardTitle.setText(card.name);
+      top.saymzx.easycontrol.app.helper.LauncherMemStats.bindBadge(row.cardMemText, device.getOriginUuid(), card.pkg, true);
       bindCardIcon(row.cardIcon, row.cardIconLetter, row.cardIconBg, card.pkg, card.name);
       Bitmap snap = snapshots.get(card.pkg);
       if (snap != null && !snap.isRecycled()) {
@@ -903,6 +989,19 @@ public class LauncherSmallPanels {
           break;
       }
       return false;
+    }
+
+    @Override public void onBindViewHolder(@NonNull VH holder, int position, java.util.List<Object> payloads) {
+      if (!payloads.isEmpty() && payloads.contains(top.saymzx.easycontrol.app.helper.LauncherMemStats.PAYLOAD)) {
+        synchronized (recentCards) {
+          if (position < recentCards.size()) {
+            top.saymzx.easycontrol.app.helper.LauncherMemStats.bindBadge(
+              holder.row.cardMemText, device.getOriginUuid(), recentCards.get(position).pkg, true);
+          }
+        }
+        return;
+      }
+      super.onBindViewHolder(holder, position, payloads);
     }
 
     @Override public int getItemCount() {

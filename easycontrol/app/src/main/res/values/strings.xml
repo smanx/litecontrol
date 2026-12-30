@@ -123,10 +123,10 @@
   <string name="device_ppi_hint">留空用本机PPI（当前 %1$d）；调整应用显示大小</string>
   <string name="device_resident_minutes">单应用后台驻留时长</string>
   <string name="device_resident_minutes_unit">分钟</string>
-  <string name="device_resident_minutes_hint">断开后在原虚拟屏保留多久，超时未重连自动释放屏幕并结束应用；0=不驻留（退出即结束），-1=一直保留</string>
+  <string name="device_resident_minutes_hint">断开后在原虚拟屏保留多久，超时仅释放扩展屏、应用退回主屏不强制结束；0=不驻留，-1=一直保留</string>
   <string name="device_resident_max">单应用最大驻留数量</string>
   <string name="device_resident_max_unit">个</string>
-  <string name="device_resident_max_hint">最多同时保留几个单应用后台，超出时淘汰最久未投的；0=不限数量</string>
+  <string name="device_resident_max_hint">最多同时保留几个单应用后台屏，超出时释放最久未投的屏幕（应用退回主屏、不强制关闭）；0=不限数量</string>
   <string name="device_use_local_resolution">本机分辨率/PPI</string>
   <string name="device_clear_resolution">清空分辨率配置</string>
   <string name="device_resolution_scope">分辨率与 PPI 仅对空扩展屏、单应用投屏生效，镜像投屏不生效</string>
@@ -141,7 +141,7 @@
   <string name="device_light_off_on_connect">连接时关闭背光</string>
   <string name="device_light_off_on_connect_detail">连接成功后自动关闭被控端屏幕</string>
   <string name="device_change_to_full_on_connect">默认全屏启动</string>
-  <string name="device_change_to_full_on_connect_detail">开启后在连接成功后直接进入全屏状态</string>
+  <string name="device_change_to_full_on_connect_detail">开启后默认全屏打开；关闭时桌面投屏/镜像默认小窗打开</string>
 
   <string name="device_on_running">运行时操作</string>
   <string name="device_keep_wake_on_running">被控端保持唤醒</string>

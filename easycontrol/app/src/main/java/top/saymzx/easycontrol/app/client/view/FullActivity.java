@@ -998,24 +998,64 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
     bar.setTranslationY(Math.max(minTy, Math.min(maxTy, ty)));
   }
 
+  private boolean fnavCollapseAnimating = false;
+  private float fnavSavedTx = 0f, fnavSavedTy = 0f;
+
+  // 方向规则：只有离右边距离 < 离左边距离才吸到右边，居中或偏左一律优先吸到左边
   private void collapseFnavToEdge() {
-    if (activityFullBinding == null || activityFullBinding.navEdgeHandle.getVisibility() == View.VISIBLE) return;
+    if (activityFullBinding == null || fnavCollapseAnimating) return;
     hideMenu();
+    if (activityFullBinding.navEdgeHandle.getVisibility() == View.VISIBLE) return;
     int rootW = activityFullBinding.getRoot().getWidth(), rootH = activityFullBinding.getRoot().getHeight();
     if (rootW <= 0 || rootH <= 0) return;
-    float cx = activityFullBinding.launcherNavBar.getLeft() + activityFullBinding.launcherNavBar.getWidth() / 2f + activityFullBinding.launcherNavBar.getTranslationX();
-    float cy = activityFullBinding.launcherNavBar.getTop() + activityFullBinding.launcherNavBar.getHeight() / 2f + activityFullBinding.launcherNavBar.getTranslationY();
-    boolean dockLeft = cx < rootW / 2f;
-    activityFullBinding.launcherNavBar.setVisibility(View.GONE);
+
+    final android.widget.LinearLayout bar = activityFullBinding.launcherNavBar;
+    final android.widget.ImageView handle = activityFullBinding.navEdgeHandle;
+    bar.animate().cancel();
+    handle.animate().cancel();
+
+    final float savedTx = bar.getTranslationX(), savedTy = bar.getTranslationY();
+    fnavSavedTx = savedTx; fnavSavedTy = savedTy;
+    final float cx = bar.getLeft() + bar.getWidth() / 2f + savedTx;
+    final float cy = bar.getTop() + bar.getHeight() / 2f + savedTy;
+    float distLeft = cx, distRight = rootW - cx;
+    boolean dockLeft = !(distRight < distLeft);
+
     int hw = UiTheme.dp(this, 16f), hh = UiTheme.dp(this, 41f);
     android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(hw, hh, android.view.Gravity.TOP | android.view.Gravity.START);
     lp.leftMargin = dockLeft ? UiTheme.dp(this, 2f) : Math.max(0, rootW - hw - UiTheme.dp(this, 2f));
     lp.topMargin = Math.max(UiTheme.dp(this, 16f), Math.min(rootH - hh - UiTheme.dp(this, 16f), (int) (cy - hh / 2f)));
-    activityFullBinding.navEdgeHandle.setLayoutParams(lp);
-    activityFullBinding.navEdgeHandle.setRotation(dockLeft ? 0f : 180f);
-    activityFullBinding.navEdgeHandle.setVisibility(View.VISIBLE);
-    activityFullBinding.navEdgeHandle.setAlpha(FHANDLE_ALPHA_ACTIVE);
-    scheduleFnavIdleDim();
+    handle.setLayoutParams(lp);
+    handle.setRotation(dockLeft ? 0f : 180f);
+
+    float hCx = lp.leftMargin + hw / 2f, hCy = lp.topMargin + hh / 2f;
+    float targetTx = hCx - (bar.getLeft() + bar.getWidth() / 2f);
+    float targetTy = hCy - (bar.getTop() + bar.getHeight() / 2f);
+
+    fnavHandler.removeCallbacks(fnavIdleDimTask);
+    fnavCollapseAnimating = true;
+
+    handle.setAlpha(0f);
+    handle.setScaleX(0.55f);
+    handle.setScaleY(0.55f);
+    handle.setVisibility(View.VISIBLE);
+    handle.animate().alpha(FHANDLE_ALPHA_ACTIVE).scaleX(1f).scaleY(1f)
+      .setStartDelay(110L).setDuration(190L).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+
+    bar.animate().translationX(targetTx).translationY(targetTy).scaleX(0.55f).scaleY(0.55f).alpha(0f)
+      .setDuration(250L).setInterpolator(new android.view.animation.PathInterpolator(0.4f, 0f, 0.2f, 1f))
+      .withEndAction(() -> {
+        fnavCollapseAnimating = false;
+        if (activityFullBinding == null) return;
+        bar.setVisibility(View.GONE);
+        bar.setTranslationX(fnavSavedTx);
+        bar.setTranslationY(fnavSavedTy);
+        bar.setScaleX(1f);
+        bar.setScaleY(1f);
+        bar.setAlpha(FNAV_ALPHA_ACTIVE);
+        handle.setAlpha(FHANDLE_ALPHA_ACTIVE);
+        scheduleFnavIdleDim();
+      }).start();
   }
 
   private boolean fnavHandleDragging = false;
@@ -1065,15 +1105,38 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
   }
 
   private void restoreFnavFromEdge() {
-    if (activityFullBinding == null || activityFullBinding.launcherNavBar.getVisibility() == View.VISIBLE) return;
-    activityFullBinding.navEdgeHandle.setVisibility(View.GONE);
-    activityFullBinding.launcherNavBar.setVisibility(View.VISIBLE);
-    activityFullBinding.launcherNavBar.setAlpha(FNAV_ALPHA_ACTIVE);
+    if (activityFullBinding == null) return;
+    final android.widget.LinearLayout bar = activityFullBinding.launcherNavBar;
+    final android.widget.ImageView handle = activityFullBinding.navEdgeHandle;
+    if (bar.getVisibility() == View.VISIBLE && handle.getVisibility() != View.VISIBLE) return;
+
+    fnavCollapseAnimating = false;
+    bar.animate().cancel();
+    handle.animate().cancel();
+
+    android.widget.FrameLayout.LayoutParams hlp = (android.widget.FrameLayout.LayoutParams) handle.getLayoutParams();
+    float hw = UiTheme.dp(this, 16f), hh = UiTheme.dp(this, 41f);
+    float hCx = hlp.leftMargin + hw / 2f, hCy = hlp.topMargin + hh / 2f;
+
+    handle.animate().alpha(0f).scaleX(0.65f).scaleY(0.65f).setDuration(150L)
+      .withEndAction(() -> { handle.setVisibility(View.GONE); handle.setScaleX(1f); handle.setScaleY(1f); }).start();
+
+    applyClampedFnavTranslation(fnavSavedTx, fnavSavedTy);
+    float targetTx = bar.getTranslationX(), targetTy = bar.getTranslationY();
+    float startTx = hCx - (bar.getLeft() + bar.getWidth() / 2f);
+    float startTy = hCy - (bar.getTop() + bar.getHeight() / 2f);
+    applyClampedFnavTranslation(startTx, startTy);
+    float sx0 = bar.getTranslationX(), sy0 = bar.getTranslationY();
+
+    bar.setVisibility(View.VISIBLE);
+    bar.setAlpha(0f);
+    bar.setScaleX(0.78f);
+    bar.setScaleY(0.78f);
+    bar.setTranslationX(sx0);
+    bar.setTranslationY(sy0);
+    bar.animate().translationX(targetTx).translationY(targetTy).alpha(FNAV_ALPHA_ACTIVE).scaleX(1f).scaleY(1f)
+      .setDuration(280L).setInterpolator(new android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)).start();
     scheduleFnavIdleDim();
-    activityFullBinding.launcherNavBar.setAlpha(0f);
-    activityFullBinding.launcherNavBar.setScaleX(0.85f);
-    activityFullBinding.launcherNavBar.setScaleY(0.85f);
-    activityFullBinding.launcherNavBar.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(220L).start();
   }
 
   // 快速切换应用：与设备投屏页 APP 列表同一套展示逻辑（收藏 / 最近运行 / 所有应用 + 关键词筛选）

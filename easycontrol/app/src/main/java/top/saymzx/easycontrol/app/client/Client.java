@@ -125,8 +125,18 @@ public class Client {
         boolean isTempDevice = device.isTempDevice();
         // 启动界面：launcherHosted 由 RemoteLauncherActivity 自行挂载 SurfaceView；重连时优先恢复断线前视图状态
         if (device.launcherHosted) {
-          MyInterface.MyFunctionBoolean lcb = connectCallback != null ? connectCallback : launcherCallbacks.get(device.getOriginUuid());
-          AppData.uiHandler.post(() -> { if (lcb != null) lcb.run(true); });
+          if (device.launcherOpenInSmall) {
+            // 连接成功：优先把视频与控制器原地挂到点击瞬间就弹出的预显示列表小窗里；若无预显示窗才走普通 changeToSmall
+            device.launcherOpenInSmall = false;
+            prewarmTaskSwitchDaemon(device.uuid);
+            AppData.uiHandler.post(() -> {
+              boolean handled = top.saymzx.easycontrol.app.client.view.SmallView.handleBootstrapConnected(device.uuid, clientController);
+              if (!handled) clientController.handleAction("changeToSmall", null, 0);
+            });
+          } else {
+            MyInterface.MyFunctionBoolean lcb = connectCallback != null ? connectCallback : launcherCallbacks.get(device.getOriginUuid());
+            AppData.uiHandler.post(() -> { if (lcb != null) lcb.run(true); });
+          }
         } else {
           Integer savedMode = reconnectViewMode.remove(device.uuid);
           if (savedMode != null && savedMode == 1) clientController.handleAction("changeToMini", null, 0);
@@ -155,14 +165,33 @@ public class Client {
           // 被控端不支持当前编码格式：弹明确提示框，不再叠加扩展屏/通用报错提示
           top.saymzx.easycontrol.app.client.tools.StreamCodecErrorHelper.showCodecUnsupportedDialog(
             host, clientStream.lastCodecError);
-        } else if (device.castMode != top.saymzx.easycontrol.app.entity.CastMode.MIRROR) {
+        } else if (device.castMode != top.saymzx.easycontrol.app.entity.CastMode.MIRROR && !device.launcherHosted) {
           // 非镜像（扩展屏/单应用）失败提示：可能与系统虚拟屏限制、权限或连接异常有关，不绑定特定安卓版本
           AppData.uiHandler.post(() -> android.widget.Toast.makeText(
             AppData.applicationContext, R.string.toast_virtual_display_fail, android.widget.Toast.LENGTH_LONG).show());
         }
         if (device.launcherHosted) {
-          MyInterface.MyFunctionBoolean lcb = connectCallback != null ? connectCallback : launcherCallbacks.get(device.getOriginUuid());
-          AppData.uiHandler.post(() -> { if (lcb != null) lcb.run(false); });
+          if (device.launcherOpenInSmall) {
+            // 小窗连接失败：已弹出的预显示列表小窗原地保留成纯 APP 列表（点 APP 再弹框）；若用户早已关窗则静默不弹新页
+            device.launcherOpenInSmall = false;
+            AppData.uiHandler.post(() -> {
+              boolean handled = top.saymzx.easycontrol.app.client.view.SmallView.handleBootstrapConnectFailed(device.uuid);
+              if (!handled) {
+                try {
+                  android.content.Intent it = new android.content.Intent(AppData.applicationContext,
+                    top.saymzx.easycontrol.app.client.view.RemoteLauncherActivity.class);
+                  it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                  it.putExtra("uuid", device.getOriginUuid());
+                  it.putExtra("launcherListOnly", true);
+                  it.putExtra("launcherVdFailed", true);
+                  AppData.applicationContext.startActivity(it);
+                } catch (Exception ignored) {}
+              }
+            });
+          } else {
+            MyInterface.MyFunctionBoolean lcb = connectCallback != null ? connectCallback : launcherCallbacks.get(device.getOriginUuid());
+            AppData.uiHandler.post(() -> { if (lcb != null) lcb.run(false); });
+          }
         } else if (connectCallback != null) connectCallback.run(false);
       }
       if (loading != null) loading.dismiss();
@@ -480,8 +509,8 @@ public class Client {
       long deadline = System.currentTimeMillis() + maxWaitMs;
       while (System.currentTimeMillis() < deadline) {
         Client client = allClient.get(uuid);
-        if (client == null || client.isClosed) return;
-        if (client.clientPlayer != null) {
+        if (client != null && client.isClosed) return;
+        if (client != null && client.clientPlayer != null) {
           switchApp(uuid, pkg);
           if (onSentUi != null) AppData.uiHandler.post(onSentUi);
           return;

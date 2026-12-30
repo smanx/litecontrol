@@ -58,7 +58,7 @@ public class Device {
   public boolean wakeOnConnect = true;
   public boolean lightOffOnConnect = false;
   public boolean showNavBarOnConnect = true;
-  public boolean changeToFullOnConnect = false;
+  public boolean changeToFullOnConnect = true; // 新建设备默认勾选「默认全屏启动」（旧设备读取数据库原值覆盖）
   public boolean keepWakeOnRunning = true;
   public boolean changeResolutionOnRunning = false;
   // 拖拽自适应：仅扩展屏/单应用生效。开启后虚拟屏分辨率=本机真实分辨率，小窗拖动时实时改虚拟屏分辨率
@@ -111,6 +111,8 @@ public class Device {
   public boolean ephemeral = false;
   // 由 RemoteLauncherActivity 内嵌全屏容器托管：不自动创建小窗/全屏窗口、不弹默认连接 loading、不弹悬浮窗权限引导
   public boolean launcherHosted = false;
+  // 瞬时运行标记（不入库）：配置未开启全屏启动时，桌面投屏会话连接成功后直接进 SmallView 小窗而非全屏 Activity
+  public transient boolean launcherOpenInSmall = false;
   // 设备身份 id：同一设备可有多个投屏实例，每个实例 uuid 不同，但 originUuid 相同（不写数据库）
   public String originUuid = null;
 
