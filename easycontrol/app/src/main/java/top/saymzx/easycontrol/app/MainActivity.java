@@ -450,6 +450,7 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
   private void rebuildActiveSessionCards(List<String> ids, boolean land, String key) {
     binding.activeSessionsContainer.removeAllViews();
     activeCardBindings.clear();
+    lastActiveCardState.clear();
     LinearLayout list = new LinearLayout(this);
     list.setOrientation(LinearLayout.HORIZONTAL);
     android.widget.HorizontalScrollView hsv = new android.widget.HorizontalScrollView(this);
@@ -490,6 +491,7 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     binding.activeSessionsContainer.removeAllViews();
     activeCardsRow = null;
     activeCardBindings.clear();
+    lastActiveCardState.clear();
     activeCardsKey = "";
   }
 
@@ -580,6 +582,9 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     anim.start();
   }
 
+  // 每秒轮询时多数视觉状态并未变化：按状态签名跳过重复的 setText/setBackground（避免每秒无谓重建 drawable）
+  private final java.util.HashMap<String, String> lastActiveCardState = new java.util.HashMap<>();
+
   private void bindActiveCardVisuals(ItemActiveSessionBinding sb, String instanceUuid) {
     Device inst = Client.getDevice(instanceUuid);
     String name = inst != null ? inst.name : getString(R.string.ui_mode_unknown);
@@ -596,6 +601,25 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     top.saymzx.easycontrol.app.client.tools.ClientController cc = Client.getClientController(instanceUuid);
     double mbps = cc != null ? cc.getLiveBitrateMbps() : 0.0;
     String brText = String.format(java.util.Locale.US, "%.1f", mbps) + " Mbps";
+
+    String chipRes = (cc != null && cc.getVideoSize() != null && cc.getVideoSize().first > 0 && cc.getVideoSize().second > 0)
+      ? (cc.getVideoSize().first + "×" + cc.getVideoSize().second) : "…";
+    String chipCodecSig = cc != null ? cc.getLiveCodecDisplayLabel()
+      : (inst != null && "h265".equals(inst.getVideoCodec()) ? "H.265" : "H.264");
+    boolean chipHwSig = cc == null || cc.isLiveHardwareDecoder();
+    boolean launcherSessionSig = inst != null && inst.launcherHosted;
+    int uiStateSig = cc != null ? cc.launcherUiState : -1;
+    String fgPkgSig = (cc != null && cc.launcherCurrentPkg != null) ? cc.launcherCurrentPkg : String.valueOf(Client.getCurrentApp(instanceUuid));
+    // 真实应用图标是异步加载的：图标是否就绪也纳入状态签名，图标到位后下一次轮询会刷新卡片
+    boolean iconReadySig = false;
+    if (launcherSessionSig && cc != null
+        && uiStateSig == top.saymzx.easycontrol.app.client.view.LauncherSmallPanels.S_APP && inst != null) {
+      iconReadySig = top.saymzx.easycontrol.app.helper.LauncherBridge.getCachedIconSync(inst, fgPkgSig) != null;
+    }
+    String stateKey = name + "|" + mode + "|" + modeShort + "|" + appLabel + "|" + brText + "|" + chipRes + "|" + chipCodecSig
+      + "|" + chipHwSig + "|" + launcherSessionSig + "|" + uiStateSig + "|" + fgPkgSig + "|" + iconReadySig;
+    if (stateKey.equals(lastActiveCardState.get(instanceUuid))) return;
+    lastActiveCardState.put(instanceUuid, stateKey);
 
     sb.sessionTitle.setText(!isMirror && mode != top.saymzx.easycontrol.app.entity.CastMode.EXTEND
       && appLabel != null && !appLabel.isEmpty() ? appLabel : name);

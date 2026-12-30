@@ -32,6 +32,8 @@ public class ScrcpyVideoDecoder {
   // 解码模式（0=硬解优先 1=软解优先 2=只硬解 3=只软解），决定 createDecoder 遍历的候选顺序与是否跨类回退
   private final int decodeMode;
   private final Handler playHandler;
+  // 本解码器所属会话的统计对象，多实例互不串扰
+  private final VideoStats stats;
   private int width;
   private int height;
   private final Object lock = new Object();
@@ -41,8 +43,7 @@ public class ScrcpyVideoDecoder {
   // 每渲染一帧回调（用于 FPS 统计，替代 TextureView.onSurfaceTextureUpdated）
   private Runnable frameRenderedListener;
 
-  // 解码耗时采样：ptsUs -> 入队时刻(nanoTime)，仅在性能 HUD 开启时记录，避免每帧 Map 操作与装箱
-  private final Map<Long, Long> decodeStartTime = new ConcurrentHashMap<>();
+  // 解码耗时采样：仅在性能 HUD 开启时记录（无装箱环形缓冲，避免每帧 Map 操作与 Long 装箱）
   private volatile boolean trackDecodeTime = false;
   // 远端编码器 PTS 映射到本机单调时钟，避免直接把“对端开机时间”送给 SurfaceFlinger 导致
   // 每帧打印 "Timestamp seems implausible relative to expectedPresent" 并干扰呈现时序
@@ -72,8 +73,75 @@ public class ScrcpyVideoDecoder {
   private int maxInFlightFrames = IN_FLIGHT_NORMAL;
   private long inFlightTimeoutNs = IN_FLIGHT_NORMAL_TIMEOUT_NS;
   private int inFlightFrames = 0;
-  // queueInputBuffer 的本机时间戳 -> 远端原始视频 PTS，用于出队时对齐音频时钟
-  private final Map<Long, Long> remotePtsByQueuePts = new ConcurrentHashMap<>();
+  // queueInputBuffer 的本机时间戳 -> 远端原始视频 PTS（用于出队时对齐音频时钟）：无装箱环形缓冲
+  private static final int PTS_RING_CAP = 128;
+  private final long[] ptsRingKey = new long[PTS_RING_CAP];
+  private final long[] ptsRingVal = new long[PTS_RING_CAP];
+  private final boolean[] ptsRingUsed = new boolean[PTS_RING_CAP];
+  private int ptsRingNext = 0, ptsRingCount = 0;
+  private final Object ptsRingLock = new Object();
+  // 解码耗时采样环形缓冲：queuePts -> 入队时刻(nanoTime)
+  private final long[] decRingKey = new long[PTS_RING_CAP];
+  private final long[] decRingVal = new long[PTS_RING_CAP];
+  private final boolean[] decRingUsed = new boolean[PTS_RING_CAP];
+  private int decRingNext = 0, decRingCount = 0;
+  private final Object decRingLock = new Object();
+
+  private void putPtsPair(long key, long val) {
+    synchronized (ptsRingLock) {
+      if (ptsRingCount > 96) clearPtsPairsLocked();
+      int idx = ptsRingNext;
+      if (!ptsRingUsed[idx]) ptsRingCount++;
+      ptsRingKey[idx] = key; ptsRingVal[idx] = val; ptsRingUsed[idx] = true;
+      ptsRingNext = (idx + 1) % PTS_RING_CAP;
+    }
+  }
+
+  private long removePtsPair(long key) {
+    synchronized (ptsRingLock) {
+      for (int i = 0; i < PTS_RING_CAP; i++) {
+        if (ptsRingUsed[i] && ptsRingKey[i] == key) {
+          ptsRingUsed[i] = false; ptsRingCount--;
+          return ptsRingVal[i];
+        }
+      }
+    }
+    return Long.MIN_VALUE;
+  }
+
+  private void clearPtsPairs() { synchronized (ptsRingLock) { clearPtsPairsLocked(); } }
+  private void clearPtsPairsLocked() {
+    java.util.Arrays.fill(ptsRingUsed, false);
+    ptsRingNext = 0; ptsRingCount = 0;
+  }
+
+  private void putDecStart(long key, long val) {
+    synchronized (decRingLock) {
+      if (decRingCount > 64) clearDecRingLocked();
+      int idx = decRingNext;
+      if (!decRingUsed[idx]) decRingCount++;
+      decRingKey[idx] = key; decRingVal[idx] = val; decRingUsed[idx] = true;
+      decRingNext = (idx + 1) % PTS_RING_CAP;
+    }
+  }
+
+  private long removeDecStart(long key) {
+    synchronized (decRingLock) {
+      for (int i = 0; i < PTS_RING_CAP; i++) {
+        if (decRingUsed[i] && decRingKey[i] == key) {
+          decRingUsed[i] = false; decRingCount--;
+          return decRingVal[i];
+        }
+      }
+    }
+    return Long.MIN_VALUE;
+  }
+
+  private void clearDecRing() { synchronized (decRingLock) { clearDecRingLocked(); } }
+  private void clearDecRingLocked() {
+    java.util.Arrays.fill(decRingUsed, false);
+    decRingNext = 0; decRingCount = 0;
+  }
 
   public interface AudioClock {
     long getAudioPtsUs();
@@ -141,21 +209,19 @@ public class ScrcpyVideoDecoder {
         if (codec == decodec) {
           // 输入 PTS 已设为送入解码器时的本机时间，出队时即可得到解码排队+解码耗时
           long latUs = System.nanoTime() / 1000L - info.presentationTimeUs;
-          if (latUs >= 0) VideoStats.addQueueLatency(latUs);
+          if (latUs >= 0) stats.addQueueLatency(latUs);
         }
         // 解码耗时：用 pts 取回入队时刻，算送入到解码完成的时间（仅 HUD 开启时记录）
-        if (trackDecodeTime && !decodeStartTime.isEmpty()) {
-          Long start = decodeStartTime.remove(info.presentationTimeUs);
-          if (start != null) {
+        long start = trackDecodeTime ? removeDecStart(info.presentationTimeUs) : Long.MIN_VALUE;
+        if (start != Long.MIN_VALUE) {
             long nowNs = System.nanoTime();
             long costNs = nowNs - start;
             // 过滤静止/断流后补发的陈旧输出：无新帧超过空闲间隔或单帧耗时异常偏大（屏幕静止时
             // 最后一个重复帧的输出回调会拖到下一次刷新才返回，耗时可达秒级），不进入统计。
             if (costNs >= 0 && costNs <= DECODE_SAMPLE_MAX_NS
               && lastQueueInputNs != 0 && nowNs - lastQueueInputNs <= DECODE_IDLE_GAP_NS) {
-              VideoStats.addDecodeSample(costNs / 1000);
+              stats.addDecodeSample(costNs / 1000);
             }
-          }
         }
         // 已重建解码器：旧 codec 的输出直接丢弃，避免混用，也不能动新 codec 的在途计数
         if (codec != decodec) {
@@ -167,23 +233,23 @@ public class ScrcpyVideoDecoder {
       boolean rendered = false;
       try {
         lastOutputNs = System.nanoTime();
-        Long remotePtsObj = remotePtsByQueuePts.remove(info.presentationTimeUs);
+        long remotePtsUs = removePtsPair(info.presentationTimeUs);
         boolean dropped = false;
         boolean allowAvDrop = hasRenderedSinceReset && consecutiveAvDropCount < 3;
         boolean scheduled = false;
         long renderTsNs = 0;
-        if (remotePtsObj != null && AppData.setting != null && AppData.setting.getAvSyncEnabled()) {
+        if (remotePtsUs != Long.MIN_VALUE && AppData.setting != null && AppData.setting.getAvSyncEnabled()) {
           AudioClock clock = audioClock;
           long audioPtsUs = clock != null ? clock.getAudioPtsUs() : Long.MIN_VALUE;
           if (audioPtsUs != Long.MIN_VALUE) {
-            long diffUs = remotePtsObj - audioPtsUs;
-            VideoStats.setLastAvDiffUs(diffUs);
+            long diffUs = remotePtsUs - audioPtsUs;
+            stats.setLastAvDiffUs(diffUs);
             if (diffUs < -LATE_DROP_THRESHOLD_US && allowAvDrop) {
               // 在解码输出端丢帧（而非输入压缩包端丢帧）：参考帧运动补偿已由解码器完成，丢显示不破坏参考链、不花屏
               codec.releaseOutputBuffer(outIndex, false);
               dropped = true;
               consecutiveAvDropCount++;
-              VideoStats.addDroppedFrame();
+              stats.addDroppedFrame();
             } else if (diffUs > EARLY_SCHEDULE_MIN_US) {
               long aheadUs = Math.min(diffUs, MAX_SCHEDULE_AHEAD_US);
               renderTsNs = System.nanoTime() + aheadUs * 1000L;
@@ -211,8 +277,8 @@ public class ScrcpyVideoDecoder {
 
     @Override
     public void onError(@NonNull MediaCodec codec, @NonNull MediaCodec.CodecException e) {
-      VideoStats.addDecodeError();
-      remotePtsByQueuePts.clear();
+      stats.addDecodeError();
+      clearPtsPairs();
       synchronized (lock) {
         if (codec == decodec) {
           inFlightFrames = 0;
@@ -250,7 +316,7 @@ public class ScrcpyVideoDecoder {
   }
 
   public ScrcpyVideoDecoder(int width, int height, String videoCodec, ByteBuffer csd0, ByteBuffer csd1,
-                            Surface surface, Handler playHandler, int decodeMode) throws Exception {
+                            Surface surface, Handler playHandler, int decodeMode, VideoStats stats) throws Exception {
     this.videoCodec = (videoCodec == null) ? "h264" : videoCodec;
     this.decodeMode = decodeMode;
     this.surface = surface;
@@ -259,7 +325,8 @@ public class ScrcpyVideoDecoder {
     this.height = height;
     this.csd0Copy = copyBuffer(csd0);
     this.csd1Copy = copyBuffer(csd1);
-    VideoStats.reset();
+    this.stats = stats != null ? stats : new VideoStats();
+    this.stats.reset();
     createDecoder(this.csd0Copy, this.csd1Copy);
   }
 
@@ -322,8 +389,8 @@ public class ScrcpyVideoDecoder {
       boolean started = false;
       synchronized (lock) {
         inputQueue.clear();
-        decodeStartTime.clear();
-        remotePtsByQueuePts.clear();
+        clearDecRing();
+        clearPtsPairs();
         maxInFlightFrames = tightPipeline ? IN_FLIGHT_LOW_LATENCY : IN_FLIGHT_NORMAL;
         inFlightTimeoutNs = tightPipeline ? IN_FLIGHT_ACQUIRE_TIMEOUT_NS : IN_FLIGHT_NORMAL_TIMEOUT_NS;
         inFlightFrames = 0;
@@ -346,7 +413,7 @@ public class ScrcpyVideoDecoder {
         try { built.decoder.release(); } catch (Throwable ignored) { }
         continue;
       }
-      VideoStats.setDecoder(actualName == null || actualName.isEmpty() ? mime : actualName,
+      stats.setDecoder(actualName == null || actualName.isEmpty() ? mime : actualName,
         hw, codecLabel());
       cachedCodecMeta = codecLabel();
       cachedHwMeta = hw;
@@ -458,8 +525,8 @@ public class ScrcpyVideoDecoder {
         old = decodec;
         decodec = null; // 阻止旧 callback 继续入队
         inputQueue.clear();
-        decodeStartTime.clear();
-        remotePtsByQueuePts.clear();
+        clearDecRing();
+        clearPtsPairs();
         lastQueueInputNs = 0;
         trackDecodeTime = false;
         ptsBaseRemoteUs = Long.MIN_VALUE;
@@ -497,8 +564,8 @@ public class ScrcpyVideoDecoder {
         old = decodec;
         decodec = null;
         inputQueue.clear();
-        decodeStartTime.clear();
-        remotePtsByQueuePts.clear();
+        clearDecRing();
+        clearPtsPairs();
         lastQueueInputNs = 0;
         resetInFlightFramesLocked();
       }
@@ -522,8 +589,8 @@ public class ScrcpyVideoDecoder {
       old = decodec;
       decodec = null;
       inputQueue.clear();
-      decodeStartTime.clear();
-      remotePtsByQueuePts.clear();
+      clearDecRing();
+      clearPtsPairs();
       lastQueueInputNs = 0;
       resetInFlightFramesLocked();
     }
@@ -606,18 +673,16 @@ public class ScrcpyVideoDecoder {
         in.clear();
         in.put(data);
         codec.queueInputBuffer(inIndex, 0, size, queuePtsUs, 0);
-        if (remotePtsByQueuePts.size() > 96) remotePtsByQueuePts.clear();
-        remotePtsByQueuePts.put(queuePtsUs, ptsUs);
+        putPtsPair(queuePtsUs, ptsUs);
         trackDecodeTime = AppData.setting != null && AppData.setting.getPerfHudEnabled();
         if (trackDecodeTime) {
           long nowNs = System.nanoTime();
           long gapNs = lastQueueInputNs == 0 ? 0 : nowNs - lastQueueInputNs;
-          if (gapNs > 200_000_000L) decodeStartTime.clear();
+          if (gapNs > 200_000_000L) clearDecRing();
           lastQueueInputNs = nowNs;
-          if (gapNs == 0 || gapNs <= DECODE_IDLE_GAP_NS) decodeStartTime.put(queuePtsUs, nowNs);
-          if (decodeStartTime.size() > 64) decodeStartTime.clear();
-        } else if (!decodeStartTime.isEmpty()) {
-          decodeStartTime.clear();
+          if (gapNs == 0 || gapNs <= DECODE_IDLE_GAP_NS) putDecStart(queuePtsUs, nowNs);
+        } else if (decRingCount > 0) {
+          clearDecRing();
         }
         return true;
       } catch (Exception ignored) {
@@ -633,8 +698,8 @@ public class ScrcpyVideoDecoder {
       old = decodec;
       decodec = null;
       inputQueue.clear();
-      decodeStartTime.clear();
-      remotePtsByQueuePts.clear();
+      clearDecRing();
+      clearPtsPairs();
       lastQueueInputNs = 0;
       trackDecodeTime = false;
       resetInFlightFramesLocked();

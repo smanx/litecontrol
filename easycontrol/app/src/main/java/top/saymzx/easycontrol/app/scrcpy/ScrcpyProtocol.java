@@ -53,6 +53,8 @@ public final class ScrcpyProtocol {
     public int size;
     // 视频帧接收时刻（nanoTime），用于低延迟排队判断
     public long enqueueTimeNs;
+    // 帧缓冲复用槽位引用（音频帧复用池用，调用方自行管理生命周期）
+    public Object tag;
     public boolean isConfig() { return (ptsAndFlags & PACKET_FLAG_CONFIG) != 0; }
     public boolean isKeyFrame() { return (ptsAndFlags & PACKET_FLAG_KEY_FRAME) != 0; }
     public boolean isSession() { return (ptsAndFlags & PACKET_FLAG_SESSION) != 0; }
@@ -102,6 +104,14 @@ public final class ScrcpyProtocol {
                                        int screenWidth, int screenHeight, float pressure,
                                        int actionButton, int buttons) {
     ByteBuffer b = ByteBuffer.allocate(1 + 1 + 8 + 4 + 4 + 2 + 2 + 2 + 4 + 4);
+    return injectTouchInto(b, action, pointerId, x, y, screenWidth, screenHeight, pressure, actionButton, buttons);
+  }
+
+  // 写入调用方复用缓冲区（触控移动高频路径用，避免每个 move 事件 new ByteBuffer）
+  public static ByteBuffer injectTouchInto(ByteBuffer b, int action, long pointerId, int x, int y,
+                                           int screenWidth, int screenHeight, float pressure,
+                                           int actionButton, int buttons) {
+    b.clear();
     b.put((byte) TYPE_INJECT_TOUCH_EVENT);
     b.put((byte) action);
     b.putLong(pointerId);

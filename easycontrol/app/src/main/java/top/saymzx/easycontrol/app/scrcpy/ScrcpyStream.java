@@ -45,6 +45,10 @@ public class ScrcpyStream {
   private static final int VIDEO_DIRECT_RECV_BUFFER = 64 * 1024;
   private static final int AUDIO_DIRECT_RECV_BUFFER = 8 * 1024;
   private static final int CONTROL_DIRECT_RECV_BUFFER = 4 * 1024;
+  // 记住直连 TCP 失败的设备（模拟器/NAT/端口转发等）：首次失败后下次直接走 ADB 隧道，
+  // 避免每次连接都白等 800~1800ms 的直连超时；直连成功则清除记录
+  private static final java.util.Set<String> DIRECT_FAILED_DEVICES =
+    java.util.concurrent.ConcurrentHashMap.newKeySet();
   // 非 final：旋转导致 session meta 尺寸变化时同步更新，保证触摸坐标换算用实际画面尺寸
   public volatile int videoWidth;
   public volatile int videoHeight;
@@ -64,7 +68,7 @@ public class ScrcpyStream {
 
   public top.saymzx.easycontrol.app.adb.Adb getAdb() { return adb; }
 
-  public boolean isClosed = false;
+  public volatile boolean isClosed = false;
   public final String startAppPackage;
   // 连接前被控端物理屏是否处于点亮状态（mWakefulness=Awake）。
   // 用于“连接时关闭背光”：本来已熄屏且要求息屏时，不再预唤醒/不再点亮，并避免服务端 cleanUp 反向点亮。
@@ -175,12 +179,34 @@ public class ScrcpyStream {
     // 仅凭 mWakefulness=Awake 不够（scrcpy 关背光后可能是 Awake + SurfaceFlinger powerMode=Off），
     // 同时读取主屏 powerMode；部分机型没有该行时回退到 Wakefulness 判断。
     boolean screenOnBefore = true;
+    String remoteSdkValue = null;
     try {
-      String state = adb.runAdbCmd(
-        "dumpsys power | grep -m1 mWakefulness=; dumpsys SurfaceFlinger | grep -A4 'internal, primary' | grep powerMode");
-      if (state != null) {
-        boolean awake = state.contains("mWakefulness=Awake");
-        screenOnBefore = state.contains("powerMode=") ? (awake && state.contains("powerMode=On")) : awake;
+      // 合并 屏幕状态 + 远端 SDK + 启动时间戳 为一次 shell 往返（原先 3 次串行，直接拉长首屏时间）
+      String info = adb.runAdbCmd(
+        "echo \"SDK=$(getprop ro.build.version.sdk)\"; "
+          + "echo \"DATE=$(date '+%m-%d %H:%M:%S.%N')\"; "
+          + "echo \"PWR=$(dumpsys power | grep -m1 mWakefulness=)\"; "
+          + "echo \"SF=$(dumpsys SurfaceFlinger | grep -A4 'internal, primary' | grep -m1 powerMode)\"");
+      if (info != null) {
+        boolean pwrAwake = false;
+        boolean hasSf = false;
+        boolean sfAwake = false;
+        for (String raw : info.split("\n")) {
+          String line = raw.trim();
+          if (line.startsWith("SDK=")) remoteSdkValue = line.substring(4).trim();
+          else if (line.startsWith("DATE=")) {
+            String st = line.substring(5).trim();
+            if (!st.isEmpty()) serverLaunchStamp = st;
+          } else if (line.startsWith("PWR=")) {
+            pwrAwake = line.contains("mWakefulness=Awake");
+          } else if (line.startsWith("SF=")) {
+            if (line.contains("powerMode=")) {
+              hasSf = true;
+              sfAwake = line.contains("powerMode=On");
+            }
+          }
+        }
+        screenOnBefore = hasSf ? (pwrAwake && sfAwake) : pwrAwake;
       }
     } catch (Exception ignored) {
     }
@@ -317,7 +343,9 @@ public class ScrcpyStream {
     // - 本机键盘模式但被控 Android 10/11，或非镜像默认远端键盘：local，让键盘在当前 display 本地显示（单应用虚拟屏可见）；
     // - 镜像默认远端键盘：不传，保持原生默认行为。Android <10 不支持策略则不传。
     try {
-      int sdk = Integer.parseInt(adb.runAdbCmd("getprop ro.build.version.sdk").trim());
+      int sdk = remoteSdkValue != null && !remoteSdkValue.isEmpty()
+        ? Integer.parseInt(remoteSdkValue)
+        : Integer.parseInt(adb.runAdbCmd("getprop ro.build.version.sdk").trim());
       this.remoteSdk = sdk;
       // 非镜像（单应用/扩展屏）的 display_ime_policy 恒为 local（0）：保证远端键盘稳定画在当前虚拟屏里，
       // 本机键盘模式下的远端键盘压制改由无界面 ADB Keyboard 承担，避免 ColorOS 上切 hide 后 getDisplayImePolicy 恒为 0 导致策略残留错乱。
@@ -335,18 +363,15 @@ public class ScrcpyStream {
     } catch (Exception ignored) {}
     // 用持续 shell 写入启动（保持 shell 连接打开，server 才能存活），这是本项目验证过的方式
     serverShell = adb.getShell();
-    try {
-      // 毫秒级时间戳（与 logcat -v time 的 MM-DD HH:MM:SS.mmm 对齐前 19 位），避免多实例同秒启动时虚拟屏日志归属混淆
-      String st = adb.runAdbCmd("date '+%m-%d %H:%M:%S.%N'");
-      if (st != null) serverLaunchStamp = st.trim();
-    } catch (Exception ignored) { }
+    // 毫秒级启动时间戳已在前面合并命令里随 SDK/屏幕状态一次取回，直接使用即可
     serverShell.write(ByteBuffer.wrap((cmd.toString() + " \n").getBytes()));
 
     // 4. 等待 server 起来并接受三个连接（server 接受顺序：video, audio, control）
     // 直连 TCP：主控端直接连接被控端 IP 的 directPort，绕开 adbd/ADB 协议中转；
     // 若直连不可达（模拟器 NAT、端口转发环境等），自动回退到 localabstract ADB 隧道。
     // 服务端同时监听两种入口，按连接先后接受，因此混合/回退都能工作。
-    if (useDirect) {
+    String directKey = device.address + ":" + device.adbPort;
+    if (useDirect && !DIRECT_FAILED_DEVICES.contains(directKey)) {
       String host = top.saymzx.easycontrol.app.helper.PublicTools.getIp(device.address);
       ByteStream v = null;
       ByteStream a = null;
@@ -357,10 +382,12 @@ public class ScrcpyStream {
         android.util.Log.i("Easycontrol_stream", "direct tcp unavailable, fallback to adb tunnel: " + e.getMessage());
       }
       if (v == null) {
+        DIRECT_FAILED_DEVICES.add(directKey);
         v = connectWithRetry(VIDEO_HIGH_WATER);
         a = withAudio ? connectWithRetry(AUDIO_HIGH_WATER, audioAdb) : null;
         c = connectWithRetry(0, controlAdb);
       } else {
+        DIRECT_FAILED_DEVICES.remove(directKey);
         if (withAudio) {
           try {
             a = connectDirectWithRetry(host, directPort, AUDIO_DIRECT_RECV_BUFFER, 800);
@@ -383,10 +410,6 @@ public class ScrcpyStream {
       // control 走独立 ADB 连接，与 video/audio 物理隔离
       controlStream = connectWithRetry(0, controlAdb);
     }
-    if (sendDummyByte) {
-      videoStream.readByteArray(1); // 握手探测字节（若开启）
-    }
-
     // 5. 读设备元信息：64 字节设备名（UTF-8，0 填充）
     byte[] deviceName = videoStream.readByteArray(64).array();
 
@@ -412,9 +435,6 @@ public class ScrcpyStream {
     if (audioStream instanceof SocketByteStream) ((SocketByteStream) audioStream).setReadTimeout(0);
     if (controlStream instanceof SocketByteStream) ((SocketByteStream) controlStream).setReadTimeout(0);
   }
-
-  // 本项目不发送 dummy byte（send_dummy_byte=false），置 false
-  private static final boolean sendDummyByte = false;
 
   // 视频流接收侧背压水位：读取线程阻塞在解码时，超过该字节数即挂起 ADB OKAY，
   // 让服务端编码/发送阻塞（由系统丢帧）。参照 1.5.7 的直接 TCP 背压，不再用大缓冲兜底，
@@ -491,6 +511,12 @@ public class ScrcpyStream {
       videoWidth = width;
       videoHeight = height;
     }
+  }
+
+  // 控制通道写侧是否已排空（调用方可据此安全复用刚写入的缓冲区）
+  public boolean isControlDrained() {
+    ByteStream cs = controlStream;
+    return cs == null || cs.isSinkEmpty();
   }
 
   public void writeControl(ByteBuffer data) throws Exception {

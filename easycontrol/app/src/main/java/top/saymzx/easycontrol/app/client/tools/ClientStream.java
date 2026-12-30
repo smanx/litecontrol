@@ -20,7 +20,7 @@ import top.saymzx.easycontrol.app.scrcpy.ScrcpyProtocol;
 import top.saymzx.easycontrol.app.scrcpy.ScrcpyStream;
 
 public class ClientStream {
-  private boolean isClose = false;
+  private volatile boolean isClose = false;
   private boolean connectDirect = false;
   private Adb adb;
   private Socket mainSocket;
@@ -35,6 +35,7 @@ public class ClientStream {
   // scrcpy 后端
   private ScrcpyStream scrcpyStream;
   public ScrcpyStream getScrcpyStream() { return scrcpyStream; }
+  public Adb getAdb() { return adb; }
   // 非 null 表示已判定被控端不支持所选编码（值为请求的编码 h264/h265/av1），供 Client 展示明确提示框
   public volatile String lastCodecError = null;
   private volatile String connectStartStamp = "";
@@ -189,8 +190,27 @@ public class ClientStream {
     return ScrcpyProtocol.injectTouch(action, pointerId, x, y, w, h, pressure, actionButton, 0);
   }
 
+  // 编码到调用方提供的复用缓冲区；返回 null 表示当前不可发送
+  public ByteBuffer encodeTouchInto(ByteBuffer dst, int action, long pointerId, float nx, float ny) {
+    if (scrcpyStream == null || dst == null) return null;
+    int w = scrcpyStream.videoWidth;
+    int h = scrcpyStream.videoHeight;
+    if (w <= 0 || h <= 0) return null;
+    int x = Math.round(nx * w);
+    int y = Math.round(ny * h);
+    float pressure = (action == android.view.MotionEvent.ACTION_UP) ? 0f : 1f;
+    int actionButton = (action == android.view.MotionEvent.ACTION_DOWN
+      || action == android.view.MotionEvent.ACTION_UP)
+      ? android.view.MotionEvent.BUTTON_PRIMARY : 0;
+    return ScrcpyProtocol.injectTouchInto(dst, action, pointerId, x, y, w, h, pressure, actionButton, 0);
+  }
+
   public void writeScrcpyControl(ByteBuffer data) throws Exception {
     if (scrcpyStream != null) scrcpyStream.writeControl(data);
+  }
+
+  public boolean isControlDrained() {
+    return scrcpyStream == null || scrcpyStream.isControlDrained();
   }
 
   // 把旧的 ControlPacket 命令翻译成 scrcpy control 消息

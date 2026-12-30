@@ -34,7 +34,7 @@ import top.saymzx.easycontrol.app.ui.UiTheme;
 public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity implements SensorEventListener {
   @Override protected boolean useSoftUiSystemBars() { return false; }
   @Override protected boolean recreateOnThemeChange() { return false; }
-  private boolean isClose = false;
+  private volatile boolean isClose = false;
   private Device device;
   private ClientController clientController;
   private ActivityFullBinding activityFullBinding;

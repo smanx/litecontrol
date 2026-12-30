@@ -103,7 +103,9 @@ public class AdbTools {
     Thread t = new Thread(() -> {
       Adb adb = null;
       try {
-        adb = connectADB(device);
+        // 使用独立 ADB 连接：共享连接由 AdbTools 缓存统一管理，不能在本方法 finally 里关闭，
+        // 否则会连带关闭其他模块正在复用的共享连接（TCP 设备下表现为投屏/控制流被意外断开）
+        adb = newAdb(device);
         // jar 大小一致则复用不重推（tmp->mv 原子替换，避免覆盖正在运行的共享 jar）
         String jarPath = "/data/local/tmp/easycontrol_applist_helper.jar";
         byte[] jarBytes;

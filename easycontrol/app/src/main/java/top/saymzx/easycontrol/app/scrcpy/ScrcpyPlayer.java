@@ -64,6 +64,22 @@ public class ScrcpyPlayer {
   private final Thread controlThread;
   private Surface currentVideoSurface;
   private boolean surfaceLost = false;
+  // 本会话独立的视频统计（多实例并发时互不覆盖）
+  private final VideoStats videoStats = new VideoStats();
+  public VideoStats getVideoStats() { return videoStats; }
+
+  // 音频帧槽位复用池：raw PCM 每 20ms 一帧，避免每帧 new byte[12]/byte[size]/Frame 造成持续 GC
+  private static final int AUDIO_SLOT_POOL_SIZE = 6;
+  private final java.util.concurrent.ArrayBlockingQueue<AudioSlot> audioSlots =
+    new java.util.concurrent.ArrayBlockingQueue<>(AUDIO_SLOT_POOL_SIZE);
+  private static final class AudioSlot {
+    final byte[] meta = new byte[12];
+    final ByteBuffer metaBuf = ByteBuffer.wrap(meta);
+    byte[] data = new byte[16 * 1024];
+    ByteBuffer dataBuf = ByteBuffer.wrap(data);
+    final ScrcpyProtocol.Frame frame = new ScrcpyProtocol.Frame();
+    AudioSlot() { frame.tag = this; }
+  }
 
   // 视频帧头复用缓冲（仅视频线程使用）
   private final ByteBuffer videoHeaderBuf = ByteBuffer.wrap(new byte[12]);
@@ -171,8 +187,9 @@ public class ScrcpyPlayer {
     ByteBuffer csd0 = ByteBuffer.wrap(firstVideo.data, 0, firstVideo.size);
     videoDecoder = new ScrcpyVideoDecoder(stream.videoWidth, stream.videoHeight,
       ScrcpyProtocol.videoCodecName(stream.videoCodecId), csd0, null, videoSurface, playHandler,
-      stream.videoDecodeMode);
+      stream.videoDecodeMode, videoStats);
     ClientController frameController = Client.getClientController(uuid);
+    if (frameController != null) frameController.setVideoStats(videoStats);
     videoDecoder.setOnFrameRendered(() -> {
       videoRenderedFrames.incrementAndGet();
       if (frameController != null) frameController.onVideoFrameRendered();
@@ -319,7 +336,7 @@ public class ScrcpyPlayer {
               lastAvCatchUpMs = nowMs;
               android.util.Log.w("Easycontrol_perf", "AV catch-up reached 1.5s cap, resume normal decoding");
             } else {
-              VideoStats.addDroppedFrame();
+              videoStats.addDroppedFrame();
               continue;
             }
           }
@@ -337,7 +354,7 @@ public class ScrcpyPlayer {
               avCatchUpLastReqMs = nowMs;
               avCatchUpResetCount = 1;
               lastAvCatchUpMs = nowMs;
-              VideoStats.addDroppedFrame();
+              videoStats.addDroppedFrame();
               sendControl(ScrcpyProtocol.resetVideo());
               continue;
             }
@@ -349,7 +366,7 @@ public class ScrcpyPlayer {
         // 解码器刚重建或已请求 resetVideo：未等到 IDR 关键帧前丢弃 P 帧，防止断参考链输入卡死硬解器
         boolean waitingKf = videoDecoder.isWaitingForKeyFrame();
         if (waitingKf && !f.isKeyFrame()) {
-          VideoStats.addDroppedFrame();
+          videoStats.addDroppedFrame();
           // 静态屏幕下编码器无新帧不会主动产 IDR：等待关键帧超 1.2s 仍未恢复则节流补发 resetVideo 索要关键帧
           long nowMs = System.currentTimeMillis();
           if (nowMs - lastKeyRetryMs > 1200L) {
@@ -391,30 +408,80 @@ public class ScrcpyPlayer {
     }
   }
 
+  private AudioSlot acquireAudioSlot() {
+    AudioSlot s = audioSlots.poll();
+    return s != null ? s : new AudioSlot();
+  }
+
+  private void recycleAudioFrame(ScrcpyProtocol.Frame f) {
+    if (f != null && f.tag instanceof AudioSlot) audioSlots.offer((AudioSlot) f.tag);
+  }
+
+  // 读一帧音频到复用槽位：头部/负载缓冲与 Frame 对象全程复用，消除每帧分配
+  private void readFrameInto(ByteStream bs, AudioSlot slot) throws Exception {
+    bs.readInto(slot.meta, 0, 12);
+    slot.metaBuf.clear();
+    long ptsAndFlags = ScrcpyProtocol.readFrameMeta(slot.metaBuf);
+    int size = ScrcpyProtocol.getPacketSize(slot.metaBuf);
+    if (size < 0 || size > (16 << 20)) throw new java.io.IOException("invalid audio packet size: " + size);
+    if (size > slot.data.length) {
+      slot.data = new byte[Math.max(size, Math.min(16 << 20, slot.data.length * 2))];
+      slot.dataBuf = ByteBuffer.wrap(slot.data);
+    }
+    bs.readInto(slot.data, 0, size);
+    slot.dataBuf.clear();
+    slot.dataBuf.limit(size);
+    ScrcpyProtocol.Frame f = slot.frame;
+    f.ptsAndFlags = ptsAndFlags;
+    f.data = slot.data;
+    f.dataBuffer = slot.dataBuf;
+    f.size = size;
+  }
+
   private void audioReceiveLoop() {
     boolean raw = audioDecoder != null && audioDecoder.isRaw();
     try {
       while (!closed && !Thread.interrupted()) {
-        ScrcpyProtocol.Frame f = readFrame(stream.audioStream);
-        if (f.isConfig()) continue;
+        AudioSlot slot = acquireAudioSlot();
+        ScrcpyProtocol.Frame f;
+        try {
+          readFrameInto(stream.audioStream, slot);
+          f = slot.frame;
+        } catch (Exception e) {
+          recycleAudioFrame(slot.frame);
+          throw e;
+        }
+        if (f.isConfig()) { recycleAudioFrame(f); continue; }
         if (raw) {
           // raw PCM 低延迟：队列满时丢弃最老的帧，只保留最新的，避免延迟累积。
           // 接收线程全速排空上游无界缓冲，音频延迟被钳制在容量对应的时长内。
           if (!rawAudioQueue.offer(f)) {
-            rawAudioQueue.poll();       // 丢最老
-            rawAudioQueue.offer(f);     // 放最新
+            recycleAudioFrame(rawAudioQueue.poll()); // 丢最老
+            rawAudioQueue.offer(f);                  // 放最新
           }
           continue;
         }
         // 编码模式：丢弃积压只留最新（每帧独立可解码）
         int backlog = stream.audioStream.getSize();
-        while (backlog > 12 + f.data.length && !closed && !Thread.interrupted()) {
-          ScrcpyProtocol.Frame next = readFrame(stream.audioStream);
-          if (next.isConfig()) continue;
-          f = next;
+        while (backlog > 12 + f.size && !closed && !Thread.interrupted()) {
+          AudioSlot nextSlot = acquireAudioSlot();
+          try {
+            readFrameInto(stream.audioStream, nextSlot);
+          } catch (Exception e) {
+            recycleAudioFrame(nextSlot.frame);
+            throw e;
+          }
+          if (nextSlot.frame.isConfig()) {
+            recycleAudioFrame(nextSlot.frame);
+            backlog = stream.audioStream.getSize();
+            continue;
+          }
+          recycleAudioFrame(f);
+          f = nextSlot.frame;
           backlog = stream.audioStream.getSize();
         }
         synchronized (audioLock) {
+          if (latestAudioFrame != null) recycleAudioFrame(latestAudioFrame);
           latestAudioFrame = f;
           audioLock.notifyAll();
         }
@@ -443,7 +510,12 @@ public class ScrcpyPlayer {
             latestAudioFrame = null;
           }
         }
-        audioDecoder.decode(ByteBuffer.wrap(f.data), f.pts());
+        try {
+          ByteBuffer payload = f.dataBuffer != null ? f.dataBuffer : ByteBuffer.wrap(f.data);
+          audioDecoder.decode(payload, f.pts());
+        } finally {
+          recycleAudioFrame(f);
+        }
       }
     } catch (InterruptedException ignored) {
     } catch (Exception e) {
@@ -493,7 +565,7 @@ public class ScrcpyPlayer {
     return t;
   }
 
-  // 保留原始 readFrame（音频用）
+  // 读首帧（音频 config 帧等一次性场景）使用
   private ScrcpyProtocol.Frame readFrame(ByteStream bs) throws Exception {
     byte[] metaBytes = bs.readByteArray(12).array();
     ByteBuffer meta = ByteBuffer.wrap(metaBytes);
@@ -503,6 +575,7 @@ public class ScrcpyPlayer {
     ScrcpyProtocol.Frame f = new ScrcpyProtocol.Frame();
     f.ptsAndFlags = ptsAndFlags;
     f.data = data;
+    f.dataBuffer = ByteBuffer.wrap(data);
     f.size = data.length;
     return f;
   }
@@ -541,12 +614,12 @@ public class ScrcpyPlayer {
         long outFrames = videoRenderedFrames.getAndSet(0);
         double inFps = elapsed > 0 ? inFrames * 1000.0 / elapsed : 0;
         double outFps = elapsed > 0 ? outFrames * 1000.0 / elapsed : 0;
-        long avDiffUs = VideoStats.getLastAvDiffUs();
+        long avDiffUs = videoStats.getLastAvDiffUs();
         double avDiffMs = avDiffUs == Long.MIN_VALUE ? Double.NaN : avDiffUs / 1000.0;
         android.util.Log.i("Easycontrol_perf", String.format(java.util.Locale.ROOT,
           "inFps=%.1f outFps=%.1f mbps=%.2f decodeMs=%d q=%d decQ=%s dropped=%d avDiff=%.1fms",
-          inFps, outFps, lastMbps, VideoStats.getDecodeLatencyMs(), stream.videoStream != null ? stream.videoStream.getSize() : -1,
-          VideoStats.takeQueueLatencyStats(), VideoStats.getDroppedFrames(), avDiffMs));
+          inFps, outFps, lastMbps, videoStats.getDecodeLatencyMs(), stream.videoStream != null ? stream.videoStream.getSize() : -1,
+          videoStats.takeQueueLatencyStats(), videoStats.getDroppedFrames(), avDiffMs));
         final double mbps = lastMbps;
         AppData.uiHandler.post(() -> {
           ClientController cc = Client.getClientController(uuid);
@@ -563,8 +636,12 @@ public class ScrcpyPlayer {
     closed = true;
     playThread.quitSafely();
     if (audioPlayThread != null) audioPlayThread.quitSafely();
-    rawAudioQueue.clear();
-    synchronized (audioLock) { audioLock.notifyAll(); }
+    ScrcpyProtocol.Frame leftover;
+    while ((leftover = rawAudioQueue.poll()) != null) recycleAudioFrame(leftover);
+    synchronized (audioLock) {
+      if (latestAudioFrame != null) { recycleAudioFrame(latestAudioFrame); latestAudioFrame = null; }
+      audioLock.notifyAll();
+    }
     if (videoDecoder != null) videoDecoder.release();
     if (audioDecoder != null) audioDecoder.release();
     // 断开时的亮屏/锁屏由 Client.close() 用独立 ADB 连接统一处理（见“断开时操作”配置），

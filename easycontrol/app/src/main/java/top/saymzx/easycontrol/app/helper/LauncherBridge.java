@@ -18,9 +18,15 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+
 import top.saymzx.easycontrol.app.BuildConfig;
 import top.saymzx.easycontrol.app.R;
 import top.saymzx.easycontrol.app.adb.Adb;
+import top.saymzx.easycontrol.app.buffer.BufferStream;
 import top.saymzx.easycontrol.app.client.tools.AdbTools;
 import top.saymzx.easycontrol.app.entity.AppData;
 import top.saymzx.easycontrol.app.entity.Device;
@@ -33,7 +39,11 @@ import top.saymzx.easycontrol.app.entity.Device;
  */
 public final class LauncherBridge {
   private static final String HELPER_CLASS = "top.saymzx.easycontrol.server.helper.LauncherHostHelper";
-  private static String pushedJarPath = null;
+  // 每台设备各自一条常驻 helper 守护（按 originUuid 隔离），不再用全局静态 pushedJarPath（多设备时会误判已推送）
+  private static final java.util.concurrent.ConcurrentHashMap<String, HelperDaemon> HELPER_DAEMONS =
+    new java.util.concurrent.ConcurrentHashMap<>();
+  private static byte[] helperJarBytes;
+  private static int helperJarSize = -1;
 
   public static final class AppItem {
     public String pkg;
@@ -56,8 +66,14 @@ public final class LauncherBridge {
 
   private static final java.util.concurrent.ConcurrentHashMap<String, List<AppItem>> APPS_MEM =
     new java.util.concurrent.ConcurrentHashMap<>();
-  private static final java.util.concurrent.ConcurrentHashMap<String, Bitmap> ICONS_MEM =
-    new java.util.concurrent.ConcurrentHashMap<>();
+  // 图标内存缓存限容（LRU）：应用很多时避免 Bitmap 常驻导致内存持续增长
+  private static final int ICON_MEM_MAX_KB = 12 * 1024;
+  private static final android.util.LruCache<String, Bitmap> ICONS_MEM =
+    new android.util.LruCache<String, Bitmap>(ICON_MEM_MAX_KB) {
+      @Override protected int sizeOf(String key, Bitmap value) {
+        return Math.max(1, value.getByteCount() / 1024);
+      }
+    };
 
   private static final java.util.concurrent.ConcurrentHashMap<String, Integer> SDK_MEM =
     new java.util.concurrent.ConcurrentHashMap<>();
@@ -335,7 +351,28 @@ public final class LauncherBridge {
     StringBuilder sb = new StringBuilder();
     for (AppItem a : apps) sb.append(a.pkg).append(':').append(a.ver).append(';');
     File base = ctx.getDir("remote_app_icons", Context.MODE_PRIVATE);
-    return new File(base, Integer.toHexString((device.getOriginUuid() + "|" + sb).hashCode()));
+    File devDir = new File(base, "d_" + Integer.toHexString(device.getOriginUuid().hashCode()));
+    return new File(devDir, "v_" + Integer.toHexString(sb.toString().hashCode()));
+  }
+
+  private static void deleteRecursive(File f) {
+    if (f == null) return;
+    File[] children = f.listFiles();
+    if (children != null) for (File c : children) deleteRecursive(c);
+    f.delete();
+  }
+
+  // 同设备目录下只保留当前版本对应的图标目录，清理历史版本遗留目录，避免磁盘持续膨胀
+  private static void cleanupOldIconDirs(File currentDir) {
+    try {
+      File parent = currentDir.getParentFile();
+      if (parent == null) return;
+      File[] siblings = parent.listFiles();
+      if (siblings == null) return;
+      for (File f : siblings) {
+        if (f.isDirectory() && !f.getName().equals(currentDir.getName())) deleteRecursive(f);
+      }
+    } catch (Throwable ignored) {}
   }
 
   public static void fetchIcons(Device device, List<String> pkgs, File cacheDir, IconsCallback cb) {
@@ -343,6 +380,7 @@ public final class LauncherBridge {
       Map<String, Bitmap> map = new HashMap<>();
       try {
         cacheDir.mkdirs();
+        cleanupOldIconDirs(cacheDir);
         List<String> missing = new ArrayList<>();
         String memPrefix = device.getOriginUuid() + "|";
         for (String pkg : pkgs) {
@@ -352,42 +390,29 @@ public final class LauncherBridge {
           if (f.exists() && f.length() > 0) {
             Bitmap b = BitmapFactory.decodeFile(f.getAbsolutePath());
             if (b != null) { map.put(pkg, b); ICONS_MEM.put(memPrefix + pkg, b); }
+            else missing.add(pkg);
           } else missing.add(pkg);
         }
         if (!missing.isEmpty()) {
-          Adb adb = openFreshAdb(device);
-          try {
-            ensureHelperJar(adb);
-            String resFile = "/data/local/tmp/lc_icons_res_" + System.currentTimeMillis() + ".txt";
-            adb.runAdbCmd("rm -f " + resFile);
-            adb.runAdbCmd("app_process -Djava.class.path=" + pushedJarPath + " / " + HELPER_CLASS
-              + " icons " + resFile + " 96");
-            String out = adb.runAdbCmdUtf8("cat " + resFile + " 2>/dev/null");
-            adb.runAdbCmd("rm -f " + resFile);
-            if (out != null) {
-              Set<String> want = new HashSet<>(pkgs);
-              for (String raw : out.split("\\r?\\n")) {
-                String line = raw.trim();
-                if (!line.startsWith("ICON|")) continue;
-                String[] parts = line.split("\\|", 3);
-                if (parts.length < 3 || !want.contains(parts[1])) continue;
-                try {
-                  byte[] png = Base64.decode(parts[2], Base64.DEFAULT);
-                  if (png.length == 0) continue;
-                  Bitmap bmp = BitmapFactory.decodeByteArray(png, 0, png.length);
-                  if (bmp != null) {
-                    File f = new File(cacheDir, parts[1] + ".png");
-                    FileOutputStream fos = new FileOutputStream(f);
-                    fos.write(png);
-                    fos.close();
-                    map.put(parts[1], bmp);
-                    ICONS_MEM.put(memPrefix + parts[1], bmp);
-                  }
-                } catch (Throwable ignored) {}
+          // 只导出缺失包（服务端按包过滤），不再为几个缺失图标导出全量图标
+          List<String> lines = requestIcons(device, 96, missing);
+          Set<String> want = new HashSet<>(missing);
+          for (String raw : lines) {
+            String line = raw.trim();
+            if (!line.startsWith("ICON|")) continue;
+            String[] parts = line.split("\\|", 3);
+            if (parts.length < 3 || !want.contains(parts[1])) continue;
+            try {
+              byte[] png = Base64.decode(parts[2], Base64.DEFAULT);
+              if (png.length == 0) continue;
+              Bitmap bmp = BitmapFactory.decodeByteArray(png, 0, png.length);
+              if (bmp != null) {
+                File f = new File(cacheDir, parts[1] + ".png");
+                try (FileOutputStream fos = new FileOutputStream(f)) { fos.write(png); }
+                map.put(parts[1], bmp);
+                ICONS_MEM.put(memPrefix + parts[1], bmp);
               }
-            }
-          } finally {
-            try { adb.close(); } catch (Exception ignored) {}
+            } catch (Throwable ignored) {}
           }
         }
       } catch (Throwable ignored) {}
@@ -401,9 +426,9 @@ public final class LauncherBridge {
     if (device == null || cb == null) return;
     if (items == null || items.isEmpty()) { AppData.uiHandler.post(() -> cb.onResult(new HashMap<>())); return; }
     File cacheDir = iconCacheDir(AppData.applicationContext, device, items);
-    List<String> pkgs = new ArrayList<>();
-    for (AppItem a : items) if (a != null && a.pkg != null && !pkgs.contains(a.pkg)) pkgs.add(a.pkg);
-    fetchIcons(device, pkgs, cacheDir, cb);
+    java.util.LinkedHashSet<String> pkgs = new java.util.LinkedHashSet<>();
+    for (AppItem a : items) if (a != null && a.pkg != null) pkgs.add(a.pkg);
+    fetchIcons(device, new ArrayList<>(pkgs), cacheDir, cb);
   }
 
   private static final Map<String, Long> LAST_ICON_PREFETCH_MS = new java.util.concurrent.ConcurrentHashMap<>();
@@ -422,14 +447,20 @@ public final class LauncherBridge {
     }
     List<AppItem> all = APPS_MEM.get(device.getOriginUuid());
     if (all == null || all.isEmpty()) all = parseSavedApps(appListPrefs().getString("list_" + device.getOriginUuid(), ""));
-    List<String> pkgs = new ArrayList<>();
-    for (AppItem a : all) if (a != null && a.pkg != null && !pkgs.contains(a.pkg)) pkgs.add(a.pkg);
-    if (!pkgs.contains(pkg)) pkgs.add(pkg);
+    java.util.LinkedHashSet<String> pkgs = new java.util.LinkedHashSet<>();
+    for (AppItem a : all) if (a != null && a.pkg != null) pkgs.add(a.pkg);
+    pkgs.add(pkg);
     File cacheDir = all != null && !all.isEmpty()
       ? iconCacheDir(AppData.applicationContext, device, all)
-      : new File(AppData.applicationContext.getDir("remote_app_icons", android.content.Context.MODE_PRIVATE), "misc_" + Integer.toHexString(device.getOriginUuid().hashCode()));
-    fetchIcons(device, pkgs, cacheDir, icons -> { });
+      : new File(new File(AppData.applicationContext.getDir("remote_app_icons", android.content.Context.MODE_PRIVATE),
+          "d_" + Integer.toHexString(device.getOriginUuid().hashCode())), "misc");
+    fetchIcons(device, new ArrayList<>(pkgs), cacheDir, icons -> { });
   }
+
+  private static final java.util.regex.Pattern NEW_DISPLAY_PATTERN =
+    java.util.regex.Pattern.compile("New display:.*\\(id=(\\d+)\\)");
+  private static final java.util.regex.Pattern DISPLAY_ID_PATTERN =
+    java.util.regex.Pattern.compile("Display #(\\d+)");
 
   public interface VdIdCallback { void onResult(int displayId); }
 
@@ -442,7 +473,7 @@ public final class LauncherBridge {
         try {
           String log = adb.runAdbCmd("logcat -d -v time -t 400 -s scrcpy");
           if (log != null) {
-            java.util.regex.Matcher m = java.util.regex.Pattern.compile("New display:.*\\(id=(\\d+)\\)").matcher(log);
+            java.util.regex.Matcher m = NEW_DISPLAY_PATTERN.matcher(log);
             while (m.find()) {
               try { found = Integer.parseInt(m.group(1)); } catch (Exception ignored) {}
             }
@@ -467,7 +498,7 @@ public final class LauncherBridge {
           Map<Integer, Set<String>> dispHits = new HashMap<>();
           int cur = -1;
           for (String raw : out.split("\\r?\\n")) {
-            java.util.regex.Matcher m = java.util.regex.Pattern.compile("Display #(\\d+)").matcher(raw);
+            java.util.regex.Matcher m = DISPLAY_ID_PATTERN.matcher(raw);
             if (m.find()) { cur = Integer.parseInt(m.group(1)); continue; }
             if (cur <= 0 || !raw.contains("ActivityRecord{")) continue;
             for (String p : candidatePkgs) {
@@ -494,28 +525,14 @@ public final class LauncherBridge {
     new Thread(() -> {
       List<TaskItem> list = new ArrayList<>();
       try {
-        Adb adb = openFreshAdb(device);
-        try {
-          ensureHelperJar(adb);
-          String resFile = "/data/local/tmp/lc_tasks_res_" + System.currentTimeMillis() + ".txt";
-          adb.runAdbCmd("rm -f " + resFile);
-          adb.runAdbCmd("app_process -Djava.class.path=" + pushedJarPath + " / " + HELPER_CLASS
-            + " tasks " + resFile + " " + displayId);
-          String out = adb.runAdbCmdUtf8("cat " + resFile + " 2>/dev/null");
-          adb.runAdbCmd("rm -f " + resFile);
-          if (out != null) {
-            for (String raw : out.split("\\r?\\n")) {
-              String line = raw.trim();
-              if (!line.startsWith("TASK|")) continue;
-              String[] parts = line.split("\\|");
-              if (parts.length < 3) continue;
-              int id = Integer.parseInt(parts[1].trim());
-              String pkg = parts[2].trim();
-              if (id > 0 && !pkg.isEmpty()) list.add(new TaskItem(id, pkg));
-            }
-          }
-        } finally {
-          try { adb.close(); } catch (Exception ignored) {}
+        for (String raw : requestTasks(device, displayId)) {
+          String line = raw.trim();
+          if (!line.startsWith("TASK|")) continue;
+          String[] parts = line.split("\\|");
+          if (parts.length < 3) continue;
+          int id = Integer.parseInt(parts[1].trim());
+          String pkg = parts[2].trim();
+          if (id > 0 && !pkg.isEmpty()) list.add(new TaskItem(id, pkg));
         }
       } catch (Throwable ignored) {}
       final List<TaskItem> result = list;
@@ -529,30 +546,17 @@ public final class LauncherBridge {
     java.util.Map<Integer, List<String>> map = new java.util.HashMap<>();
     if (device == null) return map;
     try {
-      Adb adb = openFreshAdb(device);
-      try {
-        ensureHelperJar(adb);
-        String resFile = "/data/local/tmp/lc_tasks_all_" + System.currentTimeMillis() + ".txt";
-        adb.runAdbCmd("rm -f " + resFile);
-        adb.runAdbCmd("app_process -Djava.class.path=" + pushedJarPath + " / " + HELPER_CLASS + " tasks_all " + resFile);
-        String out = adb.runAdbCmdUtf8("cat " + resFile + " 2>/dev/null");
-        adb.runAdbCmd("rm -f " + resFile);
-        if (out != null) {
-          for (String raw : out.split("\\r?\\n")) {
-            String line = raw.trim();
-            if (!line.startsWith("TASK|")) continue;
-            String[] parts = line.split("\\|");
-            if (parts.length < 4) continue;
-            int disp = Integer.parseInt(parts[1].trim());
-            String pkg = parts[3].trim();
-            if (disp <= 0 || pkg.isEmpty()) continue;
-            List<String> lst = map.get(disp);
-            if (lst == null) { lst = new ArrayList<>(); map.put(disp, lst); }
-            if (!lst.contains(pkg)) lst.add(pkg);
-          }
-        }
-      } finally {
-        try { adb.close(); } catch (Exception ignored) {}
+      for (String raw : requestTasksAll(device)) {
+        String line = raw.trim();
+        if (!line.startsWith("TASK|")) continue;
+        String[] parts = line.split("\\|");
+        if (parts.length < 4) continue;
+        int disp = Integer.parseInt(parts[1].trim());
+        String pkg = parts[3].trim();
+        if (disp <= 0 || pkg.isEmpty()) continue;
+        List<String> lst = map.get(disp);
+        if (lst == null) { lst = new ArrayList<>(); map.put(disp, lst); }
+        if (!lst.contains(pkg)) lst.add(pkg);
       }
     } catch (Throwable ignored) {}
     return map;
@@ -566,25 +570,15 @@ public final class LauncherBridge {
     }
     new Thread(() -> {
       try {
-        Adb adb = openFreshAdb(device);
-        try {
-          ensureHelperJar(adb);
-          StringBuilder args = new StringBuilder();
-          for (String t : tokens) {
-            if (t == null || !t.matches("-?\\d+:[a-zA-Z0-9._]+")) continue;
-            args.append(' ').append(t);
-          }
-          if (args.length() > 0) {
-            String resFile = "/data/local/tmp/lc_rm_res_" + System.currentTimeMillis() + ".txt";
-            adb.runAdbCmd("rm -f " + resFile);
-            adb.runAdbCmd("app_process -Djava.class.path=" + pushedJarPath + " / " + HELPER_CLASS
-              + " remove " + resFile + args);
-            String rout = adb.runAdbCmdUtf8("cat " + resFile + " 2>/dev/null");
-            android.util.Log.i("Easycontrol_launcher", "remove tokens=" + args.length() + " result=" + rout.replace('\n', ' ').replace('\r', ' '));
-            adb.runAdbCmd("rm -f " + resFile);
-          }
-        } finally {
-          try { adb.close(); } catch (Exception ignored) {}
+        StringBuilder args = new StringBuilder();
+        for (String t : tokens) {
+          if (t == null || !t.matches("-?\\d+:[a-zA-Z0-9._]+")) continue;
+          if (args.length() > 0) args.append(' ');
+          args.append(t);
+        }
+        if (args.length() > 0) {
+          List<String> res = requestRemove(device, args.toString());
+          android.util.Log.i("Easycontrol_launcher", "remove tokens=" + args.length() + " result=" + res.size());
         }
       } catch (Throwable ignored) {
       }
@@ -596,13 +590,203 @@ public final class LauncherBridge {
     return AdbTools.newAdb(device, AdbTools.CAST_ADB_MAX_DATA, AdbTools.CAST_TCP_BUFFER);
   }
 
-  private static synchronized void ensureHelperJar(Adb adb) throws Exception {
-    if (pushedJarPath != null) return;
-    String path = "/data/local/tmp/lc_launcher_helper_" + BuildConfig.VERSION_CODE + ".jar";
+  // ===== 远端 helper 调用（常驻 daemon 优先，失败回退单次命令） =====
+
+  private static String helperJarPath() {
+    return "/data/local/tmp/lc_launcher_helper_" + BuildConfig.VERSION_CODE + ".jar";
+  }
+
+  private static synchronized byte[] helperJarBytes() throws Exception {
+    if (helperJarBytes == null) {
+      try (java.io.InputStream in = AppData.applicationContext.getResources().openRawResource(R.raw.easycontrol_server);
+           ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
+        byte[] buf = new byte[8192];
+        int n;
+        while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+        helperJarBytes = bos.toByteArray();
+        helperJarSize = helperJarBytes.length;
+      }
+    }
+    return helperJarBytes;
+  }
+
+  // 远端 jar 存在且大小一致则直接复用，避免每次连接重复推送整包（按远端 stat 校验，不依赖进程内静态标记）
+  private static String ensureHelperJarOn(Adb adb) throws Exception {
+    String path = helperJarPath();
+    helperJarBytes();
+    String rs = adb.runAdbCmd("stat -c %s " + path + " 2>/dev/null");
+    if (rs != null && rs.trim().equals(String.valueOf(helperJarSize))) return path;
     String tmp = path + ".tmp";
-    adb.runAdbCmd("rm -f " + tmp + " " + path);
-    adb.pushFile(AppData.applicationContext.getResources().openRawResource(R.raw.easycontrol_server), tmp, null);
+    adb.runAdbCmd("rm -f " + tmp);
+    adb.pushFile(new ByteArrayInputStream(helperJarBytes()), tmp, null);
     adb.runAdbCmd("mv -f " + tmp + " " + path);
-    pushedJarPath = path;
+    return path;
+  }
+
+  private static List<String> requestIcons(Device device, int size, List<String> pkgs) throws Exception {
+    StringBuilder csv = new StringBuilder();
+    for (String p : pkgs) { if (csv.length() > 0) csv.append(','); csv.append(p); }
+    String args = String.valueOf(size) + (csv.length() > 0 ? " " + csv : "");
+    try {
+      return helperRequest(device, "icons " + args, 25000L);
+    } catch (Exception e) {
+      return runOneShot(device, "icons", args);
+    }
+  }
+
+  private static List<String> requestTasks(Device device, int displayId) throws Exception {
+    String args = String.valueOf(displayId);
+    try {
+      return helperRequest(device, "tasks " + args, 8000L);
+    } catch (Exception e) {
+      return runOneShot(device, "tasks", args);
+    }
+  }
+
+  private static List<String> requestTasksAll(Device device) throws Exception {
+    try {
+      return helperRequest(device, "tasks_all", 8000L);
+    } catch (Exception e) {
+      return runOneShot(device, "tasks_all", "");
+    }
+  }
+
+  private static List<String> requestRemove(Device device, String tokens) throws Exception {
+    try {
+      return helperRequest(device, "remove " + tokens, 8000L);
+    } catch (Exception e) {
+      return runOneShot(device, "remove", tokens);
+    }
+  }
+
+  private static List<String> helperRequest(Device device, String cmd, long timeoutMs) throws Exception {
+    String key = device.getOriginUuid();
+    HelperDaemon d = HELPER_DAEMONS.get(key);
+    if (d == null) {
+      d = new HelperDaemon(device);
+      HelperDaemon prev = HELPER_DAEMONS.putIfAbsent(key, d);
+      if (prev != null) d = prev;
+    }
+    return d.request(cmd, timeoutMs);
+  }
+
+  // 兜底：daemon 不可用时仍用单条复合 shell 命令完成一次调用（冷启 JVM 一次，不再 4 次 shell 往返）
+  private static List<String> runOneShot(Device device, String mode, String extraArgs) throws Exception {
+    Adb adb = openFreshAdb(device);
+    try {
+      String jar = ensureHelperJarOn(adb);
+      String resFile = "/data/local/tmp/lc_res_" + System.nanoTime() + ".txt";
+      String argline = mode + " " + resFile + (extraArgs == null || extraArgs.isEmpty() ? "" : " " + extraArgs);
+      String cmd = "rm -f " + resFile + "; app_process -Djava.class.path=" + jar + " / " + HELPER_CLASS
+        + " " + argline + " >/dev/null 2>&1; cat " + resFile + " 2>/dev/null; rm -f " + resFile;
+      String out = adb.runAdbCmdUtf8(cmd);
+      List<String> lines = new ArrayList<>();
+      if (out != null) {
+        for (String raw : out.split("\\r?\\n")) {
+          String s = raw.trim();
+          if (!s.isEmpty()) lines.add(s);
+        }
+      }
+      return lines;
+    } finally {
+      try { adb.close(); } catch (Exception ignored) {}
+    }
+  }
+
+  // 每设备一条常驻 helper daemon：单次 app_process 启动后复用 JVM 与上下文，经 stdin/stdout 收发指令，
+  // 消除每次冷启动 JVM 的 1 秒级开销；请求与响应在锁内串行，断线自动重连并重试一次。
+  private static final class HelperDaemon {
+    private final Device device;
+    private final Object lock = new Object();
+    private Adb adb;
+    private BufferStream shell;
+    private final ByteArrayOutputStream pending = new ByteArrayOutputStream();
+    private final byte[] readBuf = new byte[8192];
+
+    HelperDaemon(Device device) { this.device = device; }
+
+    List<String> request(String cmd, long timeoutMs) throws Exception {
+      synchronized (lock) {
+        try {
+          ensureStarted();
+          return exchange(cmd, timeoutMs);
+        } catch (Exception first) {
+          closeQuietly();
+          ensureStarted();
+          return exchange(cmd, timeoutMs);
+        }
+      }
+    }
+
+    private void ensureStarted() throws Exception {
+      if (shell != null && !shell.isClosed() && adb != null && !adb.isClosed()) return;
+      closeQuietly();
+      Adb a = openFreshAdb(device);
+      try {
+        String jar = ensureHelperJarOn(a);
+        String cmd = "CLASSPATH=" + jar + " exec app_process / " + HELPER_CLASS + " daemon";
+        BufferStream sh = a.execShell(cmd);
+        String hello = readLineFrom(sh, 12000L);
+        if (!"READY".equals(hello)) throw new Exception("launcher helper daemon not ready: " + hello);
+        adb = a;
+        shell = sh;
+      } catch (Exception e) {
+        try { a.close(); } catch (Exception ignored) {}
+        throw e;
+      }
+    }
+
+    private List<String> exchange(String cmd, long timeoutMs) throws Exception {
+      pending.reset();
+      shell.write(ByteBuffer.wrap((cmd + "\n").getBytes(StandardCharsets.UTF_8)));
+      List<String> lines = new ArrayList<>();
+      long deadline = System.currentTimeMillis() + timeoutMs;
+      while (true) {
+        String line = readLineFrom(shell, deadline - System.currentTimeMillis());
+        if (line == null) throw new Exception("launcher helper timeout");
+        if ("#END".equals(line)) break;
+        if (line.startsWith("ERR|")) throw new Exception(line.substring(4));
+        lines.add(line);
+      }
+      return lines;
+    }
+
+    // 批量从流中读取并按行切分（保留跨次调用的半行数据），避免大行逐字节分配
+    private String readLineFrom(BufferStream sh, long timeoutMs) throws Exception {
+      long deadline = System.currentTimeMillis() + timeoutMs;
+      while (true) {
+        byte[] arr = pending.toByteArray();
+        // 检查 pending 中是否已有完整行（从末尾向前找换行符更省，但长度有限直接扫描）
+        for (int i = 0; i < arr.length; i++) {
+          if (arr[i] == '\n') {
+            String line = new String(arr, 0, i, StandardCharsets.UTF_8).trim();
+            ByteArrayOutputStream rest = new ByteArrayOutputStream();
+            rest.write(arr, i + 1, arr.length - i - 1);
+            pending.reset();
+            pending.write(rest.toByteArray(), 0, rest.size());
+            return line;
+          }
+        }
+        if (System.currentTimeMillis() >= deadline) return null;
+        if (sh.isClosed()) throw new Exception("launcher helper stream closed");
+        int avail = sh.getSize();
+        if (avail > 0) {
+          int n = Math.min(avail, readBuf.length);
+          sh.readInto(readBuf, 0, n);
+          pending.write(readBuf, 0, n);
+          if (pending.size() > 512 * 1024) throw new Exception("launcher helper line too long");
+        } else {
+          Thread.sleep(3L);
+        }
+      }
+    }
+
+    private void closeQuietly() {
+      BufferStream s = shell; Adb a = adb;
+      shell = null; adb = null;
+      if (s != null) try { s.close(); } catch (Exception ignored) {}
+      if (a != null) try { a.close(); } catch (Exception ignored) {}
+      pending.reset();
+    }
   }
 }

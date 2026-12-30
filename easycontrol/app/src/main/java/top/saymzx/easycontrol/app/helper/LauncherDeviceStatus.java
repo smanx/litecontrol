@@ -42,6 +42,11 @@ public final class LauncherDeviceStatus {
   }
 
   public static void fetch(Device device, Callback cb) {
+    fetch(device, null, cb);
+  }
+
+  /** reuseAdb：可传入会话已有 ADB 连接做轻量查询（不新建连接、也不由本方法关闭）。 */
+  public static void fetch(Device device, Adb reuseAdb, Callback cb) {
     if (device == null || cb == null) return;
     final String key = device.getOriginUuid();
     final long stamp = System.currentTimeMillis();
@@ -51,18 +56,26 @@ public final class LauncherDeviceStatus {
     new Thread(() -> {
       Status st = null;
       Adb adb = null;
+      boolean ownAdb = false;
       try {
-        adb = AdbTools.newAdb(device);
-        String cmd = "echo __B__; dumpsys battery | tail -n 14; "
+        if (reuseAdb != null && !reuseAdb.isClosed()) {
+          adb = reuseAdb;
+        } else {
+          adb = AdbTools.newAdb(device);
+          ownAdb = true;
+        }
+        // 用轻量的 dumpsys display（主屏 Display State）替代昂贵的 SurfaceFlinger dump：
+        // ColorOS 熄背光后 mWakefulness 可能仍 Awake，Display State=ON/OFF 同样可靠且开销小得多
+        String cmd = "echo __B__; dumpsys battery | grep -E 'level:|scale:|status:|AC powered:|USB powered:|Wireless powered:'; "
           + "echo __P__; dumpsys power | grep -m 1 'mWakefulness='; "
-          + "echo __S__; dumpsys SurfaceFlinger | grep -A4 'internal, primary' | grep -m 1 powerMode";
+          + "echo __D__; dumpsys display | grep -m 1 'Display State='";
         String out = adb.runAdbCmd(cmd);
         if (out != null) {
           st = parse(out);
         }
       } catch (Throwable ignored) {
       } finally {
-        if (adb != null) try { adb.close(); } catch (Exception ignored) {}
+        if (ownAdb && adb != null) try { adb.close(); } catch (Exception ignored) {}
       }
       if (Long.valueOf(stamp).equals(INFLIGHT_AT.get(key))) INFLIGHT_AT.remove(key);
       if (st != null) CACHE.put(key, st);
@@ -75,8 +88,8 @@ public final class LauncherDeviceStatus {
   private static Status parse(String out) {
     Status s = new Status();
     String bPart = section(out, "__B__", "__P__");
-    String pPart = section(out, "__P__", "__S__");
-    String sPart = section(out, "__S__", null);
+    String pPart = section(out, "__P__", "__D__");
+    String dPart = section(out, "__D__", null);
 
     // 电池
     Integer level = null, scale = null;
@@ -99,8 +112,12 @@ public final class LauncherDeviceStatus {
     s.fullOnPlug = plugged && s.batteryPct >= 100;
     s.charging = status == 2 || (plugged && s.batteryPct >= 0 && s.batteryPct < 100);
 
-    // 物理背光亮灭以 SurfaceFlinger 主屏 powerMode 为准（ColorOS 熄背光后 mWakefulness 可能仍 Awake）
-    s.awake = sPart.contains("powerMode=") ? sPart.contains("powerMode=On") : pPart.contains("mWakefulness=Awake");
+    // 物理背光亮灭：优先轻量的 Display State（ColorOS 熄背光后 mWakefulness 可能仍 Awake），缺失时回退 mWakefulness
+    if (dPart.contains("Display State=") && (dPart.contains("Display State=ON") || dPart.contains("Display State=OFF"))) {
+      s.awake = dPart.contains("Display State=ON");
+    } else {
+      s.awake = pPart.contains("mWakefulness=Awake");
+    }
     return s;
   }
 
@@ -112,9 +129,11 @@ public final class LauncherDeviceStatus {
     return b >= 0 ? all.substring(a, b) : all.substring(a);
   }
 
+  private static final Pattern INT_PATTERN = Pattern.compile("-?\\d+");
+
   private static int parseIntAfter(String line) {
     try {
-      Matcher m = Pattern.compile("-?\\d+").matcher(line.substring(line.indexOf(':') + 1));
+      Matcher m = INT_PATTERN.matcher(line.substring(line.indexOf(':') + 1));
       return m.find() ? Integer.parseInt(m.group()) : -1;
     } catch (Exception e) {
       return -1;

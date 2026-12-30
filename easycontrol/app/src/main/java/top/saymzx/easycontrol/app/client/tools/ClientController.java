@@ -63,9 +63,15 @@ public class ClientController implements SurfaceHolder.Callback {
   private volatile int lastFps = 0;
   private volatile double lastMbps = 0;
   private java.lang.ref.WeakReference<PerfHud> perfHudRef;
-  // 远端性能采集线程（低频 3s，按需执行，HUD 关闭或不勾选远端项时不产生开销）
-  private volatile boolean remoteCollectStop = false;
-  private Thread remoteCollectThread;
+  // 后台低频任务统一调度（剪贴板轮询/电源状态/远端性能采集共用一条后台线程，避免每会话起多条轮询线程）
+  private long lastClipboardAt = 0L;
+  private long lastPowerWatchAt = 0L;
+  private long lastRemoteCollectAt = 0L;
+  private boolean bgTickStarted = false;
+  // 本会话独立的视频统计（由 ScrcpyPlayer 注入；多实例互不串扰）
+  private volatile VideoStats videoStats;
+  private final VideoStats emptyVideoStats = new VideoStats();
+  public void setVideoStats(VideoStats stats) { this.videoStats = stats; updatePerfText(); }
 
   // ===== 熄屏可控（面板保持熄灭 + 系统不落入 Doze）& 黄/红状态小圆点提示 =====
   private ScreenOffControlManager screenOffControl;
@@ -74,14 +80,12 @@ public class ClientController implements SurfaceHolder.Callback {
   private volatile boolean everRenderedFrame = false;
   // 红点判定：连续两次独立查询都确认 mWakefulness 非 Awake（查询失败/为 Awake 立即清零计数，杜绝误报）
   private volatile int nonAwakeConfirmCount = 0;
-  private volatile boolean powerWatchStop = false;
-  private Thread powerWatchThread;
   private ScreenFreezeHint freezeHint;
   private android.view.ViewGroup freezeHintRoot;
   private final Runnable freezeCheckRunnable = new Runnable() {
     @Override public void run() {
       if (closed) return;
-      refreshFreezeHint();
+      if (freezeHint != null) refreshFreezeHint();
       AppData.uiHandler.postDelayed(this, 1000L);
     }
   };
@@ -138,9 +142,9 @@ public class ClientController implements SurfaceHolder.Callback {
   // 触控专用高优先级发送线程：与菜单/心跳等控制动作隔离，保证触控包按序且不排队
   private final HandlerThread touchThread = new HandlerThread("easycontrol_touch", Process.THREAD_PRIORITY_URGENT_DISPLAY);
   private Handler touchHandler;
-  // 剪贴板轮询放独立后台线程，避免 binder 查询阻塞触控/控制队列
-  private final HandlerThread clipboardThread = new HandlerThread("easycontrol_clipboard", Process.THREAD_PRIORITY_BACKGROUND);
-  private Handler clipboardHandler;
+  // 剪贴板/电源/远端性能等低频后台任务共用一个后台 HandlerThread，避免每会话起多条轮询线程
+  private final HandlerThread bgThread = new HandlerThread("easycontrol_bg", Process.THREAD_PRIORITY_BACKGROUND);
+  private Handler bgHandler;
   private volatile boolean closed = false;
 
   public ClientController(Device device, ClientStream clientStream, MyInterface.MyFunction handle) {
@@ -152,25 +156,53 @@ public class ClientController implements SurfaceHolder.Callback {
     mainHandler = new Handler(mainThread.getLooper());
     touchThread.start();
     touchHandler = new Handler(touchThread.getLooper());
-    clipboardThread.start();
-    clipboardHandler = new Handler(clipboardThread.getLooper());
+    bgThread.start();
+    bgHandler = new Handler(bgThread.getLooper());
     surfaceView.getHolder().addCallback(this);
     setTouchListener();
     // 启动子服务
     mainHandler.post(this::otherService);
-    clipboardHandler.postDelayed(this::clipboardLoop, 2000);
+    bgHandler.postDelayed(bgTick, 2000L);
     // 启动远端性能采集（低频、按需）
     RemoteStats.reset();
-    remoteCollectThread = new Thread(this::remoteCollectLoop, "easycontrol-remote-stats");
-    remoteCollectThread.setDaemon(true);
-    remoteCollectThread.start();
     lastRenderedFrameAtMs = System.currentTimeMillis();
     startScreenOffControlIfNeeded();
     AppData.uiHandler.postDelayed(freezeCheckRunnable, 1500L);
-    powerWatchThread = new Thread(this::powerWatchLoop, "easycontrol-power-watch");
-    powerWatchThread.setDaemon(true);
-    powerWatchThread.start();
   }
+
+  // 统一后台慢速任务节拍（1s 心跳，按各自周期触发）：替代原先 clipboard/powerWatch/remoteStats 三条独立线程
+  private final Runnable bgTick = new Runnable() {
+    @Override public void run() {
+      if (closed) return;
+      long now = System.currentTimeMillis();
+      if (device.listenClip && now - lastClipboardAt >= 2000L) {
+        lastClipboardAt = now;
+        try { checkClipBoard(); } catch (Exception ignored) {}
+      }
+      if (viewMode == 2 || viewMode == 3) {
+        if (now - lastPowerWatchAt >= 3000L) {
+          lastPowerWatchAt = now;
+          String s = queryWakefulnessForDot();
+          if (s != null && s.contains("mWakefulness=")) {
+            if (s.contains("mWakefulness=Awake")) nonAwakeConfirmCount = 0;
+            else nonAwakeConfirmCount++;
+          } else {
+            // ADB 查询失败不算证据，直接清零避免把查询超时的几秒误累计成休眠时长
+            nonAwakeConfirmCount = 0;
+          }
+        }
+      } else {
+        nonAwakeConfirmCount = 0;
+      }
+      if (now - lastRemoteCollectAt >= 3000L) {
+        lastRemoteCollectAt = now;
+        try { collectRemoteIfNeeded(); } catch (Exception ignored) {
+          // 断开或命令失败时静默，下一轮重试；连接断开由 otherService 负责重连
+        }
+      }
+      bgHandler.postDelayed(this, 1000L);
+    }
+  };
 
   private String queryWakefulnessForDot() {
     try {
@@ -181,29 +213,7 @@ public class ClientController implements SurfaceHolder.Callback {
     }
   }
 
-  private void powerWatchLoop() {
-    while (!powerWatchStop && !closed) {
-      try {
-        Thread.sleep(2000L);
-        if (powerWatchStop || closed) break;
-        if (viewMode != 2 && viewMode != 3) {
-          nonAwakeConfirmCount = 0;
-          continue;
-        }
-        String s = queryWakefulnessForDot();
-        if (s != null && s.contains("mWakefulness=")) {
-          if (s.contains("mWakefulness=Awake")) nonAwakeConfirmCount = 0;
-          else nonAwakeConfirmCount++;
-        } else {
-          // ADB 查询失败不算证据，直接清零避免把查询超时的几秒误累计成休眠时长
-          nonAwakeConfirmCount = 0;
-        }
-      } catch (InterruptedException e) {
-        break;
-      } catch (Exception ignored) {
-      }
-    }
-  }
+
 
   /**
    * 熄屏可控保持：
@@ -348,15 +358,6 @@ public class ClientController implements SurfaceHolder.Callback {
     mainHandler.postDelayed(this::otherService, 2000);
   }
 
-  private void clipboardLoop() {
-    if (closed) return;
-    try {
-      checkClipBoard();
-    } catch (Exception ignored) {
-    }
-    if (!closed) clipboardHandler.postDelayed(this::clipboardLoop, 2000);
-  }
-
   public boolean isNavBarShown() {
     return navBarShown;
   }
@@ -407,6 +408,14 @@ public class ClientController implements SurfaceHolder.Callback {
 
   public Device getDevice() {
     return device;
+  }
+
+  /** 复用本会话已有 ADB 连接做轻量状态查询，避免每次轮询新建 TCP 连接/握手。 */
+  public top.saymzx.easycontrol.app.adb.Adb getSessionAdb() {
+    try {
+      if (clientStream != null) return clientStream.getAdb();
+    } catch (Exception ignored) {}
+    return null;
   }
 
   // 本机键盘输入文本同步：英文/数字/符号走 injectText 按键注入；中文/表情走剪贴板自动粘贴（允许覆盖被控剪贴板）
@@ -641,16 +650,13 @@ public class ClientController implements SurfaceHolder.Callback {
 
   public void close() {
     closed = true;
-    powerWatchStop = true;
-    if (powerWatchThread != null) powerWatchThread.interrupt();
     if (screenOffControl != null) screenOffControl.stop();
     AppData.uiHandler.removeCallbacks(freezeCheckRunnable);
     AppData.uiHandler.post(this::detachFreezeHintInternal);
     // 关闭投屏时恢复远端键盘策略/输入法，避免被控端后续本地操作键盘不弹
     try { KeyboardImeHelper.restoreMirror(device, this); } catch (Exception ignored) {}
     hide();
-    remoteCollectStop = true;
-    clipboardThread.quitSafely();
+    bgThread.quitSafely();
     touchThread.quitSafely();
     mainThread.quitSafely();
     if (perfHudRef != null) perfHudRef.clear();
@@ -848,14 +854,36 @@ public class ClientController implements SurfaceHolder.Callback {
 
   private final int[] pointerList = new int[20];
 
+  // 触控包缓冲区池：控制通道写侧已排空时可安全回收复用，避免高频拖动每个事件分配 ByteBuffer
+  private final java.util.ArrayDeque<ByteBuffer> touchPacketPool = new java.util.ArrayDeque<>();
+  private static final int TOUCH_PACKET_SIZE = 1 + 1 + 8 + 4 + 4 + 2 + 2 + 2 + 4 + 4;
+  private static final int TOUCH_POOL_MAX = 8;
+
+  private ByteBuffer acquireTouchPacket() {
+    synchronized (touchPacketPool) {
+      ByteBuffer b = touchPacketPool.poll();
+      if (b != null) return b;
+    }
+    return ByteBuffer.allocate(TOUCH_PACKET_SIZE);
+  }
+
+  private void releaseTouchPacket(ByteBuffer b) {
+    if (b == null) return;
+    synchronized (touchPacketPool) {
+      if (touchPacketPool.size() < TOUCH_POOL_MAX) touchPacketPool.offer(b);
+    }
+  }
+
   private void sendTouch(int action, long pointerId, float nx, float ny) {
     if (clientStream == null || closed) return;
-    final ByteBuffer packet = clientStream.encodeTouch(action, pointerId, nx, ny);
+    final ByteBuffer packet = clientStream.encodeTouchInto(acquireTouchPacket(), action, pointerId, nx, ny);
     if (packet == null) return;
     touchHandler.post(() -> {
-      if (closed) return;
+      if (closed) { releaseTouchPacket(packet); return; }
       try {
         clientStream.writeScrcpyControl(packet);
+        // 仅当写侧已排空（底层已消费该缓冲）才回收；ADB 模式排队中则交给 GC，避免污染待发数据
+        if (clientStream.isControlDrained()) releaseTouchPacket(packet);
       } catch (Exception e) {
         byte[] err = ("controller" + AppData.applicationContext.getString(R.string.toast_stream_closed) + "touch").getBytes(StandardCharsets.UTF_8);
         Client.sendAction(device.uuid, "close", ByteBuffer.wrap(err), 0);
@@ -1002,75 +1030,69 @@ public class ClientController implements SurfaceHolder.Callback {
     if (cp != null) cp.onSurfaceDestroyed();
   }
 
-  // 远端性能采集循环：每 3 秒检查一次，仅当 HUD 开启且勾选了对应项时才执行 shell
-  private void remoteCollectLoop() {
-    while (!remoteCollectStop) {
-      try {
-        Thread.sleep(3000);
-      } catch (InterruptedException e) {
-        break;
-      }
-      if (remoteCollectStop) break;
-      try {
-        collectRemoteIfNeeded();
-      } catch (Exception ignored) {
-        // 断开或命令失败时静默，下一轮重试；连接断开由 otherService 负责重连
-      }
-    }
-  }
+  private static final java.util.regex.Pattern WIFI_RSSI_PATTERN = java.util.regex.Pattern.compile("RSSI: (-?\\d+)");
+  private static final java.util.regex.Pattern PING_TIME_PATTERN = java.util.regex.Pattern.compile("time=([0-9.]+) ms");
 
+  // 远端性能采集：把所有勾选项合并成一条复合 shell 命令一次往返（替代原先最多 5 条独立 runShell 各拉一个 sh 进程）
   private void collectRemoteIfNeeded() throws Exception {
     if (!AppData.setting.getPerfHudEnabled()) return;
     if (clientStream == null || clientStream.isConnectionLost()) return;
     String sel = AppData.setting.getPerfHudItems();
     if (sel == null || sel.isEmpty()) return;
-    boolean any = false;
+    boolean needCpu = PerfHudItems.has(sel, "cpu");
+    boolean needMem = PerfHudItems.has(sel, "mem");
+    boolean needBat = PerfHudItems.has(sel, "battery") || PerfHudItems.has(sel, "temp") || PerfHudItems.has(sel, "charging");
+    boolean needWifi = PerfHudItems.has(sel, "wifi");
+    String pingIp = null;
+    if (PerfHudItems.has(sel, "ping")) {
+      // 仅在勾选“网络延迟”且 HUD 启用时测；用主控 IP 在被控端 ping
+      java.util.ArrayList<String> ips = PublicTools.getLocalIp().first;
+      if (ips != null && !ips.isEmpty()) pingIp = ips.get(0);
+    }
+    if (!needCpu && !needMem && !needBat && !needWifi && pingIp == null) return;
+    StringBuilder cmd = new StringBuilder();
+    if (needCpu) cmd.append("echo __CPU__; dumpsys cpuinfo | grep -m1 'Load:'; ");
+    if (needMem) cmd.append("echo __MEM__; cat /proc/meminfo | grep -E 'MemTotal|MemAvailable'; ");
+    if (needBat) cmd.append("echo __BAT__; dumpsys battery | grep -E 'level:|temperature:|status:|AC powered:|USB powered:'; ");
+    if (needWifi) cmd.append("echo __WIFI__; dumpsys wifi | grep -m1 'RSSI:'; ");
+    if (pingIp != null) cmd.append("echo __PING__; ping -c 1 -W 1 ").append(pingIp).append("; ");
+    String out = safeShell(cmd.toString());
+    if (out == null) return;
 
-    if (PerfHudItems.has(sel, "cpu")) {
-      String out = safeShell("dumpsys cpuinfo");
-      if (out != null) {
-        for (String line : out.split("\n")) {
-          if (line.trim().startsWith("Load:")) {
-            RemoteStats.setCpuLoad(line.trim().substring(5).trim());
-            break;
+    int level = -1;
+    float temp = -1f;
+    StringBuilder charge = new StringBuilder();
+    long memTotal = -1, memAvail = -1;
+    int section = 0;
+    for (String raw : out.split("\n")) {
+      String s = raw.trim();
+      if (s.equals("__CPU__")) { section = 1; continue; }
+      if (s.equals("__MEM__")) { section = 2; continue; }
+      if (s.equals("__BAT__")) { section = 3; continue; }
+      if (s.equals("__WIFI__")) { section = 4; continue; }
+      if (s.equals("__PING__")) { section = 5; continue; }
+      if (s.isEmpty()) continue;
+      switch (section) {
+        case 1:
+          if (s.startsWith("Load:")) RemoteStats.setCpuLoad(s.substring(5).trim());
+          break;
+        case 2: {
+          String[] parts = s.split("\\s+");
+          if (parts.length >= 2) {
+            try {
+              if (parts[0].startsWith("MemTotal:")) memTotal = Long.parseLong(parts[1]);
+              else if (parts[0].startsWith("MemAvailable:")) memAvail = Long.parseLong(parts[1]);
+            } catch (Exception ignored) {}
           }
+          break;
         }
-      }
-      any = true;
-    }
-    if (PerfHudItems.has(sel, "mem")) {
-      String out = safeShell("cat /proc/meminfo | grep -E 'MemTotal|MemAvailable'");
-      if (out != null) {
-        long total = -1, avail = -1;
-        for (String line : out.split("\n")) {
-          String[] parts = line.trim().split("\\s+");
-          if (parts.length < 2) continue;
-          try {
-            if (parts[0].startsWith("MemTotal:")) total = Long.parseLong(parts[1]);
-            else if (parts[0].startsWith("MemAvailable:")) avail = Long.parseLong(parts[1]);
-          } catch (Exception ignored) {}
-        }
-        if (total > 0) {
-          String mem = (avail >= 0 ? (avail / 1024) + "M/" : "") + (total / 1024) + "M";
-          RemoteStats.setMemory(mem);
-        }
-      }
-      any = true;
-    }
-    if (PerfHudItems.has(sel, "battery") || PerfHudItems.has(sel, "temp") || PerfHudItems.has(sel, "charging")) {
-      String out = safeShell("dumpsys battery | grep -E 'level:|temperature:|status:|AC powered:|USB powered:'");
-      if (out != null) {
-        int level = -1;
-        float temp = -1;
-        StringBuilder charge = new StringBuilder();
-        for (String line : out.split("\n")) {
-          String s = line.trim();
+        case 3:
           if (s.startsWith("level:")) {
             try { level = Integer.parseInt(s.substring(6).trim()); } catch (Exception ignored) {}
           } else if (s.startsWith("temperature:")) {
             try { temp = Integer.parseInt(s.substring(12).trim()) / 10f; } catch (Exception ignored) {}
-          } else if (s.equals("AC powered: true")) charge.append("AC ");
-          else if (s.equals("USB powered: true")) charge.append("USB ");
+          } else if (s.startsWith("AC powered: true")) charge.append("AC ");
+          else if (s.startsWith("USB powered: true")) charge.append("USB ");
           else if (s.startsWith("status:")) {
             try {
               int st = Integer.parseInt(s.substring(7).trim());
@@ -1078,36 +1100,31 @@ public class ClientController implements SurfaceHolder.Callback {
               else if (st == 5) charge.append("满电");
             } catch (Exception ignored) {}
           }
+          break;
+        case 4: {
+          java.util.regex.Matcher m = WIFI_RSSI_PATTERN.matcher(s);
+          if (m.find()) {
+            try { RemoteStats.setWifiRssi(Integer.parseInt(m.group(1))); } catch (Exception ignored) {}
+          }
+          break;
         }
-        RemoteStats.setBattery(level, temp, charge.toString().trim());
-      }
-      any = true;
-    }
-    if (PerfHudItems.has(sel, "wifi")) {
-      String out = safeShell("dumpsys wifi | grep -m1 'RSSI:'");
-      if (out != null) {
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile("RSSI: (-?\\d+)").matcher(out);
-        if (m.find()) {
-          try { RemoteStats.setWifiRssi(Integer.parseInt(m.group(1))); } catch (Exception ignored) {}
-        }
-      }
-      any = true;
-    }
-    if (PerfHudItems.has(sel, "ping")) {
-      // 仅在勾选“网络延迟”且 HUD 启用时测；用主控 IP 在被控端 ping
-      java.util.ArrayList<String> ips = PublicTools.getLocalIp().first;
-      if (ips != null && !ips.isEmpty()) {
-        String out = safeShell("ping -c 1 -W 1 " + ips.get(0));
-        if (out != null) {
-          java.util.regex.Matcher m = java.util.regex.Pattern.compile("time=([0-9.]+) ms").matcher(out);
+        case 5: {
+          java.util.regex.Matcher m = PING_TIME_PATTERN.matcher(s);
           if (m.find()) {
             try { RemoteStats.setPingMs(Math.round(Double.parseDouble(m.group(1)))); } catch (Exception ignored) {}
           }
+          break;
         }
+        default:
+          break;
       }
-      any = true;
     }
-    if (any) AppData.uiHandler.post(this::updatePerfText);
+    if (needMem && memTotal > 0) {
+      String mem = (memAvail >= 0 ? (memAvail / 1024) + "M/" : "") + (memTotal / 1024) + "M";
+      RemoteStats.setMemory(mem);
+    }
+    if (needBat) RemoteStats.setBattery(level, temp, charge.toString().trim());
+    AppData.uiHandler.post(this::updatePerfText);
   }
 
   // shell 命令失败不抛出，返回 null
@@ -1135,6 +1152,7 @@ public class ClientController implements SurfaceHolder.Callback {
   private void updatePerfText() {
     PerfHud hud = perfHudRef == null ? null : perfHudRef.get();
     if (hud == null) return;
+    VideoStats vs = videoStats != null ? videoStats : emptyVideoStats;
     String sel = AppData.setting.getPerfHudItems();
     boolean showTitle = AppData.setting.getPerfHudShowTitle();
     StringBuilder sb = new StringBuilder();
@@ -1149,23 +1167,23 @@ public class ClientController implements SurfaceHolder.Callback {
         videoSize.first + "x" + videoSize.second, showTitle);
     }
     if (PerfHudItems.has(sel, "codec")) {
-      appendHudItem(sb, first, perfStr(R.string.ui_hud_lbl_format), VideoStats.getCodec(), showTitle);
+      appendHudItem(sb, first, perfStr(R.string.ui_hud_lbl_format), vs.getCodec(), showTitle);
     }
     if (PerfHudItems.has(sel, "hwdec")) {
       appendHudItem(sb, first, perfStr(R.string.ui_hud_lbl_hwdec),
-        VideoStats.isHardware() ? perfStr(R.string.ui_hud_hw) : perfStr(R.string.ui_hud_sw), showTitle);
+        vs.isHardware() ? perfStr(R.string.ui_hud_hw) : perfStr(R.string.ui_hud_sw), showTitle);
     }
     if (PerfHudItems.has(sel, "decode")) {
-      appendHudItem(sb, first, perfStr(R.string.ui_hud_lbl_decode), VideoStats.getDecodeLatencyMs() + "ms", showTitle);
+      appendHudItem(sb, first, perfStr(R.string.ui_hud_lbl_decode), vs.getDecodeLatencyMs() + "ms", showTitle);
     }
     if (PerfHudItems.has(sel, "dropped")) {
-      appendHudItem(sb, first, perfStr(R.string.ui_hud_lbl_dropped), String.valueOf(VideoStats.getDroppedFrames()), showTitle);
+      appendHudItem(sb, first, perfStr(R.string.ui_hud_lbl_dropped), String.valueOf(vs.getDroppedFrames()), showTitle);
     }
     if (PerfHudItems.has(sel, "errors")) {
-      appendHudItem(sb, first, perfStr(R.string.ui_hud_lbl_errors), String.valueOf(VideoStats.getDecodeErrors()), showTitle);
+      appendHudItem(sb, first, perfStr(R.string.ui_hud_lbl_errors), String.valueOf(vs.getDecodeErrors()), showTitle);
     }
     if (PerfHudItems.has(sel, "name")) {
-      String name = VideoStats.getCodecName();
+      String name = vs.getCodecName();
       if (name != null && !name.isEmpty()) {
         if (name.length() > 32) name = name.substring(name.length() - 32);
         appendHudItem(sb, first, perfStr(R.string.ui_hud_lbl_decoder), name, showTitle);
@@ -1201,7 +1219,10 @@ public class ClientController implements SurfaceHolder.Callback {
       long p = RemoteStats.getPingMs();
       if (p >= 0) appendHudItem(sb, first, perfStr(R.string.ui_hud_lbl_ping), p + "ms", showTitle);
     }
-    AppData.uiHandler.post(() -> hud.updateText(sb.toString()));
+    final String text = sb.toString();
+    // 已在主线程时直接更新，避免每秒一次重复 post 到消息队列
+    if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) hud.updateText(text);
+    else AppData.uiHandler.post(() -> hud.updateText(text));
   }
 
 }

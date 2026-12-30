@@ -240,13 +240,21 @@ public class Adb {
     bufferStream.write(recvPacket);
     long total = 0;
     int lastProcess = 0;
+    // 复用头部/数据缓冲区，避免大文件分块拉取时每块都新分配 byte[]
+    byte[] header = new byte[8];
+    byte[] data = new byte[64 * 1024];
     while (true) {
-      byte[] h = bufferStream.readByteArray(8).array();
-      String id = new String(h, 0, 4, "UTF-8");
-      int size = ByteBuffer.wrap(h, 4, 4).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt();
+      bufferStream.readInto(header, 0, 8);
+      String id = new String(header, 0, 4, "UTF-8");
+      int size = (header[4] & 0xFF) | ((header[5] & 0xFF) << 8) | ((header[6] & 0xFF) << 16) | ((header[7] & 0xFF) << 24);
       if ("DATA".equals(id)) {
-        byte[] data = bufferStream.readByteArray(size).array();
-        out.write(data);
+        int remain = size;
+        while (remain > 0) {
+          int n = Math.min(remain, data.length);
+          bufferStream.readInto(data, 0, n);
+          out.write(data, 0, n);
+          remain -= n;
+        }
         total += size;
         if (onActivity != null) onActivity.run();
         if (handleProcess != null && total > 0) {
@@ -256,7 +264,8 @@ public class Adb {
       } else if ("DONE".equals(id)) {
         break;
       } else if ("FAIL".equals(id)) {
-        byte[] err = bufferStream.readByteArray(size).array();
+        byte[] err = new byte[Math.max(0, Math.min(size, 64 * 1024))];
+        if (err.length > 0) bufferStream.readInto(err, 0, err.length);
         throw new Exception("pull failed: " + new String(err, "UTF-8"));
       } else {
         break;

@@ -12,7 +12,7 @@ import top.saymzx.easycontrol.app.scrcpy.ScrcpyPlayer;
  * scrcpy 播放器适配层：用 ScrcpyPlayer 替代旧的解码流程，保持对外的 close 接口。
  */
 public class ClientPlayer {
-  private boolean isClose = false;
+  private volatile boolean isClose = false;
   private ScrcpyPlayer scrcpyPlayer;
   private final String instanceUuid;
   private top.saymzx.easycontrol.app.entity.Device device;

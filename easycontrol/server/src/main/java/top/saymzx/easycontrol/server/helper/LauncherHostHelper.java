@@ -41,12 +41,17 @@ public final class LauncherHostHelper {
       try { runSwitchDaemon(); } catch (Throwable ignored) {}
       return;
     }
+    if (args != null && args.length >= 1 && "daemon".equals(args[0])) {
+      try { runHelperDaemon(); } catch (Throwable ignored) {}
+      return;
+    }
     if (args == null || args.length < 2) return;
     String mode = args[0];
     String outFile = args[1];
     try {
       if ("icons".equals(mode)) {
-        exportIcons(outFile, args.length >= 3 ? Integer.parseInt(args[2]) : 96);
+        exportIcons(outFile, args.length >= 3 ? Integer.parseInt(args[2]) : 96,
+          args.length >= 4 ? args[3] : null);
       } else if ("tasks".equals(mode)) {
         listTasks(outFile, Integer.parseInt(args[2]));
       } else if ("tasks_all".equals(mode)) {
@@ -59,12 +64,58 @@ public final class LauncherHostHelper {
         frontTask(outFile, args[2], disp);
       }
     } catch (Throwable t) {
-      String msg = t.toString();
-      if (msg == null) msg = t.getClass().getSimpleName();
-      msg = msg.replace("|", " ").replace("\n", " ").replace("\r", " ");
-      if (msg.length() > 140) msg = msg.substring(0, 140);
-      final String errMsg = msg;
-      try { writeLines(outFile, Collections.singletonList("ERR|" + errMsg)); } catch (Throwable ignored) {}
+      try { writeLines(outFile, Collections.singletonList("ERR|" + safeErr(t))); } catch (Throwable ignored) {}
+    }
+  }
+
+  private static String safeErr(Throwable t) {
+    String msg = t.toString();
+    if (msg == null) msg = t.getClass().getSimpleName();
+    msg = msg.replace("|", " ").replace("\n", " ").replace("\r", " ");
+    if (msg.length() > 140) msg = msg.substring(0, 140);
+    return msg;
+  }
+
+  // 常驻 helper 守护：单次 app_process 启动后循环处理 stdin 指令，复用同一 JVM 与已加载的 PackageManager 上下文，
+  // 避免 icons/tasks/remove 每次冷启 JVM（约 1 秒级）。协议：启动输出 READY；每条指令输出若干行结果，以 #END 结束并 flush。
+  private static void runHelperDaemon() throws Exception {
+    java.io.BufferedReader br = new java.io.BufferedReader(new java.io.InputStreamReader(System.in, "UTF-8"));
+    System.out.print("READY\n");
+    System.out.flush();
+    String line;
+    while ((line = br.readLine()) != null) {
+      line = line.trim();
+      if (line.isEmpty()) continue;
+      List<String> out = new ArrayList<>();
+      try {
+        String[] parts = line.split("\\s+");
+        String mode = parts[0];
+        if ("icons".equals(mode)) {
+          int size = parts.length >= 2 ? Integer.parseInt(parts[1]) : 96;
+          String filter = parts.length >= 3 ? parts[2] : null;
+          out.addAll(exportIconsList(size, filter));
+        } else if ("tasks".equals(mode)) {
+          out.addAll(listTasksList(Integer.parseInt(parts[1])));
+        } else if ("tasks_all".equals(mode)) {
+          out.addAll(listAllTasksList());
+        } else if ("remove".equals(mode)) {
+          // 复用 one-shot 的 "remove <outFile> <tokens...>" 参数布局：tokens 从 index 2 开始
+          String[] rargs = new String[parts.length + 1];
+          rargs[0] = "remove";
+          rargs[1] = "";
+          for (int i = 1; i < parts.length; i++) rargs[i + 1] = parts[i];
+          out.addAll(removeTasksList(rargs));
+        } else {
+          out.add("ERR|unknown cmd");
+        }
+      } catch (Throwable t) {
+        out.add("ERR|" + safeErr(t));
+      }
+      StringBuilder sb = new StringBuilder();
+      for (String l : out) { sb.append(l).append('\n'); }
+      sb.append("#END\n");
+      System.out.print(sb);
+      System.out.flush();
     }
   }
 
@@ -98,16 +149,29 @@ public final class LauncherHostHelper {
     return set;
   }
 
-  private static void exportIcons(String outFile, int sizePx) throws Exception {
+  private static void exportIcons(String outFile, int sizePx, String filterCsv) throws Exception {
+    writeLines(outFile, exportIconsList(sizePx, filterCsv));
+  }
+
+  // filterCsv 非空时只导出指定包（逗号分隔），避免每次为几个缺失图标导出全量图标
+  private static List<String> exportIconsList(int sizePx, String filterCsv) throws Exception {
     Context ctx = getContext();
     PackageManager pm = ctx.getPackageManager();
     Set<String> launchable = launchablePackages(pm);
-    List<String> pkgs = new ArrayList<>(launchable);
+    List<String> pkgs;
+    if (filterCsv != null && !filterCsv.isEmpty()) {
+      Set<String> want = new HashSet<>();
+      for (String p : filterCsv.split(",")) { p = p.trim(); if (!p.isEmpty()) want.add(p); }
+      pkgs = new ArrayList<>(want);
+    } else {
+      pkgs = new ArrayList<>(launchable);
+    }
     Collections.sort(pkgs);
 
     List<String> out = new ArrayList<>();
     for (String pkg : pkgs) {
       try {
+        if (!launchable.contains(pkg)) continue;
         Drawable d = pm.getApplicationIcon(pkg);
         if (d == null) continue;
         int s = Math.max(48, Math.min(192, sizePx));
@@ -122,7 +186,7 @@ public final class LauncherHostHelper {
         out.add("ICON|" + pkg + "|" + b64);
       } catch (Throwable ignored) {}
     }
-    writeLines(outFile, out);
+    return out;
   }
 
   private static Object activityTaskProxy() throws Exception {
@@ -184,19 +248,27 @@ public final class LauncherHostHelper {
   // 统一数据源：多任务与扩展屏管理「运行应用」都走同一个 dumpsys 任务树解析，
   // 避免 ColorOS binder getTasks 返回空或把任务 affinity（如 com.android.settings.root）误当包名。
   private static void listTasks(String outFile, int displayId) throws Exception {
+    writeLines(outFile, listTasksList(displayId));
+  }
+
+  private static List<String> listTasksList(int displayId) throws Exception {
     List<String> lines = new ArrayList<>();
     for (String[] r : parseVdTasksFromDumpsys(defaultHomePkg())) {
       if (Integer.parseInt(r[0]) == displayId) lines.add("TASK|" + r[1] + "|" + r[2]);
     }
-    writeLines(outFile, lines);
+    return lines;
   }
 
   private static void listAllTasks(String outFile) throws Exception {
+    writeLines(outFile, listAllTasksList());
+  }
+
+  private static List<String> listAllTasksList() throws Exception {
     List<String> lines = new ArrayList<>();
     for (String[] r : parseVdTasksFromDumpsys(defaultHomePkg())) {
       lines.add("TASK|" + r[0] + "|" + r[1] + "|" + r[2]);
     }
-    writeLines(outFile, lines);
+    return lines;
   }
 
   /** 解析 dumpsys activity activities 中 Display #N 下 Task display areas 的 * Task{...} 块，返回 [dispId, taskId, pkg]。 */
@@ -257,6 +329,10 @@ public final class LauncherHostHelper {
   }
 
   private static void removeTasks(String outFile, String[] args) throws Exception {
+    writeLines(outFile, removeTasksList(args));
+  }
+
+  private static List<String> removeTasksList(String[] args) throws Exception {
     Object proxy = null;
     try { proxy = activityTaskProxy(); } catch (Throwable ignored) {}
     Method removeM = null;
@@ -287,7 +363,7 @@ public final class LauncherHostHelper {
       }
       out.add("RES|" + taskId + "|" + (removed ? "1" : "0"));
     }
-    writeLines(outFile, out);
+    return out;
   }
 
   // 会话级常驻任务切换守护：单次启动后复用同一 IActivityTaskManager 代理与 Method 缓存循环处理 stdin 命令。

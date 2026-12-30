@@ -217,7 +217,7 @@ public class LauncherSmallPanels {
       appsLoaded = false;
       loadAppsIfNeeded();
       top.saymzx.easycontrol.app.helper.LauncherDeviceStatus.fetch(device,
-        s -> { applySmallDeviceStatus(); });
+        cc != null ? cc.getSessionAdb() : null, s -> { applySmallDeviceStatus(); });
     });
     homeHeaderRow.addView(homeRefreshBtn, new LinearLayout.LayoutParams(dp(36), dp(36)));
 

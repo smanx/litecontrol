@@ -82,16 +82,38 @@ public final class TaskSwitchDaemon {
     synchronized (lock) { workerRunning = false; }
   }
 
+  // 进程内缓存 server 字节与远端路径，避免每次连接都读 raw 资源并重推整包
+  private static byte[] serverBytesCache;
+  private static int serverBytesSize = -1;
+
+  private static synchronized byte[] serverBytes() throws Exception {
+    if (serverBytesCache == null) {
+      java.io.InputStream in = AppData.applicationContext.getResources().openRawResource(R.raw.easycontrol_server);
+      java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+      byte[] buf = new byte[8192];
+      int n;
+      while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+      in.close();
+      serverBytesCache = bos.toByteArray();
+      serverBytesSize = serverBytesCache.length;
+    }
+    return serverBytesCache;
+  }
+
   private void connectAndServe() throws Exception {
     Adb a = AdbTools.newAdb(device, AdbTools.CAST_ADB_MAX_DATA, AdbTools.CAST_TCP_BUFFER);
     BufferStream sh = null;
     try {
       if (stopped) { try { a.close(); } catch (Exception ignored) {} return; }
       String path = "/data/local/tmp/lc_task_switch_" + BuildConfig.VERSION_CODE + ".jar";
-      String tmp = path + "." + (System.currentTimeMillis() % 1000000) + ".tmp";
-      a.runAdbCmd("rm -f " + tmp);
-      a.pushFile(AppData.applicationContext.getResources().openRawResource(R.raw.easycontrol_server), tmp, null);
-      a.runAdbCmd("mv -f " + tmp + " " + path);
+      serverBytes();
+      String rs = a.runAdbCmd("stat -c %s " + path + " 2>/dev/null");
+      if (rs == null || !rs.trim().equals(String.valueOf(serverBytesSize))) {
+        String tmp = path + "." + (System.currentTimeMillis() % 1000000) + ".tmp";
+        a.runAdbCmd("rm -f " + tmp);
+        a.pushFile(new java.io.ByteArrayInputStream(serverBytesCache), tmp, null);
+        a.runAdbCmd("mv -f " + tmp + " " + path);
+      }
       if (stopped) { try { a.close(); } catch (Exception ignored) {} return; }
 
       String cmd = "CLASSPATH=" + path + " exec app_process / top.saymzx.easycontrol.server.helper.LauncherHostHelper switch_daemon";

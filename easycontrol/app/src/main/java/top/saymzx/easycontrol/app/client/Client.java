@@ -23,7 +23,7 @@ public class Client {
   private static final long RECONNECT_COOLDOWN_MS = 10000;
   // 断线重连前记录的视图状态（1=悬浮图标 2=悬浮窗 3=全屏），重连成功后按此恢复
   private static final java.util.concurrent.ConcurrentHashMap<String, Integer> reconnectViewMode = new java.util.concurrent.ConcurrentHashMap<>();
-  private boolean isClosed = false;
+  private volatile boolean isClosed = false;
   // launcherHosted 会话常驻监听（按被控 originUuid 登记）：支持断线自动重连后把新控制器回调给宿主 Activity
   private static final java.util.concurrent.ConcurrentHashMap<String, MyInterface.MyFunctionBoolean> launcherCallbacks =
     new java.util.concurrent.ConcurrentHashMap<>();
@@ -506,6 +506,9 @@ public class Client {
   }
 
   // 若任务被 START_APP 启到了主屏或其它位置，用 am display move-stack 整体迁入目标驻留虚拟屏（保留实例不重启）
+  private static final java.util.regex.Pattern VD_DISPLAY_PATTERN = java.util.regex.Pattern.compile("Display #(\\d+)");
+  private static final java.util.regex.Pattern VD_TASK_PATTERN = java.util.regex.Pattern.compile("t(\\d+)");
+
   private static void ensurePackageTaskOnVd(Client client, String pkg, int vdId) {
     top.saymzx.easycontrol.app.adb.Adb adb = null;
     try {
@@ -518,10 +521,10 @@ public class Client {
         String curDisp = "?";
         String taskIdOnVd = null, taskIdOnMain = null;
         for (String raw : acts.split("\n")) {
-          java.util.regex.Matcher dm = java.util.regex.Pattern.compile("Display #(\\d+)").matcher(raw);
+          java.util.regex.Matcher dm = VD_DISPLAY_PATTERN.matcher(raw);
           if (dm.find()) { curDisp = dm.group(1); continue; }
           if (raw.contains("Hist") && raw.contains(pkg + "/")) {
-            java.util.regex.Matcher tm = java.util.regex.Pattern.compile("t(\\d+)").matcher(raw);
+            java.util.regex.Matcher tm = VD_TASK_PATTERN.matcher(raw);
             if (tm.find()) {
               if (String.valueOf(vdId).equals(curDisp)) { taskIdOnVd = tm.group(1); break; }
               if ("0".equals(curDisp) && taskIdOnMain == null) taskIdOnMain = tm.group(1);

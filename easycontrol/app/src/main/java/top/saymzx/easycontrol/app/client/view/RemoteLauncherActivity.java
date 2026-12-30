@@ -101,7 +101,7 @@ public class RemoteLauncherActivity extends LcActivity {
   private volatile boolean deviceInfoLoading = false;
   private boolean statusLoopStarted = false;
   private boolean activityResumed = false;
-  private static final long STATUS_POLL_INTERVAL_MS = 5000L;
+  private static final long STATUS_POLL_INTERVAL_MS = 10000L;
 
   private boolean canRunStatusPoll() {
     return b != null && !closedActivity() && device != null && statusLoopStarted
@@ -153,15 +153,7 @@ public class RemoteLauncherActivity extends LcActivity {
   private String currentAppPkg = "";
 
   private final List<LauncherBridge.AppItem> allApps = new ArrayList<>();
-  // 桌面网格展示项：分组标题（code: 1=收藏 2=最近运行 3=全部应用）或应用项
-  private static final class RowItem {
-    final int headerCode; // 0 表示应用
-    final LauncherBridge.AppItem app;
-    RowItem(int headerCode, LauncherBridge.AppItem app) { this.headerCode = headerCode; this.app = app; }
-    static RowItem header(int code) { return new RowItem(code, null); }
-    static RowItem ofApp(LauncherBridge.AppItem a) { return new RowItem(0, a); }
-    boolean isHeader() { return headerCode != 0; }
-  }
+  // 桌面网格展示项条目模型已抽离到同包 RowItem.java
   private final List<RowItem> gridItems = new ArrayList<>();
   private final Map<String, LauncherBridge.AppItem> appByPkg = new HashMap<>();
   private final Map<String, Bitmap> iconMap = new HashMap<>();
@@ -1257,7 +1249,8 @@ public class RemoteLauncherActivity extends LcActivity {
   private void refreshDeviceStatus() {
     if (device == null) return;
     applyDeviceStatus(top.saymzx.easycontrol.app.helper.LauncherDeviceStatus.getCached(device.getOriginUuid()));
-    top.saymzx.easycontrol.app.helper.LauncherDeviceStatus.fetch(device, s -> {
+    top.saymzx.easycontrol.app.helper.LauncherDeviceStatus.fetch(device,
+      clientController != null ? clientController.getSessionAdb() : null, s -> {
       if (b != null && !closedActivity()) applyDeviceStatus(s);
     });
   }
@@ -1407,19 +1400,6 @@ public class RemoteLauncherActivity extends LcActivity {
     if (tv != null) tv.setText(value == null || value.isEmpty() ? "—" : value);
   }
 
-  private static String secText(String all, String from, String to) {
-    int a = all.indexOf(from);
-    if (a < 0) return "";
-    a += from.length();
-    int b = to != null ? all.indexOf(to, a) : -1;
-    return b >= 0 ? all.substring(a, b) : all.substring(a);
-  }
-
-  private static String fmtGbFromKb(long kb) {
-    if (kb <= 0) return "0 GB";
-    return String.format(java.util.Locale.ROOT, "%.1f GB", kb / 1048576f);
-  }
-
   private void loadDeviceFullInfo() {
     if (device == null || deviceInfoLoading || closedActivity()) return;
     deviceInfoLoading = true;
@@ -1464,7 +1444,7 @@ public class RemoteLauncherActivity extends LcActivity {
 
   private void populateDeviceInfo(String out) {
     java.util.Map<String, String> props = new java.util.HashMap<>();
-    for (String l : secText(out, "__GP__", "__BAT__").split("\\r?\\n")) {
+    for (String l : LauncherTextUtils.secText(out, "__GP__", "__BAT__").split("\\r?\\n")) {
       java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\[([^\\]]+)\\]: \\[(.*)\\]").matcher(l.trim());
       if (m.find()) props.put(m.group(1), m.group(2));
     }
@@ -1484,18 +1464,18 @@ public class RemoteLauncherActivity extends LcActivity {
     setInfoVal("cpu", "", props.getOrDefault("ro.product.cpu.abi", "") + (plat.isEmpty() ? "" : " · " + plat));
 
     // 电池
-    String bPart = secText(out, "__BAT__", "__NET__");
+    String bPart = LauncherTextUtils.secText(out, "__BAT__", "__NET__");
     int level = -1, scale = 100, status = -1, health = -1, voltage = -1, temp = -1;
     boolean ac = false, usb = false, wl = false;
     String tech = "";
     for (String l : bPart.split("\\r?\\n")) {
       String s = l.trim();
-      if (s.startsWith("level:")) level = firstInt(s);
-      else if (s.startsWith("scale:")) { int v = firstInt(s); if (v > 0) scale = v; }
-      else if (s.startsWith("status:")) status = firstInt(s);
-      else if (s.startsWith("health:")) health = firstInt(s);
-      else if (s.startsWith("voltage:")) voltage = firstInt(s);
-      else if (s.startsWith("temperature:")) temp = firstInt(s);
+      if (s.startsWith("level:")) level = LauncherTextUtils.firstInt(s);
+      else if (s.startsWith("scale:")) { int v = LauncherTextUtils.firstInt(s); if (v > 0) scale = v; }
+      else if (s.startsWith("status:")) status = LauncherTextUtils.firstInt(s);
+      else if (s.startsWith("health:")) health = LauncherTextUtils.firstInt(s);
+      else if (s.startsWith("voltage:")) voltage = LauncherTextUtils.firstInt(s);
+      else if (s.startsWith("temperature:")) temp = LauncherTextUtils.firstInt(s);
       else if (s.startsWith("AC powered:")) ac = s.contains("true");
       else if (s.startsWith("USB powered:")) usb = s.contains("true");
       else if (s.startsWith("Wireless powered:")) wl = s.contains("true");
@@ -1522,7 +1502,7 @@ public class RemoteLauncherActivity extends LcActivity {
     setInfoVal("battech", "", tech);
 
     // 屏幕
-    String sPart = secText(out, "__SCR__", "__MEM__");
+    String sPart = LauncherTextUtils.secText(out, "__SCR__", "__MEM__");
     String wake = "";
     int physW = 0, physH = 0, physDpi = 0, overW = 0, overH = 0, overDpi = 0;
     String baseInfo = "";
@@ -1540,7 +1520,7 @@ public class RemoteLauncherActivity extends LcActivity {
           if (s.startsWith("Override")) { overW = w; overH = h; } else { physW = w; physH = h; }
         }
       } else if (s.startsWith("Physical density:") || s.startsWith("Override density:")) {
-        int d = firstInt(s);
+        int d = LauncherTextUtils.firstInt(s);
         if (s.startsWith("Override")) overDpi = d; else physDpi = d;
       } else if (s.contains("mBaseDisplayInfo=") && baseInfo.isEmpty()) {
         baseInfo = s;
@@ -1562,7 +1542,7 @@ public class RemoteLauncherActivity extends LcActivity {
     }
 
     // 网络
-    String nPart = secText(out, "__NET__", "__SCR__");
+    String nPart = LauncherTextUtils.secText(out, "__NET__", "__SCR__");
     String agentLine = "", wifiLine = "", gsm = "";
     java.util.List<String> ipv4 = new ArrayList<>(), ipv6 = new ArrayList<>();
     for (String l : nPart.split("\\r?\\n")) {
@@ -1617,7 +1597,7 @@ public class RemoteLauncherActivity extends LcActivity {
     setInfoVal("ipv6", "", android.text.TextUtils.join("\n", ipv6));
 
     // 内存与存储
-    String mPart = secText(out, "__MEM__", null);
+    String mPart = LauncherTextUtils.secText(out, "__MEM__", null);
     long ramTotal = 0, ramAvail = 0, diskTotal = 0, diskUsed = 0, diskAvail = 0;
     double upSec = -1;
     for (String l : mPart.split("\\r?\\n")) {
@@ -1638,11 +1618,11 @@ public class RemoteLauncherActivity extends LcActivity {
     if (ramTotal > 0) {
       long used = Math.max(0, ramTotal - ramAvail);
       setInfoVal("ram", "", String.format(java.util.Locale.ROOT, "已用 %s / 共 %s（可用 %s）",
-        fmtGbFromKb(used), fmtGbFromKb(ramTotal), fmtGbFromKb(ramAvail)));
+        LauncherTextUtils.fmtGbFromKb(used), LauncherTextUtils.fmtGbFromKb(ramTotal), LauncherTextUtils.fmtGbFromKb(ramAvail)));
     }
     if (diskTotal > 0) {
       setInfoVal("storage", "", String.format(java.util.Locale.ROOT, "已用 %s / 共 %s（可用 %s）",
-        fmtGbFromKb(diskUsed), fmtGbFromKb(diskTotal), fmtGbFromKb(diskAvail)));
+        LauncherTextUtils.fmtGbFromKb(diskUsed), LauncherTextUtils.fmtGbFromKb(diskTotal), LauncherTextUtils.fmtGbFromKb(diskAvail)));
     }
     if (upSec >= 0) {
       long mins = (long) (upSec / 60);
@@ -1650,13 +1630,6 @@ public class RemoteLauncherActivity extends LcActivity {
       setInfoVal("uptime", "", d > 0 ? getString(R.string.ui_dinfo_v_dayhour, (int) d, (int) h, (int) m)
         : (h > 0 ? getString(R.string.ui_dinfo_v_hourmin, (int) h, (int) m) : getString(R.string.ui_dinfo_v_min, (int) m)));
     }
-  }
-
-  private static int firstInt(String s) {
-    try {
-      java.util.regex.Matcher m = java.util.regex.Pattern.compile("-?\\d+").matcher(s);
-      return m.find() ? Integer.parseInt(m.group()) : -1;
-    } catch (Exception e) { return -1; }
   }
 
   private static long kbNum(String s) {
@@ -1674,13 +1647,7 @@ public class RemoteLauncherActivity extends LcActivity {
     b.vdManageBtn.setOnClickListener(v -> showVdManagerDialog());
   }
 
-  private static final class VdItem {
-    int id, w, h, dpi;
-    String name, state, holderPkg;
-    boolean mirrored, isCur;
-    String label, appsText;
-  }
-
+  // 扩展屏条目模型已抽离到同包 VdItem.java
   private void showVdManagerDialog() {
     if (closedActivity() || device == null) return;
     if (vdDialog != null && vdDialog.isShowing()) return;
@@ -1758,7 +1725,7 @@ public class RemoteLauncherActivity extends LcActivity {
         }
         // 1. 解析非 0 显示
         java.util.Map<Integer, VdItem> byId = new java.util.TreeMap<>();
-        String dPart = secText(data, "__D__", "__P__");
+        String dPart = LauncherTextUtils.secText(data, "__D__", "__P__");
         for (String raw : dPart.split("\\r?\\n")) {
           String s = raw.trim();
           if (!s.contains("mBaseDisplayInfo=DisplayInfo{")) continue;
@@ -1784,7 +1751,7 @@ public class RemoteLauncherActivity extends LcActivity {
         }
         // 2. 哪些 display_id 正被 scrcpy 进程镜像
         java.util.Set<Integer> mirroredIds = new java.util.HashSet<>();
-        String pPart = secText(data, "__P__", null);
+        String pPart = LauncherTextUtils.secText(data, "__P__", null);
         for (String l : pPart.split("\\r?\\n")) {
           if (!l.contains("com.genymobile.scrcpy.Server") || l.contains("CleanUp")) continue;
           java.util.regex.Matcher m = java.util.regex.Pattern.compile("display_id=(\\d+)").matcher(l);

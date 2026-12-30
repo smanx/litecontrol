@@ -19,5 +19,8 @@ public interface ByteStream {
 
   boolean isClosed();
 
+  // 写侧是否已排空（直连流同步写默认 true；ADB 隧道流由 BufferStream 按 sink 状态返回）
+  default boolean isSinkEmpty() { return true; }
+
   void close();
 }

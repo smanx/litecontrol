@@ -45,6 +45,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
@@ -87,18 +88,25 @@ jobs:
 
       - name: Build release APK
         run: |
-          # Maven Central 偶发 429 限流（GitHub 共享 IP），重试最多 3 次
+          # 仅对 Maven Central 429 限流/网络抖动等瞬态依赖问题重试；编译错误直接失败，
+          # 避免无意义的 3 次全量重跑（CI 每次都是全新检出，无需 clean，配合 --build-cache 复用）
           for i in 1 2 3; do
             echo "=== Build attempt $i ==="
-            if ./gradlew clean assembleRelease --no-daemon; then
+            if ./gradlew assembleRelease --no-daemon --build-cache > /tmp/gradle-build.log 2>&1; then
+              tail -n 20 /tmp/gradle-build.log
               echo "Build succeeded on attempt $i"
               exit 0
             fi
-            echo "Build failed on attempt $i"
-            if [ "$i" -lt 3 ]; then
-              echo "Waiting 30s before retry..."
-              sleep 30
+            cat /tmp/gradle-build.log
+            if grep -Eq '429|Could not resolve|Could not GET|Read timed out|Connection reset|Connect timed out' /tmp/gradle-build.log; then
+              if [ "$i" -lt 3 ]; then
+                echo "Transient dependency/network failure, waiting 30s before retry..."
+                sleep 30
+                continue
+              fi
             fi
+            echo "Build failed with non-transient error"
+            exit 1
           done
           echo "All build attempts failed"
           exit 1

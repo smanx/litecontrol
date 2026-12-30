@@ -158,6 +158,11 @@ public class BufferStream implements ByteStream {
     return source.isEmpty();
   }
 
+  // 写侧是否已全部排空（用于判断复用缓冲区是否已被底层消费）
+  public boolean isSinkEmpty() {
+    return sink.isEmpty();
+  }
+
   public int getSize() {
     return source.getSize();
   }
