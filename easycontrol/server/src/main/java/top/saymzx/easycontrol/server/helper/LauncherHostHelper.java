@@ -338,7 +338,7 @@ public final class LauncherHostHelper {
       try {
         if (t == null) continue;
         int disp = intField(t, "displayId", -1);
-        if (dispFilter > 0) { if (disp != -1 && disp != dispFilter) continue; }
+        if (dispFilter > 0) { if (disp != dispFilter) continue; } // 严格只匹配目标屏上的任务
         else if (dispFilter == -2) { if (disp == 0) continue; }
         Object comp = objField(t, "topActivity");
         if (comp == null) comp = objField(t, "baseActivity");
@@ -360,10 +360,7 @@ public final class LauncherHostHelper {
       if (proxy == null || best == null || pkg == null || pkg.isEmpty()) return false;
       List<Object> tasks = getTasksRaw(proxy, 100);
       int chosenTaskId = findTaskForPkg(tasks, pkg, displayId > 0 ? displayId : -2);
-      if (chosenTaskId <= 0 && displayId > 0) {
-        // 传入的 displayId 可能是旧的 resident/历史编号：兜底找该包在非主屏虚拟屏上的最近存活任务
-        chosenTaskId = findTaskForPkg(tasks, pkg, -2);
-      }
+      // 传入明确 displayId 时绝不跨屏兜底：其它屏（含主屏 display 0 或其它会话 VD）上的同名任务由调用方走 --display 启动
       if (chosenTaskId <= 0) return false;
       boolean[] forceTries = {true, false};
       for (boolean force : forceTries) {

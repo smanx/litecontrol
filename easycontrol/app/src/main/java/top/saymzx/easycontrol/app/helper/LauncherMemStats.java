@@ -133,8 +133,14 @@ public final class LauncherMemStats {
   }
 
   public static String formatSummary(Context ctx, Snapshot s) {
+    return formatSummary(ctx, s, false);
+  }
+
+  /** 顺序固定为：本屏应用 -> 手机已用 -> 总内存；compact=true 为精简短标签样式，false 为详情全标签样式。 */
+  public static String formatSummary(Context ctx, Snapshot s, boolean compact) {
     if (s == null) return "";
-    return ctx.getString(R.string.ui_mem_summary_fmt, formatMem(s.totalKb), formatMem(s.usedKb), formatMem(s.vdAppsKb));
+    return ctx.getString(compact ? R.string.ui_mem_summary_fmt_compact : R.string.ui_mem_summary_fmt,
+      formatMem(s.vdAppsKb), formatMem(s.usedKb), formatMem(s.totalKb));
   }
 
   public static void bindBadge(TextView tv, String originUuid, String pkg, boolean small) {

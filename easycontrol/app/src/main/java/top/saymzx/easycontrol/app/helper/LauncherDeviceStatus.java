@@ -32,7 +32,8 @@ public final class LauncherDeviceStatus {
   public interface Callback { void onStatus(Status s); }
 
   private static final Map<String, Status> CACHE = new ConcurrentHashMap<>();
-  private static final Map<String, Boolean> INFLIGHT = new ConcurrentHashMap<>();
+  private static final Map<String, Long> INFLIGHT_AT = new ConcurrentHashMap<>();
+  private static final long INFLIGHT_STALE_MS = 15000L;
 
   private LauncherDeviceStatus() {}
 
@@ -43,7 +44,10 @@ public final class LauncherDeviceStatus {
   public static void fetch(Device device, Callback cb) {
     if (device == null || cb == null) return;
     final String key = device.getOriginUuid();
-    if (INFLIGHT.putIfAbsent(key, Boolean.TRUE) != null) return;
+    final long stamp = System.currentTimeMillis();
+    Long prev = INFLIGHT_AT.get(key);
+    if (prev != null && stamp - prev < INFLIGHT_STALE_MS) return; // 15s 内已有请求在跑则跳过，过期旧请求视为挂死自动放行新请求
+    INFLIGHT_AT.put(key, stamp);
     new Thread(() -> {
       Status st = null;
       Adb adb = null;
@@ -61,9 +65,10 @@ public final class LauncherDeviceStatus {
       } finally {
         if (adb != null) try { adb.close(); } catch (Exception ignored) {}
       }
-      INFLIGHT.remove(key);
+      if (Long.valueOf(stamp).equals(INFLIGHT_AT.get(key))) INFLIGHT_AT.remove(key);
       if (st != null) CACHE.put(key, st);
       final Status res = st;
+      if (res != null) android.util.Log.i("Easycontrol_launcher", "device status fetched ok battery=" + res.batteryPct + " awake=" + res.awake);
       AppData.uiHandler.post(() -> { if (res != null) cb.onStatus(res); });
     }, "lc-dev-status").start();
   }

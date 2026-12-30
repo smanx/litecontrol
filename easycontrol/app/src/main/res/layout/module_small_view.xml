@@ -235,6 +235,18 @@
       android:scaleType="centerInside"
       android:src="@drawable/ui_ic_more"
       android:tint="@color/ui_primary_text" />
+
+    <!-- 独立应用小窗：快速切换应用放到悬浮导航胶囊最右侧（菜单里的「导航与应用」整组隐藏） -->
+    <ImageView
+      android:id="@+id/nav_quick_switch"
+      android:layout_width="46dp"
+      android:layout_height="46dp"
+      android:padding="11dp"
+      android:scaleType="centerInside"
+      android:src="@drawable/ui_ic_apps"
+      android:tint="@color/ui_primary_text"
+      android:contentDescription="@string/ui_panel_quick_switch"
+      android:visibility="gone" />
   </LinearLayout>
 
   <!-- 小窗吸附手柄：吸附在小窗自身左/右窗口边缘（随小窗移动/缩放一起走），16dp x 41dp -->

@@ -467,45 +467,59 @@ public class CastControlPanel {
                            int style, Runnable action) {
     TileRefs refs = new TileRefs();
     LinearLayout tile = new LinearLayout(context);
+    // 竖屏磁贴统一为正方形固定边长（宽=高，weight=0 不按剩余按钮拉伸，只剩 2~3 个按钮时也不会撑成大长条）
+    final int squareSide = UiTheme.dp(context, 60f);
     tile.setOrientation(landscape ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
     tile.setGravity(landscape ? Gravity.CENTER_VERTICAL : Gravity.CENTER);
     tile.setFocusable(false);
     tile.setClickable(true);
-    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, landscape ? UiTheme.dp(context, 50f) : ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-    lp.setMargins(UiTheme.dp(context, 5f), 0, UiTheme.dp(context, 5f), UiTheme.dp(context, landscape ? 2f : 4f));
+    LinearLayout.LayoutParams lp;
+    if (landscape) {
+      lp = new LinearLayout.LayoutParams(0, UiTheme.dp(context, 50f), 1f);
+      lp.setMargins(UiTheme.dp(context, 5f), 0, UiTheme.dp(context, 5f), UiTheme.dp(context, 2f));
+    } else {
+      lp = new LinearLayout.LayoutParams(squareSide, squareSide);
+      lp.setMargins(UiTheme.dp(context, 4f), 0, UiTheme.dp(context, 4f), UiTheme.dp(context, 4f));
+    }
     tile.setLayoutParams(lp);
 
     refs.iconBox = new FrameLayout(context);
     refs.icon = new ImageView(context);
     refs.icon.setImageResource(iconRes);
-    int iconSize = UiTheme.dp(context, landscape ? 20f : 20f);
+    int iconSize = UiTheme.dp(context, 20f);
     FrameLayout.LayoutParams iconLp = new FrameLayout.LayoutParams(iconSize, iconSize);
     iconLp.gravity = Gravity.CENTER;
     refs.icon.setLayoutParams(iconLp);
     refs.iconBox.addView(refs.icon);
-    LinearLayout.LayoutParams boxLp = new LinearLayout.LayoutParams(
-      landscape ? UiTheme.dp(context, 24f) : ViewGroup.LayoutParams.MATCH_PARENT,
-      landscape ? UiTheme.dp(context, 26f) : UiTheme.dp(context, 30f));
-    if (!landscape) boxLp.topMargin = UiTheme.dp(context, 5f);
+    LinearLayout.LayoutParams boxLp;
+    if (landscape) {
+      boxLp = new LinearLayout.LayoutParams(UiTheme.dp(context, 24f), UiTheme.dp(context, 26f));
+    } else {
+      boxLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiTheme.dp(context, 24f));
+      boxLp.topMargin = 0;
+    }
     refs.iconBox.setLayoutParams(boxLp);
     tile.addView(refs.iconBox);
 
     refs.label = new TextView(context);
     refs.label.setText(label);
-    refs.label.setTextSize(landscape ? 12f : 11f);
+    refs.label.setTextSize(landscape ? 12f : 10.5f);
     refs.label.setSingleLine(true);
     refs.label.setGravity(landscape ? Gravity.LEFT : Gravity.CENTER);
     LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(
       landscape ? ViewGroup.LayoutParams.WRAP_CONTENT : ViewGroup.LayoutParams.MATCH_PARENT,
       ViewGroup.LayoutParams.WRAP_CONTENT);
-    labelLp.topMargin = landscape ? 0 : UiTheme.dp(context, 4f);
+    labelLp.topMargin = landscape ? 0 : UiTheme.dp(context, 3f);
     if (landscape) labelLp.setMarginStart(UiTheme.dp(context, 8f));
     refs.label.setLayoutParams(labelLp);
     tile.addView(refs.label);
 
     refs.root = tile;
-    tile.setPadding(landscape ? UiTheme.dp(context, 11f) : 0, landscape ? 0 : UiTheme.dp(context, 2f),
-      landscape ? UiTheme.dp(context, 8f) : 0, landscape ? 0 : UiTheme.dp(context, 8f));
+    if (landscape) {
+      tile.setPadding(UiTheme.dp(context, 11f), 0, UiTheme.dp(context, 8f), 0);
+    } else {
+      tile.setPadding(0, 0, 0, 0);
+    }
     applyTileStyle(context, refs, style);
     tile.setOnClickListener(v -> action.run());
     row.addView(tile);

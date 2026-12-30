@@ -329,11 +329,16 @@ public final class RemoteAppAdmin {
   }
 
   public static void showAppMenu(Activity activity, Device device, String pkg, String appName, Set<String> residentPkgs, Runnable onChanged, Runnable onMultiSelect) {
+    showAppMenu(activity, device, pkg, appName, residentPkgs, onChanged, onMultiSelect, false);
+  }
+
+  /** overlayWindow=true 时抽屉以 TYPE_APPLICATION_OVERLAY 悬浮窗类型弹出，确保盖在小窗/其他悬浮窗上层而不是小窗后面。 */
+  public static void showAppMenu(Activity activity, Device device, String pkg, String appName, Set<String> residentPkgs, Runnable onChanged, Runnable onMultiSelect, boolean overlayWindow) {
     final String storeUuid = device.getOriginUuid();
     boolean fav = AppStore.getFavorites(storeUuid).contains(pkg);
     boolean hasCfg = AppStore.hasConfig(storeUuid, pkg);
     boolean resident = residentPkgs != null && residentPkgs.contains(pkg);
-    UiBottomSheetDialog sheet = new UiBottomSheetDialog(activity, false)
+    UiBottomSheetDialog sheet = new UiBottomSheetDialog(activity, overlayWindow)
       .setTitle(appName != null && !appName.isEmpty() ? appName : pkg).setSubtitle(pkg);
     LinearLayout rows = UiMenuRows.container(activity);
 
@@ -424,10 +429,14 @@ public final class RemoteAppAdmin {
 
   /** 多选批量管理菜单：与单应用菜单同款行样式；隐藏复制应用ID，「收藏」「取消收藏」同时显示，导出/安装对全部选中逐个执行。 */
   public static void showMultiAppMenu(Activity activity, Device device, java.util.List<String> selectedPkgs, Runnable onChanged) {
+    showMultiAppMenu(activity, device, selectedPkgs, onChanged, false);
+  }
+
+  public static void showMultiAppMenu(Activity activity, Device device, java.util.List<String> selectedPkgs, Runnable onChanged, boolean overlayWindow) {
     if (selectedPkgs == null || selectedPkgs.isEmpty()) return;
     final java.util.List<String> snapshot = new java.util.ArrayList<>(selectedPkgs);
     final String storeUuid = device.getOriginUuid();
-    UiBottomSheetDialog sheet = new UiBottomSheetDialog(activity, false)
+    UiBottomSheetDialog sheet = new UiBottomSheetDialog(activity, overlayWindow)
       .setTitle(activity.getString(R.string.ui_multi_menu_title, snapshot.size()))
       .setSubtitle(activity.getString(R.string.ui_multi_menu_subtitle))
       .setCloseVisible(true);

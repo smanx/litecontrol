@@ -97,29 +97,52 @@ public class AdbTools {
   }
 
   // 获取被控端所有应用（包名 + 应用名称），通过 app_process 运行 AppListHelper 反射 PackageManager
+  private static byte[] localServerJarBytes = null;
+
   public static void getAppList(Device device, MyInterface.MyFunctionString handle) {
-    new Thread(() -> {
+    Thread t = new Thread(() -> {
+      Adb adb = null;
       try {
-        Adb adb = connectADB(device);
-        // 用专用路径每次强制推送，避免投屏时推送的旧版 jar（不含 AppListHelper）被复用导致找不到类
+        adb = connectADB(device);
+        // jar 大小一致则复用不重推（tmp->mv 原子替换，避免覆盖正在运行的共享 jar）
         String jarPath = "/data/local/tmp/easycontrol_applist_helper.jar";
-        adb.runAdbCmd("rm -f " + jarPath);
-        adb.pushFile(AppData.applicationContext.getResources().openRawResource(top.saymzx.easycontrol.app.R.raw.easycontrol_server), jarPath, null);
+        byte[] jarBytes;
+        synchronized (AdbTools.class) {
+          if (localServerJarBytes == null) {
+            java.io.InputStream in = AppData.applicationContext.getResources().openRawResource(top.saymzx.easycontrol.app.R.raw.easycontrol_server);
+            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+            in.close();
+            localServerJarBytes = bos.toByteArray();
+          }
+          jarBytes = localServerJarBytes;
+        }
+        String rs = adb.runAdbCmd("stat -c %s " + jarPath + " 2>/dev/null");
+        if (rs == null || !rs.trim().equals(String.valueOf(jarBytes.length))) {
+          String tmp = jarPath + ".tmp";
+          adb.pushFile(new java.io.ByteArrayInputStream(jarBytes), tmp, null);
+          adb.runAdbCmd("mv -f " + tmp + " " + jarPath);
+        }
+        // 合并删旧结果+执行 helper+读取 UTF-8 结果为单条 shell 往返（丢弃 app_process 标准输出/错误输出防杂讯混入）
         String resultFile = "/data/local/tmp/easycontrol_applist.txt";
-        adb.runAdbCmd("rm -f " + resultFile);
-        adb.runAdbCmd("app_process -Djava.class.path=" + jarPath + " / top.saymzx.easycontrol.server.helper.AppListHelper");
-        // stdout 会把中文编码成 UTF-16，改从 UTF-8 结果文件读取
-        String output = adb.runAdbCmdUtf8("cat " + resultFile + " 2>/dev/null");
+        String cmd = "rm -f " + resultFile + "; app_process -Djava.class.path=" + jarPath
+          + " / top.saymzx.easycontrol.server.helper.AppListHelper >/dev/null 2>&1; cat " + resultFile + " 2>/dev/null";
+        String output = adb.runAdbCmdUtf8(cmd);
         AppData.uiHandler.post(() -> handle.run(output));
       } catch (Exception e) {
-        String reason = e.getMessage() != null ? e.getMessage() : e.toString();
-        // 把真实失败原因（如缺 ADB 接口、未授权超时）弹给用户，避免只显示笼统「获取应用列表失败」
+        final String reason = e.getMessage() != null ? e.getMessage() : e.toString();
         AppData.uiHandler.post(() -> {
           android.widget.Toast.makeText(AppData.applicationContext, "连接被控失败：" + reason, android.widget.Toast.LENGTH_LONG).show();
           handle.run(null);
         });
+      } finally {
+        if (adb != null) try { adb.close(); } catch (Exception ignored) {}
       }
-    }).start();
+    }, "lc-get-applist-priority");
+    t.setPriority(Thread.NORM_PRIORITY + 2);
+    t.start();
   }
 
   // 通过当前 USB 或无线调试 TLS 连接让目标设备开启 5555 端口直连，返回被控 IP（失败返回 null）。handle 在主线程回调。

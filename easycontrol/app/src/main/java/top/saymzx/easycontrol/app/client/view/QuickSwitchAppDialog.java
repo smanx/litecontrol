@@ -60,6 +60,11 @@ public final class QuickSwitchAppDialog {
     binding.getRoot().setPadding(0, pad, 0, 0);
 
     final Runnable[] reloadAppsRef = new Runnable[1];
+    final Runnable[] requestIconsRef = new Runnable[1];
+    final Map<String, String> verOfPkg = new HashMap<>();
+    final Map<String, List<android.view.View[]>> iconRowViews = new HashMap<>();
+    final boolean[] iconFetchBusy = {false};
+    final boolean[] iconFetchAgain = {false};
 
     final List<String> allPackages = new ArrayList<>();
     final Map<String, String> nameOfPkg = new HashMap<>();
@@ -71,8 +76,33 @@ public final class QuickSwitchAppDialog {
     }
     final boolean[] appsLoaded = {false};
 
+    requestIconsRef[0] = () -> {
+      List<top.saymzx.easycontrol.app.helper.LauncherBridge.AppItem> items = new ArrayList<>();
+      Set<String> seen = new HashSet<>();
+      List<String> allP = new ArrayList<>(allPackages);
+      for (String pkg : favorites) allP.add(pkg);
+      for (AppStore.RecentApp r : recents) allP.add(r.pkg);
+      for (String pkg : allP) {
+        if (pkg == null || pkg.isEmpty() || !seen.add(pkg)) continue;
+        items.add(new top.saymzx.easycontrol.app.helper.LauncherBridge.AppItem(
+          pkg, resolveName(pkg, nameOfPkg, recentNames), verOfPkg.get(pkg) != null ? verOfPkg.get(pkg) : ""));
+      }
+      if (items.isEmpty() || !sheet.isShowing()) return;
+      if (iconFetchBusy[0]) { iconFetchAgain[0] = true; return; }
+      iconFetchBusy[0] = true;
+      top.saymzx.easycontrol.app.helper.LauncherBridge.fetchIconsForItems(device, items, icons -> {
+        iconFetchBusy[0] = false;
+        if (sheet.isShowing() && icons != null && !icons.isEmpty()) applyIconsToRows(icons, iconRowViews);
+        if (iconFetchAgain[0] && sheet.isShowing()) {
+          iconFetchAgain[0] = false;
+          if (requestIconsRef[0] != null) requestIconsRef[0].run();
+        }
+      });
+    };
+
     final Runnable render = () -> {
       String keyword = String.valueOf(binding.qsSearch.getText()).trim().toLowerCase();
+      iconRowViews.clear();
 
       binding.favList.removeAllViews();
       int favShown = 0;
@@ -80,7 +110,7 @@ public final class QuickSwitchAppDialog {
         if (!matches(pkg, keyword, nameOfPkg, recentNames)) continue;
         binding.favList.addView(appRow(inflater, context, sheet, storeUuid, pkg,
           resolveName(pkg, nameOfPkg, recentNames), favorites, onSelected,
-          device, false, new HashSet<>(), () -> { }));
+          device, false, new HashSet<>(), () -> { }, iconRowViews));
         favShown++;
       }
       binding.favHeader.setVisibility(favShown == 0 ? View.GONE : View.VISIBLE);
@@ -93,7 +123,7 @@ public final class QuickSwitchAppDialog {
         String name = (r.name == null || r.name.isEmpty()) ? resolveName(r.pkg, nameOfPkg, recentNames) : r.name;
         binding.recentList.addView(appRow(inflater, context, sheet, storeUuid, r.pkg,
           name, favorites, onSelected,
-          device, false, new HashSet<>(), () -> { }));
+          device, false, new HashSet<>(), () -> { }, iconRowViews));
         recentShown++;
       }
       binding.recentHeader.setVisibility(View.VISIBLE);
@@ -106,7 +136,7 @@ public final class QuickSwitchAppDialog {
         if (!matches(pkg, keyword, nameOfPkg, recentNames)) continue;
         binding.allList.addView(appRow(inflater, context, sheet, storeUuid, pkg,
           resolveName(pkg, nameOfPkg, recentNames), favorites, onSelected,
-          device, false, new HashSet<>(), () -> { }));
+          device, false, new HashSet<>(), () -> { }, iconRowViews));
         allShown++;
       }
       binding.allHeader.setVisibility(allShown == 0 ? View.GONE : View.VISIBLE);
@@ -141,6 +171,7 @@ public final class QuickSwitchAppDialog {
     sheet.setContentView(binding.getRoot());
     render.run();
     sheet.show();
+    if (requestIconsRef[0] != null) requestIconsRef[0].run();
 
     reloadAppsRef[0] = () -> AdbTools.getAppList(device, output -> {
       if (!sheet.isShowing()) return;
@@ -152,6 +183,7 @@ public final class QuickSwitchAppDialog {
       }
       allPackages.clear();
       nameOfPkg.clear();
+      verOfPkg.clear();
       for (String line : output.split("\\r?\\n")) {
         String t = line.trim();
         if (!t.startsWith("APP|")) continue;
@@ -162,12 +194,14 @@ public final class QuickSwitchAppDialog {
         if (pkg.isEmpty() || allPackages.contains(pkg)) continue;
         allPackages.add(pkg);
         nameOfPkg.put(pkg, parts.length >= 3 ? parts[2].trim() : "");
+        verOfPkg.put(pkg, parts.length >= 4 ? parts[3].trim() : "");
       }
       Collections.sort(allPackages);
       if (allPackages.isEmpty()) {
         Toast.makeText(context, R.string.toast_get_apps_empty, Toast.LENGTH_SHORT).show();
       }
       render.run();
+      if (requestIconsRef[0] != null) requestIconsRef[0].run();
     });
     reloadAppsRef[0].run();
   }
@@ -206,10 +240,42 @@ public final class QuickSwitchAppDialog {
     return name;
   }
 
+  private static void applyRealBitmapToRowIcon(android.widget.ImageView icon, android.widget.TextView letter,
+                                               android.widget.FrameLayout bg, android.graphics.Bitmap bmp) {
+    if (bmp == null || icon == null) return;
+    // item_cast_app 默认 icon 是 22dp 小矢量图且带主题 tint，换成真实应用位图前清 tint 并铺满外层图标盒
+    icon.setImageTintList(null);
+    icon.clearColorFilter();
+    icon.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+    ViewGroup.LayoutParams ilp = icon.getLayoutParams();
+    if (ilp != null) {
+      ilp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+      ilp.height = ViewGroup.LayoutParams.MATCH_PARENT;
+      icon.setLayoutParams(ilp);
+    }
+    top.saymzx.easycontrol.app.ui.AppLetterIcon.applyBitmap(icon, letter, bg, bmp);
+  }
+
+  private static void applyIconsToRows(Map<String, android.graphics.Bitmap> icons,
+                                       Map<String, List<android.view.View[]>> registry) {
+    for (Map.Entry<String, android.graphics.Bitmap> e : icons.entrySet()) {
+      android.graphics.Bitmap bmp = e.getValue();
+      if (bmp == null || bmp.isRecycled()) continue;
+      List<android.view.View[]> list = registry.get(e.getKey());
+      if (list == null) continue;
+      for (android.view.View[] t : list) {
+        if (t == null || t.length < 4 || t[3].getParent() == null) continue;
+        applyRealBitmapToRowIcon((android.widget.ImageView) t[0], (android.widget.TextView) t[1],
+          (android.widget.FrameLayout) t[2], bmp);
+      }
+    }
+  }
+
   private static View appRow(LayoutInflater inflater, Context context, UiBottomSheetDialog sheet,
                              String storeUuid, String pkg, String displayName, Set<String> favorites,
                              OnAppSelected onSelected, Device device, boolean extendMode,
-                             Set<String> residentPkgs, Runnable onMenuChanged) {
+                             Set<String> residentPkgs, Runnable onMenuChanged,
+                             Map<String, List<android.view.View[]>> iconRegistry) {
     ItemCastAppBinding row = ItemCastAppBinding.inflate(inflater);
     String name = displayName == null || displayName.isEmpty() ? pkg : displayName;
     row.appName.setText(name);
@@ -237,6 +303,15 @@ public final class QuickSwitchAppDialog {
 
     // 与控制台主应用列表一致的中性细边底 + 包名哈希彩色首字图标（覆盖主页「单应用」与投屏菜单切换 APP 入口）
     top.saymzx.easycontrol.app.ui.AppLetterIcon.apply(row.appIcon, row.appIconLetter, row.appIconBg, pkg, name);
+    android.graphics.Bitmap cachedBmp = top.saymzx.easycontrol.app.helper.LauncherBridge.getCachedIconSync(device, pkg);
+    if (cachedBmp != null && !cachedBmp.isRecycled()) {
+      applyRealBitmapToRowIcon(row.appIcon, row.appIconLetter, row.appIconBg, cachedBmp);
+    }
+    if (iconRegistry != null) {
+      List<android.view.View[]> list = iconRegistry.get(pkg);
+      if (list == null) { list = new ArrayList<>(); iconRegistry.put(pkg, list); }
+      list.add(new android.view.View[]{row.appIcon, row.appIconLetter, row.appIconBg, row.getRoot()});
+    }
 
     row.getRoot().setOnClickListener(v -> {
       sheet.dismiss();

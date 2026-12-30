@@ -86,11 +86,45 @@ public class RemoteLauncherActivity extends LcActivity {
   private PerfHud perfHud;
   private boolean launcherHudPosed = false;
   private final android.widget.TextView[] devStatusChips = new android.widget.TextView[4];
+  private boolean statusLoopStarted = false;
+  private boolean activityResumed = false;
+  private static final long STATUS_POLL_INTERVAL_MS = 5000L;
+
+  private boolean canRunStatusPoll() {
+    return b != null && !closedActivity() && device != null && statusLoopStarted
+      && activityResumed && uiState == S_DESKTOP;
+  }
+
+  // 统一按「当前在桌面主页 + 前台可见」启停状态定时器：满足时立即刷一次并周期排程；不满足时彻底停排
+  private void syncStatusTimer() {
+    mainHandler.removeCallbacks(deviceStatusTask);
+    if (!canRunStatusPoll()) return;
+    refreshDeviceStatus();
+    mainHandler.postDelayed(deviceStatusTask, STATUS_POLL_INTERVAL_MS);
+  }
+  private long onCreateStartMs = System.currentTimeMillis();
+  private int appLoadSeq = 0;
+  private final Runnable statusFallbackTask = new Runnable() {
+    @Override public void run() { kickDeviceStatusAndSdkNow(); }
+  };
+
+  // APP 列表新鲜拉取完成后（或 3s 兜底超时）再启动状态栏电量轮询与 SDK 预取，避免开屏并发 ADB 抢占应用列表通道
+  private void kickDeviceStatusAndSdkNow() {
+    if (b == null || closedActivity()) return;
+    android.util.Log.i("Easycontrol_launcher", "status+sdk kicked after apps, costFromCreate=" + (System.currentTimeMillis() - onCreateStartMs) + "ms");
+    mainHandler.removeCallbacks(statusFallbackTask);
+    if (!statusLoopStarted) {
+      statusLoopStarted = true;
+      syncStatusTimer(); // 内部仅在主页且前台时立即刷一次并启动 5s 周期循环
+    }
+    if (device != null) LauncherBridge.queryRemoteSdk(device, sdk -> {});
+  }
   private final Runnable deviceStatusTask = new Runnable() {
     @Override public void run() {
-      if (b == null || closedActivity()) return;
-      if (uiState == S_DESKTOP) refreshDeviceStatus();
-      mainHandler.postDelayed(this, 5000L);
+      if (!canRunStatusPoll()) { mainHandler.removeCallbacks(deviceStatusTask); return; }
+      android.util.Log.i("Easycontrol_launcher", "status poll tick on home");
+      refreshDeviceStatus();
+      mainHandler.postDelayed(this, STATUS_POLL_INTERVAL_MS);
     }
   };
   private final Runnable memRefreshTask = new Runnable() {
@@ -139,8 +173,8 @@ public class RemoteLauncherActivity extends LcActivity {
   // 悬浮栏两级透明度：平时半透 0.72，静置 3 秒进一步变透 0.34；触摸/拖动立即还原 0.72
   private static final float BAR_ALPHA_ACTIVE = 0.72f;
   private static final float BAR_ALPHA_IDLE = 0.34f;
-  private static final float HANDLE_ALPHA_ACTIVE = 0.88f;
-  private static final float HANDLE_ALPHA_IDLE = 0.55f;
+  private static final float HANDLE_ALPHA_ACTIVE = 0.68f;
+  private static final float HANDLE_ALPHA_IDLE = 0.30f;
   private static final long BAR_IDLE_DIM_MS = 3000L;
   private final Runnable barIdleDimTask = new Runnable() {
     @Override public void run() {
@@ -160,6 +194,7 @@ public class RemoteLauncherActivity extends LcActivity {
 
   @Override
   protected void onCreate(Bundle savedInstanceState) {
+    onCreateStartMs = System.currentTimeMillis();
     super.onCreate(savedInstanceState);
     ViewTools.setLocale(this);
     ViewTools.setStatusAndNavBar(this);
@@ -182,11 +217,13 @@ public class RemoteLauncherActivity extends LcActivity {
     UiTheme.applyActivityBars(this);
     ViewTools.setFullScreen(this);
     setupViews();
+    setupMemSummaryToggle();
     setupLauncherPerfHud();
-    initDeviceStatusChips();
-    mainHandler.post(deviceStatusTask);
-    LauncherBridge.queryRemoteSdk(device, sdk -> {}); // 提前预取被控安卓 SDK 版本缓存供点击预检秒判
+    // 严格优先 APP 列表：先发起并展示列表，状态胶囊先只显示本地缓存文本，首次真实拉取延后到列表新鲜刷新完成后
     loadAppsAndIcons(false);
+    initDeviceStatusChips();
+    applyDeviceStatus(top.saymzx.easycontrol.app.helper.LauncherDeviceStatus.getCached(device.getOriginUuid()));
+    mainHandler.postDelayed(statusFallbackTask, 3000L);
     if (listOnlyMode) {
       uiState = S_DESKTOP;
       dismissSplashCover();
@@ -219,6 +256,8 @@ public class RemoteLauncherActivity extends LcActivity {
     b.refreshAppsBtn.setColorFilter(UiTheme.primaryText(this));
     b.refreshAppsBtn.setBackground(UiTheme.rippleBorderless(UiTheme.color(this, R.color.ui_ripple_neutral)));
     b.refreshAppsBtn.setOnClickListener(v -> {
+      if (appsRefreshing) return; // 旋转刷新期间不可重复点击
+      startAppsRefreshSpin();
       loadAppsAndIcons(true);
       if (device != null) LauncherBridge.listVdTasks(device, resolveVdDisplayId(), tasks -> {
         // 手动刷新时顺带把任务卡片与远端存活任务对齐
@@ -318,9 +357,10 @@ public class RemoteLauncherActivity extends LcActivity {
     b.launcherNavBar.setElevation(UiTheme.dp(this, 12f));
     b.launcherNavBar.setClipToOutline(true);
     b.menuScrim.setOnClickListener(v -> dismissMenuPopup());
-    // 实色主题紫胶囊 + 白色箭头：在白桌面或远端画面上都高对比可见（不再白底融进背景）
-    b.navEdgeHandle.setBackground(UiTheme.round(UiTheme.primary(this), UiTheme.dp(this, 10f)));
-    b.navEdgeHandle.setImageTintList(android.content.res.ColorStateList.valueOf(android.graphics.Color.WHITE));
+    // 吸附手柄低存在感设计：中性半透明深灰磨砂底 + 细浅描边 + 柔和浅白箭头（不再用显眼品牌蓝）
+    b.navEdgeHandle.setBackground(UiTheme.roundStroke(android.graphics.Color.argb(120, 28, 28, 32), UiTheme.dp(this, 10f),
+      android.graphics.Color.argb(56, 255, 255, 255), UiTheme.strokePx(this, 1f)));
+    b.navEdgeHandle.setImageTintList(android.content.res.ColorStateList.valueOf(android.graphics.Color.argb(215, 255, 255, 255)));
     b.navEdgeHandle.setPadding(UiTheme.dp(this, 2f), UiTheme.dp(this, 3f), UiTheme.dp(this, 2f), UiTheme.dp(this, 3f));
     b.navEdgeHandle.setOnClickListener(v -> restoreNavBarFromEdge());
     b.navEdgeHandle.setOnTouchListener(this::onEdgeHandleTouch);
@@ -492,6 +532,55 @@ public class RemoteLauncherActivity extends LcActivity {
     b.gridLoading.setLayoutParams(lp);
   }
 
+  private interface AppsRender { void run(List<LauncherBridge.AppItem> apps, boolean kickAfter); }
+
+  private volatile boolean appsRefreshing = false;
+  private android.animation.ObjectAnimator refreshBtnAnimator = null;
+  private final Runnable stopRefreshSpinTimeoutTask = new Runnable() {
+    @Override public void run() { stopAppsRefreshSpin(); }
+  };
+
+  // 手动刷新开始：按钮绕中心匀速持续旋转且禁用点击，并设 10s 兜底超时防卡死
+  private long refreshSpinStartAtMs = 0L;
+  private void startAppsRefreshSpin() {
+    if (appsRefreshing || b == null || b.refreshAppsBtn == null) return;
+    appsRefreshing = true;
+    refreshSpinStartAtMs = System.currentTimeMillis();
+    android.util.Log.i("Easycontrol_launcher", "refresh spin START enabled=false");
+    b.refreshAppsBtn.setEnabled(false);
+    b.refreshAppsBtn.setClickable(false);
+    b.refreshAppsBtn.setPivotX(b.refreshAppsBtn.getWidth() / 2f);
+    b.refreshAppsBtn.setPivotY(b.refreshAppsBtn.getHeight() / 2f);
+    try {
+      if (refreshBtnAnimator != null) refreshBtnAnimator.cancel();
+      android.animation.ObjectAnimator anim = android.animation.ObjectAnimator.ofFloat(b.refreshAppsBtn, "rotation", 0f, 360f);
+      anim.setDuration(850L);
+      anim.setInterpolator(new android.view.animation.LinearInterpolator());
+      anim.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+      anim.start();
+      refreshBtnAnimator = anim;
+    } catch (Exception ignored) {}
+    mainHandler.removeCallbacks(stopRefreshSpinTimeoutTask);
+    mainHandler.postDelayed(stopRefreshSpinTimeoutTask, 10000L);
+  }
+
+  // 刷新完成/失败/超时统一入口：停止旋转并复位角度、恢复可点击
+  private void stopAppsRefreshSpin() {
+    if (!appsRefreshing && refreshBtnAnimator == null) return;
+    if (appsRefreshing) android.util.Log.i("Easycontrol_launcher", "refresh spin STOP enabled=true elapsed=" + (System.currentTimeMillis() - refreshSpinStartAtMs) + "ms");
+    mainHandler.removeCallbacks(stopRefreshSpinTimeoutTask);
+    if (refreshBtnAnimator != null) {
+      try { refreshBtnAnimator.cancel(); } catch (Exception ignored) {}
+      refreshBtnAnimator = null;
+    }
+    appsRefreshing = false;
+    if (b != null && b.refreshAppsBtn != null) {
+      b.refreshAppsBtn.setRotation(0f);
+      b.refreshAppsBtn.setEnabled(true);
+      b.refreshAppsBtn.setClickable(true);
+    }
+  }
+
   private void loadAppsAndIcons(boolean forceRefresh) {
     if (device == null) return;
     List<LauncherBridge.AppItem> cached = LauncherBridge.getCachedApps(device.getOriginUuid());
@@ -532,26 +621,40 @@ public class RemoteLauncherActivity extends LcActivity {
     b.gridLoading.setVisibility(hasVisibleData ? View.GONE : View.VISIBLE);
     setGridLoadingCentered(!hasVisibleData && earlyFavsShown);
 
-    LauncherBridge.loadLauncherApps(device, forceRefresh, apps -> {
-      if (isFinishing() || isDestroyed()) return;
+    final int loadToken = ++appLoadSeq;
+    AppsRender firstRender = (apps, kickAfter) -> {
+      if (isFinishing() || isDestroyed() || b == null || loadToken != appLoadSeq) return;
+      android.util.Log.i("Easycontrol_launcher", "apps grid rendered count=" + (apps != null ? apps.size() : 0) + " kick=" + kickAfter + " costFromCreate=" + (System.currentTimeMillis() - onCreateStartMs) + "ms");
       appsLoaded = true;
       allApps.clear();
       allApps.addAll(apps);
       appByPkg.clear();
       for (LauncherBridge.AppItem a : apps) appByPkg.put(a.pkg, a);
-      rebuildFilteredApps(); // 原地无缝更新收藏名称/图标并在下方补上「全部应用」
+      rebuildFilteredApps();
       b.appGrid.setAlpha(1f);
+      b.gridLoading.setVisibility(View.GONE);
       setGridLoadingCentered(false);
-      // 先读本地已缓存的真实图标秒填，再按需批量拉缺失图标
       final java.io.File cacheDir = LauncherBridge.iconCacheDir(this, device, apps);
       List<String> pkgs = new ArrayList<>();
       for (LauncherBridge.AppItem a : apps) pkgs.add(a.pkg);
       LauncherBridge.fetchIcons(device, pkgs, cacheDir, icons -> {
-        if (isFinishing() || isDestroyed()) return;
+        if (isFinishing() || isDestroyed() || b == null || loadToken != appLoadSeq) return;
         iconMap.putAll(icons);
         appAdapter.notifyDataSetChanged();
       });
-    });
+      if (kickAfter) kickDeviceStatusAndSdkNow();
+      if (forceRefresh || appsRefreshing) stopAppsRefreshSpin();
+    };
+    final boolean hadCacheAtStart = LauncherBridge.hasAnyCachedApps(device.getOriginUuid());
+    LauncherBridge.loadLauncherApps(device, forceRefresh,
+      // 首返：有缓存时立即铺满列表（稍后由 silentCb 完成后补状态）；无缓存/强制刷新时本次本身就是新鲜拉取，直接完成后启动状态
+      apps -> firstRender.run(apps, !hadCacheAtStart || forceRefresh),
+      // 静默新鲜刷新：列表内容变化才原地更新（不闪屏、不重建未变列表），完成后立即启动状态轮询
+      (apps, changed) -> {
+        if (changed && !apps.isEmpty()) firstRender.run(apps, false);
+        kickDeviceStatusAndSdkNow();
+        stopAppsRefreshSpin();
+      });
   }
 
   // ===== 跨窗口切换 Surface 过渡封面：先 PixelCopy 抓当前帧，切换后盖在 Surface 上方直到新帧渲染再淡出 =====
@@ -800,6 +903,16 @@ public class RemoteLauncherActivity extends LcActivity {
 
   private void ensureSessionVdIdResolved() {
     if (sessionVdDisplayId > 0 || device == null) return;
+    try {
+      if (clientController != null) {
+        int tid = clientController.getTargetImeDisplayId();
+        if (tid > 0) {
+          sessionVdDisplayId = tid;
+          if (uiState == S_RECENTS) refreshTasksFromRemoteAsync();
+          return;
+        }
+      }
+    } catch (Exception ignored) {}
     LauncherBridge.resolveNewestSessionVd(device, id -> {
       if (id > 0 && sessionVdDisplayId <= 0) {
         sessionVdDisplayId = id;
@@ -964,6 +1077,7 @@ public class RemoteLauncherActivity extends LcActivity {
   private void showAppLayer(boolean animate) {
     if (b == null) return;
     uiState = S_APP;
+    syncStatusTimer();
     if (clientController != null) clientController.launcherUiState = S_APP;
     mainHandler.removeCallbacks(desktopResetTask);
     b.desktopLayer.animate().cancel();
@@ -1004,6 +1118,7 @@ public class RemoteLauncherActivity extends LcActivity {
     rebuildFilteredApps(); // 回到桌面时同步最新收藏与最近运行
     final String leavingPkg = currentAppPkg;
     uiState = S_DESKTOP;
+    syncStatusTimer();
     if (clientController != null) clientController.launcherUiState = S_DESKTOP;
     if (leavingPkg != null && !leavingPkg.isEmpty()) captureSnapshot(leavingPkg, null);
     b.recentsLayer.setVisibility(View.GONE);
@@ -1109,11 +1224,78 @@ public class RemoteLauncherActivity extends LcActivity {
     });
   }
 
+  private boolean memSummaryCompact = true; // 默认精简显示，点击该行在精简/详情间切换
+  private top.saymzx.easycontrol.app.helper.LauncherMemStats.Snapshot lastMemSnap = null;
+
+  private void setupMemSummaryToggle() {
+    if (b == null || b.recentsMemBar == null) return;
+    b.recentsMemModeHint.setTextSize(10f);
+    b.recentsMemModeHint.setTextColor(UiTheme.primaryText(this));
+    b.recentsMemModeHint.setBackground(UiTheme.round(UiTheme.primarySoft(this), UiTheme.dp(this, 5f)));
+    b.recentsMemModeHint.setPadding(UiTheme.dp(this, 7f), 0, UiTheme.dp(this, 7f), 0);
+    b.recentsMemBar.setBackground(UiTheme.rippleBorderless(UiTheme.color(this, R.color.ui_ripple_neutral)));
+    b.recentsMemBar.setContentDescription("内存摘要，点击切换精简/详情");
+    b.recentsMemBar.setOnClickListener(v -> {
+      memSummaryCompact = !memSummaryCompact;
+      renderMemSummary();
+    });
+    if (device != null && lastMemSnap == null) {
+      lastMemSnap = top.saymzx.easycontrol.app.helper.LauncherMemStats.getCached(device.getOriginUuid());
+    }
+    renderMemSummary();
+  }
+
+  private void renderMemSummary() {
+    if (b == null || b.recentsMemSummary == null) return;
+    if (lastMemSnap != null) {
+      b.recentsMemSummary.setText(top.saymzx.easycontrol.app.helper.LauncherMemStats.formatSummary(this, lastMemSnap, memSummaryCompact));
+    }
+    b.recentsMemModeHint.setText(getString(memSummaryCompact ? R.string.ui_mem_toggle_detail : R.string.ui_mem_toggle_compact));
+  }
+
   private void applyMemSnapshot(top.saymzx.easycontrol.app.helper.LauncherMemStats.Snapshot snap) {
     if (b == null) return;
-    b.recentsMemSummary.setText(top.saymzx.easycontrol.app.helper.LauncherMemStats.formatSummary(this, snap));
+    lastMemSnap = snap;
+    renderMemSummary();
     if (recentAdapter != null && recentCards.size() > 0) {
       try { recentAdapter.notifyItemRangeChanged(0, recentCards.size(), top.saymzx.easycontrol.app.helper.LauncherMemStats.PAYLOAD); } catch (Exception ignored) {}
+    }
+  }
+
+  private boolean recentEmptyLayoutHooked = false;
+
+  private void setRecentEmptyVisible(boolean show) {
+    if (b == null || b.recentEmpty == null) return;
+    b.recentEmpty.setVisibility(show ? View.VISIBLE : View.GONE);
+    if (!recentEmptyLayoutHooked) {
+      recentEmptyLayoutHooked = true;
+      b.recentEmpty.addOnLayoutChangeListener((v, l, t, r, bt, ol, ot, ob, or_) -> alignRecentEmptyToLayerCenter());
+      if (b.recentEmpty.getParent() instanceof View) {
+        ((View) b.recentEmpty.getParent()).addOnLayoutChangeListener((v, l, t, r, bt, ol, ot, ob, or_) -> alignRecentEmptyToLayerCenter());
+      }
+    }
+    alignRecentEmptyToLayerCenter();
+    b.recentEmpty.post(this::alignRecentEmptyToLayerCenter);
+  }
+
+  // 「暂无最近任务 + 回到桌面」整组中心精确对齐整个桌面层（recents_layer）几何正中心 layerH/2，而非标题下方剩余空间中心
+  private void alignRecentEmptyToLayerCenter() {
+    if (b == null || b.recentEmpty == null || b.recentsLayer == null) return;
+    if (!(b.recentEmpty.getParent() instanceof ViewGroup)) return;
+    ViewGroup parent = (ViewGroup) b.recentEmpty.getParent();
+    int layerH = b.recentsLayer.getHeight();
+    if (layerH <= 0 || parent.getHeight() <= 0) return;
+    b.recentEmpty.measure(
+      View.MeasureSpec.makeMeasureSpec(Math.max(1, b.recentsLayer.getWidth()), View.MeasureSpec.AT_MOST),
+      View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+    int eh = b.recentEmpty.getMeasuredHeight();
+    if (eh <= 0) return;
+    int topMargin = Math.round(layerH / 2f - eh / 2f) - parent.getTop();
+    android.widget.FrameLayout.LayoutParams lp = (android.widget.FrameLayout.LayoutParams) b.recentEmpty.getLayoutParams();
+    if (lp.gravity != (Gravity.TOP | Gravity.CENTER_HORIZONTAL) || lp.topMargin != topMargin) {
+      lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+      lp.topMargin = topMargin;
+      b.recentEmpty.setLayoutParams(lp);
     }
   }
 
@@ -1121,12 +1303,13 @@ public class RemoteLauncherActivity extends LcActivity {
     if (b == null || uiState == S_RECENTS) return;
     beforeRecents = uiState == S_APP ? S_APP : S_DESKTOP;
     uiState = S_RECENTS;
+    syncStatusTimer();
     if (clientController != null) clientController.launcherUiState = S_RECENTS;
     final String fgPkg = currentAppPkg;
     updateRecentCardSizes();
     rebuildRecentCardsFromRemote(null, false); // 先用本地缓存秒开
     b.recentList.setVisibility(recentCards.isEmpty() ? View.GONE : View.VISIBLE);
-    b.recentEmpty.setVisibility(recentCards.isEmpty() ? View.VISIBLE : View.GONE);
+    setRecentEmptyVisible(recentCards.isEmpty());
     b.recentsLayer.setVisibility(View.VISIBLE);
     b.recentsLayer.bringToFront();
     b.recentsLayer.setAlpha(1f);
@@ -1196,7 +1379,7 @@ public class RemoteLauncherActivity extends LcActivity {
     if (b != null) {
       recentAdapter.notifyDataSetChanged();
       boolean empty = recentCards.isEmpty();
-      b.recentEmpty.setVisibility(uiState == S_RECENTS && empty ? View.VISIBLE : View.GONE);
+      setRecentEmptyVisible(uiState == S_RECENTS && empty);
       b.recentList.setVisibility(empty ? View.GONE : View.VISIBLE);
       if (!empty) b.recentList.post(() -> centerNearestRecentCard(false));
     }
@@ -1237,7 +1420,7 @@ public class RemoteLauncherActivity extends LcActivity {
     recentAdapter.notifyItemRemoved(pos);
     recentAdapter.notifyItemRangeChanged(pos, recentCards.size());
     if (recentCards.isEmpty()) {
-      b.recentEmpty.setVisibility(uiState == S_RECENTS ? View.VISIBLE : View.GONE);
+      setRecentEmptyVisible(uiState == S_RECENTS);
       b.recentList.setVisibility(View.GONE);
     } else {
       b.recentList.postDelayed(() -> centerNearestRecentCard(true), 200L);
@@ -1255,7 +1438,7 @@ public class RemoteLauncherActivity extends LcActivity {
     recentCards.clear();
     snapshots.clear();
     recentAdapter.notifyDataSetChanged();
-    b.recentEmpty.setVisibility(uiState == S_RECENTS ? View.VISIBLE : View.GONE);
+    setRecentEmptyVisible(uiState == S_RECENTS);
     b.recentList.setVisibility(View.GONE);
     beforeRecents = S_DESKTOP;
     LauncherBridge.removeTasks(device, tokens, null);
@@ -1596,7 +1779,8 @@ public class RemoteLauncherActivity extends LcActivity {
     b.menuPopup.setScaleY(0.95f);
     b.menuPopup.post(() -> {
       positionMenuPopup();
-      b.menuPopup.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(200L).start();
+      // 菜单面板与悬浮导航栏保持一致的半透明度（悬浮栏唤醒态 BAR_ALPHA_ACTIVE = 0.72，菜单展开期间栏不淡化）
+      b.menuPopup.animate().alpha(BAR_ALPHA_ACTIVE).scaleX(1f).scaleY(1f).setDuration(200L).start();
     });
   }
 
@@ -1639,7 +1823,9 @@ public class RemoteLauncherActivity extends LcActivity {
     } else if (uiState == S_APP) {
       if (sessionUuid != null && streamConnected) Client.sendAction(sessionUuid, "buttonBack", null, 0);
     } else {
-      finish();
+      // 桌面 APP 列表主页按返回不退出投屏：与主页键一致只给图标轻晃反馈，不做其它操作
+      android.util.Log.i("Easycontrol_launcher", "back on desktop home -> icon jiggle only, session kept");
+      playHomeAlreadyFeedback();
     }
   }
 
@@ -1723,13 +1909,21 @@ public class RemoteLauncherActivity extends LcActivity {
   @Override
   protected void onResume() {
     super.onResume();
+    activityResumed = true;
     setupLauncherPerfHud();
+    if (statusLoopStarted) syncStatusTimer();
+    else {
+      mainHandler.removeCallbacks(statusFallbackTask);
+      mainHandler.postDelayed(statusFallbackTask, 3000L);
+    }
     if (b != null) { rebuildFilteredApps(); touchBarKeepAwake(); }
     try { ScreenOnManager.start(ScreenOnManager.MODE_FULL); } catch (Exception ignored) {}
   }
 
   @Override
   protected void onPause() {
+    activityResumed = false;
+    mainHandler.removeCallbacks(deviceStatusTask);
     mainHandler.removeCallbacks(barIdleDimTask);
     try { ScreenOnManager.release(); } catch (Exception ignored) {}
     super.onPause();
@@ -1760,12 +1954,16 @@ public class RemoteLauncherActivity extends LcActivity {
 
   @Override
   protected void onDestroy() {
+    if (refreshBtnAnimator != null) { try { refreshBtnAnimator.cancel(); } catch (Exception ignored) {} refreshBtnAnimator = null; }
+    appsRefreshing = false;
     if (perfHud != null) {
       if (clientController != null) clientController.unregisterPerfHud(perfHud);
       try { perfHud.detach(); } catch (Exception ignored) {}
       perfHud = null;
     }
+    activityResumed = false;
     mainHandler.removeCallbacks(deviceStatusTask);
+    mainHandler.removeCallbacks(statusFallbackTask);
     mainHandler.removeCallbacks(memRefreshTask);
     cancelRecentCenterAnimator();
     dismissMenuPopup();

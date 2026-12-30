@@ -617,6 +617,7 @@ button:focus-visible, [tabindex]:focus-visible, input:focus-visible {
 .lc-loading-halo { width: 64px; height: 64px; border-radius: 50%; background: var(--lc-primary-soft); display: grid; place-items: center; margin: 0 auto 12px; }
 .lc-loading-card { width: 264px; max-width: calc(100% - 48px); background: var(--lc-elevated); border: 1px solid var(--lc-border); border-radius: 24px; padding: 22px 24px 20px; box-shadow: 0 24px 60px rgba(0,0,0,.3); text-align: center; }
 @keyframes lcSpin { to { transform: rotate(360deg); } }
+.lc-icon-btn.is-spinning { animation: lcSpin .8s linear infinite; pointer-events: none; }
 
 .lc-skeleton-row { height: 62px; border-radius: 14px; background: linear-gradient(90deg, var(--lc-surface) 25%, var(--lc-surface-2) 50%, var(--lc-surface) 75%); background-size: 200% 100%; animation: lcShimmer 1.2s infinite; margin-bottom: 8px; }
 @keyframes lcShimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
@@ -704,8 +705,8 @@ button:focus-visible, [tabindex]:focus-visible, input:focus-visible {
 .lc-cast-group-label { font-size: 11px; font-weight: 700; color: var(--lc-text-3); margin: 8px 0 7px; display: flex; align-items: center; justify-content: space-between; }
 .lc-tile-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .lc-tile {
-  min-height: 66px; border-radius: 14px; border: 1px solid var(--lc-border); background: var(--lc-surface-2); color: var(--lc-text);
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font-size: 11px; font-weight: 600; padding: 6px 2px;
+  width: 60px; height: 60px; min-height: 0; box-sizing: border-box; justify-self: start; border-radius: 14px; border: 1px solid var(--lc-border); background: var(--lc-surface-2); color: var(--lc-text);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 10.5px; font-weight: 600; padding: 4px 2px;
   transition: all .14s ease;
 }
 .lc-tile:hover { border-color: var(--lc-control-border); background: var(--lc-surface-3); }
@@ -718,7 +719,7 @@ button:focus-visible, [tabindex]:focus-visible, input:focus-visible {
 .lc-host-home { position: absolute; inset: 0; background: linear-gradient(165deg, #101a33, #24325e 45%, #5c4370 100%); overflow: hidden; color: #fff; }
 .lc-host-home.light-host { background: linear-gradient(165deg, #c7d6fe, #e9ddfb 50%, #ffd9e8 100%); color: #1e293b; }
 .lc-float-window {
-  position: absolute; width: 236px; height: 476px; border-radius: 22px; overflow: hidden; z-index: 18;
+  position: absolute; width: 236px; height: 476px; border-radius: 0; overflow: hidden; z-index: 18;
   box-shadow: 0 12px 32px rgba(15,23,42,.15), 0 3px 10px rgba(15,23,42,.08); background: var(--lc-surface); color: var(--lc-text);
   display: flex; flex-direction: column; touch-action: none;
 }
@@ -732,7 +733,8 @@ button:focus-visible, [tabindex]:focus-visible, input:focus-visible {
 .lc-float-nav { height: 28px; flex: none; background: var(--lc-surface-2); display: flex; align-items: center; justify-content: space-around; border-top: 1px solid var(--lc-border); }
 .lc-float-nav button { width: 56px; height: 28px; border: 0; background: transparent; color: var(--lc-text-2); display: grid; place-items: center; border-radius: 8px; }
 .lc-float-nav button:hover { background: var(--lc-surface-3); }
-.lc-float-handle { position: absolute; top: 0; left: 50%; transform: translateX(-50%); width: 120px; height: 26px; z-index: 7; display: grid; place-items: center; cursor: grab; touch-action: none; }
+.lc-float-handle { position: absolute; top: 0; left: 50%; transform: translateX(-50%); width: 120px; height: 26px; z-index: 7; display: grid; place-items: center; cursor: grab; touch-action: none; opacity: .72; transition: opacity .28s ease; }
+.lc-float-handle.lc-idle-dim { opacity: .34; }
 .lc-float-handle i { display: block; width: 44px; height: 4px; border-radius: 999px; background: var(--lc-primary); box-shadow: 0 1px 4px rgba(0,0,0,.28); }
 .lc-float-handle-menu { position: absolute; top: 28px; left: 50%; transform: translateX(-50%); z-index: 28; background: var(--lc-elevated); border: 1px solid var(--lc-border); border-radius: 14px; padding: 8px; box-shadow: 0 14px 34px rgba(15,23,42,.17), 0 4px 12px rgba(15,23,42,.09); width: 196px; }
 .lc-resize-handle { position: absolute; right: 0; bottom: 28px; width: 32px; height: 32px; z-index: 5; cursor: nwse-resize; touch-action: none; display: grid; place-items: center; color: rgba(148,163,184,.85); }
@@ -2550,7 +2552,7 @@ window.LC_MAIN = (function () {
           <h3>单应用 <span class="meta">551 个应用</span></h3>
           <div style="display:flex;align-items:center;gap:6px">
             <button class="lc-chip primary" data-act="quick-cast" data-mode="extend" data-idx="0" aria-label="开启空扩展屏" style="height:32px;padding:0 11px;cursor:pointer;font-size:12px;font-weight:700;border-radius:16px">${icon('app-window', 'xs')} 空扩展屏</button>
-            <button class="lc-icon-btn" data-act="refresh-apps" aria-label="刷新被控端应用列表" style="width:40px;min-width:40px;height:40px;color:var(--lc-primary-text)">${icon('refresh', 'sm')}</button>
+            <button class="lc-icon-btn${s.loadingApps ? ' is-spinning' : ''}" data-act="refresh-apps" aria-label="刷新被控端应用列表" ${s.loadingApps ? 'disabled' : ''} style="width:40px;min-width:40px;height:40px;color:var(--lc-primary-text)">${icon('refresh', 'sm')}</button>
           </div>
         </div>
         <div class="lc-search">
@@ -2704,7 +2706,7 @@ window.LC_MAIN = (function () {
           ${switchRow('默认全屏启动', '开启后默认全屏打开；关闭时桌面投屏/镜像默认小窗打开', 'fullOnStart', c.fullOnStart)}
           ${switchRow('监听剪切板', '投屏运行时自动同步主控与被控剪切板内容', 'clipSync', c.clipSync)}
           ${switchRow('小窗自动挂起', '触摸小窗以外位置时自动最小化为悬浮钮', 'smallToMini', c.smallToMini)}
-          ${switchRow('全屏挂起为 Mini 栏', '非手动退出全屏时挂起为 Mini 栏（默认挂起为小窗）', 'fullToMini', c.fullToMini)}
+          <!-- 全屏退后台自动挂起已移除，仅保留手动最小化/切小窗 -->
         </div>
         <div class="lc-group-title">键盘与输入</div>
         <div class="lc-group-card" style="padding-bottom:8px">
@@ -2930,12 +2932,13 @@ window.LC_MAIN = (function () {
     const shown = (second ? s.winCapsule2 : s.winCapsule) !== false;
     if (shown) {
       const act = second ? '' : '';
-      return `<div role="toolbar" aria-label="小窗悬浮导航胶囊" style="position:absolute;left:50%;bottom:12px;transform:translateX(-50%);width:228px;max-width:calc(100% - 14px);height:44px;border-radius:22px;background:var(--lc-surface);border:1px solid var(--lc-border);box-shadow:0 8px 24px rgba(15,23,42,.18);display:flex;align-items:center;justify-content:space-around;color:var(--lc-primary-text);z-index:26;opacity:.88">
-        <button data-act="win-collapse-capsule" data-second="${second ? 1 : 0}" aria-label="吸附到小窗边缘" title="吸附到小窗左右边缘（小窗移动手柄跟随）" style="all:unset;cursor:pointer;width:42px;height:44px;display:grid;place-items:center"><span style="transform:rotate(180deg);display:flex">${icon('chevron-right', 'sm')}</span></button>
-        <button data-act="win-gesture" data-name="返回" aria-label="小窗返回" style="all:unset;cursor:pointer;width:42px;height:44px;display:grid;place-items:center">${navIconSvg('tri')}</button>
-        <button data-act="win-gesture" data-name="主页" aria-label="小窗主页" style="all:unset;cursor:pointer;width:42px;height:44px;display:grid;place-items:center">${navIconSvg('cir')}</button>
-        <button data-act="win-gesture" data-name="最近任务" aria-label="小窗多任务" style="all:unset;cursor:pointer;width:42px;height:44px;display:grid;place-items:center">${navIconSvg('sq')}</button>
-        <button data-act="win-gesture" data-name="打开窗口菜单" aria-label="小窗菜单" style="all:unset;cursor:pointer;width:42px;height:44px;display:grid;place-items:center">${icon('more-horizontal', 'sm')}</button>
+      return `<div role="toolbar" aria-label="小窗悬浮导航胶囊" style="position:absolute;left:50%;bottom:12px;transform:translateX(-50%);width:252px;max-width:calc(100% - 14px);height:44px;border-radius:22px;background:var(--lc-surface);border:1px solid var(--lc-border);box-shadow:0 8px 24px rgba(15,23,42,.18);display:flex;align-items:center;justify-content:space-around;color:var(--lc-primary-text);z-index:26;opacity:.88">
+        <button data-act="win-collapse-capsule" data-second="${second ? 1 : 0}" aria-label="吸附到小窗边缘" title="吸附到小窗左右边缘（小窗移动手柄跟随）" style="all:unset;cursor:pointer;width:38px;height:44px;display:grid;place-items:center"><span style="transform:rotate(180deg);display:flex">${icon('chevron-right', 'sm')}</span></button>
+        <button data-act="win-gesture" data-name="返回" aria-label="小窗返回" style="all:unset;cursor:pointer;width:38px;height:44px;display:grid;place-items:center">${navIconSvg('tri')}</button>
+        <button data-act="win-gesture" data-name="主页" aria-label="小窗主页" style="all:unset;cursor:pointer;width:38px;height:44px;display:grid;place-items:center">${navIconSvg('cir')}</button>
+        <button data-act="win-gesture" data-name="最近任务" aria-label="小窗多任务" style="all:unset;cursor:pointer;width:38px;height:44px;display:grid;place-items:center">${navIconSvg('sq')}</button>
+        <button data-act="win-gesture" data-name="打开窗口菜单" aria-label="小窗菜单" style="all:unset;cursor:pointer;width:38px;height:44px;display:grid;place-items:center">${icon('more-horizontal', 'sm')}</button>
+        <button data-act="cast-quick-switch" aria-label="快速切换应用" title="快速切换应用" style="all:unset;cursor:pointer;width:38px;height:44px;display:grid;place-items:center">${icon('repeat', 'sm')}</button>
       </div>`;
     }
     const leftSide = (second ? s.winDockLeft2 : s.winDockLeft) === true;
@@ -3202,7 +3205,7 @@ window.LC_MAIN = (function () {
       if (type === 'cir') return '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="7.5"/></svg>';
       return '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5.5" y="5.5" width="13" height="13" rx="1.5"/></svg>';
     };
-    const menuCard = s.lMenuOpen && !s.lBarDocked ? `<div style="position:absolute;left:16px;bottom:74px;width:264px;border-radius:18px;background:var(--lc-elevated,var(--lc-surface));border:1px solid var(--lc-border);box-shadow:0 12px 28px rgba(0,0,0,.18);padding:10px 12px;z-index:28;color:var(--lc-text)">
+    const menuCard = s.lMenuOpen && !s.lBarDocked ? `<div style="opacity:.72;position:absolute;left:16px;bottom:74px;width:264px;border-radius:18px;background:var(--lc-elevated,var(--lc-surface));border:1px solid var(--lc-border);box-shadow:0 12px 28px rgba(0,0,0,.18);padding:10px 12px;z-index:28;color:var(--lc-text)">
       <div style="font-size:12.5px;font-weight:700;margin-bottom:8px">Pixel 8 Pro · 桌面投屏菜单</div>
       <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:7px;font-size:11px;text-align:center">
         <button data-act="l-menu-to-small" style="all:unset;cursor:pointer;background:var(--lc-surface-2,var(--lc-bg));border-radius:10px;padding:8px 4px">切换小窗</button>
@@ -3216,7 +3219,7 @@ window.LC_MAIN = (function () {
       </div>
     </div>` : '';
     const navKey = s.lBarDocked
-      ? `<button data-act="l-restore-nav" aria-label="还原悬浮导航栏" title="点击还原悬浮导航栏" style="all:unset;cursor:pointer;position:absolute;right:2px;bottom:110px;width:15px;height:38px;border-radius:8px;background:var(--lc-surface);border:1px solid var(--lc-border);box-shadow:0 4px 12px rgba(0,0,0,.16);display:grid;place-items:center;color:var(--lc-primary-text);z-index:32;overflow:hidden;opacity:.72;transition:opacity .28s ease"><span style="transform:rotate(180deg) scale(.8);display:flex">${icon('chevron-right', 'xs')}</span></button>`
+      ? `<button data-act="l-restore-nav" aria-label="还原悬浮导航栏" title="点击还原悬浮导航栏" style="all:unset;cursor:pointer;position:absolute;right:2px;bottom:110px;width:15px;height:38px;border-radius:9px;background:rgba(28,28,32,.47);border:1px solid rgba(255,255,255,.22);box-shadow:none;display:grid;place-items:center;color:rgba(255,255,255,.84);z-index:32;overflow:hidden;opacity:.45;transition:opacity .28s ease"><span style="transform:rotate(180deg) scale(.8);display:flex">${icon('chevron-right', 'xs')}</span></button>`
       : `<div data-l-drag-bar="1" style="position:absolute;left:50%;bottom:14px;margin-left:-124px;transform:translate(${lDx}px,${lDy}px);width:248px;height:46px;border-radius:23px;background:var(--lc-surface);border:1px solid var(--lc-border);box-shadow:0 8px 24px rgba(15,23,42,.16);display:flex;align-items:center;justify-content:space-around;color:var(--lc-primary-text);z-index:30;touch-action:none;cursor:grab;opacity:.76;transition:opacity .28s ease">
           <button data-act="l-collapse-nav" aria-label="吸附到屏幕边缘" title="吸附到屏幕边缘" style="all:unset;cursor:pointer;width:46px;height:46px;display:grid;place-items:center"><span style="transform:rotate(180deg);display:flex">${icon('chevron-right', 'sm')}</span></button>
           <button data-act="l-back" aria-label="返回" style="all:unset;cursor:pointer;width:46px;height:46px;display:grid;place-items:center">${navIconSvg('tri')}</button>
@@ -3243,8 +3246,8 @@ window.LC_MAIN = (function () {
       }).join('');
       bodyHtml = `<div style="position:absolute;inset:0;background:var(--lc-bg);display:flex;flex-direction:column;padding:10px 0 12px">
         <div style="display:flex;align-items:center;padding:28px 16px 6px"><b style="font-size:16px;color:var(--lc-text);flex:1">最近任务</b><button class="lc-btn soft sm" data-act="l-clear-all" style="min-height:34px;height:34px">全部清除</button></div>
-        <div style="padding:0 16px 4px;font-size:11px;color:var(--lc-text-2);white-space:nowrap">总内存 11.2 GB   ·   手机已用 5.8 GB   ·   本屏应用 640 MB</div>
-        ${s.lTasks.length ? `<div style="flex:1;display:flex;gap:18px;align-items:center;overflow-x:auto;padding:16px calc(50% - 102.5px) 20px;scroll-snap-type:x mandatory">${cards}</div>` : `<div style="flex:1;display:grid;place-items:center;color:var(--lc-text-2);font-size:13px;text-align:center"><div>暂无最近任务<br/><button class="lc-btn soft sm" data-act="l-home" style="margin-top:14px">回到桌面</button></div></div>`}
+        <div data-act="l-mem-toggle" title="点击切换精简/详情" style="display:flex;align-items:center;gap:8px;padding:0 16px;height:22px;font-size:11.5px;color:var(--lc-text-2);white-space:nowrap;cursor:pointer"><span style="flex:1">${(s.lMemCompact !== false) ? '本屏 640 MB · 已用 5.8 GB · 总 11.2 GB' : '本屏应用 640 MB · 手机已用 5.8 GB · 总内存 11.2 GB'}</span><span style="font-size:10px;background:var(--lc-primary-soft);color:var(--lc-primary-text);border-radius:5px;padding:1px 6px">${(s.lMemCompact !== false) ? '详情' : '精简'}</span></div>
+        ${s.lTasks.length ? `<div style="flex:1;display:flex;gap:18px;align-items:center;overflow-x:auto;padding:16px calc(50% - 102.5px) 20px;scroll-snap-type:x mandatory">${cards}</div>` : `<div style="position:absolute;inset:0;display:grid;place-items:center;color:var(--lc-text-2);font-size:13px;text-align:center;pointer-events:none"><div style="pointer-events:auto">暂无最近任务<br/><button class="lc-btn soft sm" data-act="l-home" style="margin-top:14px">回到桌面</button></div></div>`}
       </div>`;
     }
 
@@ -3254,7 +3257,7 @@ window.LC_MAIN = (function () {
         <div style="position:absolute;inset:0;display:flex;flex-direction:column;background:var(--lc-bg)">
           ${statusbar(false)}
           <div style="display:flex;align-items:center;padding:4px 16px 6px;gap:8px">
-            <div style="flex:1;min-width:0"><div style="font-size:19px;font-weight:700;color:var(--lc-text)">Pixel 8 Pro</div><div style="font-size:11px;color:var(--lc-text-2);margin-top:2px">扩展桌面 · 点击图标打开远端应用（单块扩展屏内切换）</div></div>
+            <div style="flex:1;min-width:0"><div style="font-size:19px;font-weight:700;color:var(--lc-text)">Pixel 8 Pro</div></div>
             <button class="lc-icon-btn" data-act="l-refresh-demo" aria-label="刷新应用" style="color:var(--lc-primary-text)">${icon('refresh', 'sm')}</button>
           </div>
           <div style="padding:2px 16px 8px"><div class="lc-search" style="margin:0">${icon('search', 'sm')}<input type="search" placeholder="搜索远端应用" aria-label="搜索远端应用" value="${esc(s.lQuery || '')}" data-input="l-search" /></div></div>
@@ -5584,11 +5587,17 @@ window.LC_META = (function () {
       case 'l-resume-task': s.lOpenPkg = actEl.dataset.pkg; s.lRecents = false; renderFrameBody(frame, true); break;
       case 'l-close-task': s.lTasks = s.lTasks.filter(t => t.pkg !== actEl.dataset.pkg); renderFrameBody(frame, true); break;
       case 'l-clear-all': s.lTasks = []; renderFrameBody(frame, true); break;
+      case 'l-mem-toggle': s.lMemCompact = s.lMemCompact === false; renderFrameBody(frame, true); break;
       case 'l-back':
         if (s.lMenuOpen) { s.lMenuOpen = false; renderFrameBody(frame, true); }
         else if (s.lRecents) { s.lRecents = false; renderFrameBody(frame, true); }
         else if (s.lOpenPkg) toast(frame, '已向当前远端 APP 发送 BACK（留在启动器全屏内）');
-        else navigate('home');
+        else {
+          frame.querySelectorAll('[data-l-grid] > div').forEach((el, i) => {
+            el.style.animation = `lIconJiggle .95s ease-in-out ${i % 2 ? '0.05s' : '0s'} both`;
+            setTimeout(() => { el.style.animation = ''; }, 1150);
+          });
+        }
         break;
       case 'l-menu': s.lMenuOpen = !s.lMenuOpen; renderFrameBody(frame, true); break;
       case 'l-menu-to-small': s.lMenuOpen = false; navigate('windows', w => { w.winMode = 'small'; w.win1Closed = false; w.idleDim = false; }, '已切到扩展屏同款悬浮小窗（无黑边、支持角部缩放/顶部最小化/标题栏菜单）'); break;

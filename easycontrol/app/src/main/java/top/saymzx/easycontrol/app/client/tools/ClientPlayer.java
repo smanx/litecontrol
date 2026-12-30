@@ -59,6 +59,9 @@ public class ClientPlayer {
           restorePackageTaskToVirtualDisplay(pkg);
         }
       }
+      if (stream.residentVdDisplayId > 0 && this.virtualDisplayId == null) {
+        this.virtualDisplayId = String.valueOf(stream.residentVdDisplayId);
+      }
       Surface surface = controller.getCurrentSurface();
       if (surface == null || !surface.isValid()) throw new Exception("surface not ready");
       // 连接时关闭背光（scrcpy 工具参数，两种投屏方式都生效）：

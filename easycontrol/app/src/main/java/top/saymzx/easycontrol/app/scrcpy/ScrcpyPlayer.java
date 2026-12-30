@@ -50,6 +50,15 @@ public class ScrcpyPlayer {
   private final java.util.concurrent.atomic.AtomicLong videoRenderedFrames = new java.util.concurrent.atomic.AtomicLong();
   private volatile long bitrateLastTime = 0;
   private volatile double lastMbps = 0;
+  // 会话级音画时钟固定偏差校准：部分 ROM（如 ColorOS raw 采集 AudioRecord 时间戳）音频 PTS 比视频固定快数百毫秒，
+  // 该偏差不是真实播放滞后；用起播样本均值校准一次后锁定，避免把固定偏差误判成视频落后导致持续丢帧/重置风暴。
+  private volatile long latestVideoPtsUs = Long.MIN_VALUE;
+  private volatile long audioClockBiasUs = 0L;
+  private final Object audioBiasLock = new Object();
+  private long biasSampleSumUs = 0L;
+  private int biasSampleCount = 0;
+  private volatile boolean audioBiasLocked = false;
+  private final long playerStartMs = System.currentTimeMillis();
   private final Thread bitrateThread;
 
   private final Thread controlThread;
@@ -208,7 +217,7 @@ public class ScrcpyPlayer {
     }
     audioDecoder = tmpAudio;
     // 音画同步：视频解码器输出时读取扬声器当前播放的远端音频 PTS 做对齐（无音频时返回 MIN_VALUE 自动走即时渲染）
-    videoDecoder.setAudioClock(() -> audioDecoder == null ? Long.MIN_VALUE : audioDecoder.getCurrentAudioPtsUs());
+    videoDecoder.setAudioClock(this::getCalibratedAudioPtsUs);
     android.util.Log.i("Easycontrol_stream", "video transport="
       + (stream.videoStream instanceof SocketByteStream ? "directTcp" : "adbTunnel")
       + " audioCodecId=" + stream.audioCodecId + " withAudio=" + withAudio);
@@ -236,10 +245,39 @@ public class ScrcpyPlayer {
   // 普通 25~300ms 偏差由解码输出端按音频时钟平滑丢帧/定时送显吸收，画面不冻结且零花屏。
   private static final long AV_INPUT_LAG_TRIGGER_US = 300_000L;
 
+  /** 返回扣除会话固定时钟偏差后的音频时钟（供音视频对齐使用，样本攒够或校准窗口结束后锁定偏差）。 */
+  private long getCalibratedAudioPtsUs() {
+    if (audioDecoder == null) return Long.MIN_VALUE;
+    long rawAudio = audioDecoder.getCurrentAudioPtsUs();
+    if (rawAudio == Long.MIN_VALUE) return Long.MIN_VALUE;
+    synchronized (audioBiasLock) {
+      long vPts = latestVideoPtsUs;
+      if (!audioBiasLocked) {
+        if (vPts != Long.MIN_VALUE) {
+          long diff = rawAudio - vPts;
+          if (diff > -2_000_000L && diff < 2_000_000L) {
+            biasSampleSumUs += diff;
+            biasSampleCount++;
+            audioClockBiasUs = biasSampleSumUs / biasSampleCount;
+          }
+        }
+        if (biasSampleCount >= 30 || System.currentTimeMillis() - playerStartMs > 2500L) {
+          audioBiasLocked = true;
+          android.util.Log.i("Easycontrol_perf", "AV clock bias calibrated: " + (audioClockBiasUs / 1000.0) + "ms");
+        }
+      }
+    }
+    return rawAudio - audioClockBiasUs;
+  }
+
   private void videoLoop() {
     boolean waitingConfig = false;
     boolean avCatchUpDropping = false;
     long avCatchUpStartMs = 0L;
+    long avCatchUpLastReqMs = 0L;
+    int avCatchUpResetCount = 0;
+    int avLagStreak = 0;
+    long lastAvCatchUpMs = 0L;
     long lastKeyRetryMs = System.currentTimeMillis();
     try {
       while (!closed && !Thread.interrupted()) {
@@ -261,29 +299,50 @@ public class ScrcpyPlayer {
         // 统计网络接收字节数（含 12 字节帧头），用于计算实际传输速率
         videoBytes.addAndGet(f.size + 12L);
         videoInputFrames.incrementAndGet();
+        latestVideoPtsUs = f.pts();
 
         // 1) 已处于跳关键帧追赶状态：只有读到自然 IDR 关键帧才恢复解码；超时未等到 IDR 则主动 resetVideo 索要关键帧
         if (avCatchUpDropping) {
+          long nowMs = System.currentTimeMillis();
           if (f.isKeyFrame()) {
             avCatchUpDropping = false;
-            android.util.Log.i("Easycontrol_perf", "AV catch-up resume at natural IDR");
+            android.util.Log.i("Easycontrol_perf", "AV catch-up resume at keyframe");
           } else {
-            if (System.currentTimeMillis() - avCatchUpStartMs > 800L) {
-              avCatchUpStartMs = System.currentTimeMillis();
-              videoDecoder.markWaitingForKeyFrame();
+            // resetVideo 最多补发 2 次、总丢弃时长硬上限 1.5 秒；绝不无限丢帧或反复重置服务端编码器导致采集停摆
+            if (avCatchUpResetCount < 2 && nowMs - avCatchUpLastReqMs > 800L) {
+              avCatchUpLastReqMs = nowMs;
+              avCatchUpResetCount++;
               sendControl(ScrcpyProtocol.resetVideo());
             }
-            VideoStats.addDroppedFrame();
-            continue;
+            if (nowMs - avCatchUpStartMs > 1500L) {
+              avCatchUpDropping = false;
+              lastAvCatchUpMs = nowMs;
+              android.util.Log.w("Easycontrol_perf", "AV catch-up reached 1.5s cap, resume normal decoding");
+            } else {
+              VideoStats.addDroppedFrame();
+              continue;
+            }
           }
         } else if (AppData.setting != null && AppData.setting.getAvSyncEnabled() && audioDecoder != null && !f.isKeyFrame()) {
-          // 2) 未在追赶中：仅对输入端已严重滞后（>300ms）的帧触发跳关键帧，轻中度滞后交给输出端音画同步平滑处理
-          long audioPtsUs = audioDecoder.getCurrentAudioPtsUs();
-          if (audioPtsUs != Long.MIN_VALUE && (audioPtsUs - f.pts()) > AV_INPUT_LAG_TRIGGER_US) {
-            avCatchUpDropping = true;
-            avCatchUpStartMs = System.currentTimeMillis();
-            VideoStats.addDroppedFrame();
-            continue;
+          // 2) 输入端追赶用扣除固定时钟偏差后的音频时钟；连续 5 帧超阈值、起播 1.5s 后且冷却 5s 才触发
+          long audioPtsUs = getCalibratedAudioPtsUs();
+          long nowMs = System.currentTimeMillis();
+          if (audioPtsUs != Long.MIN_VALUE && (audioPtsUs - f.pts()) > AV_INPUT_LAG_TRIGGER_US
+              && nowMs - playerStartMs > 1500L && nowMs - lastAvCatchUpMs > 5000L) {
+            avLagStreak++;
+            if (avLagStreak >= 5) {
+              avLagStreak = 0;
+              avCatchUpDropping = true;
+              avCatchUpStartMs = nowMs;
+              avCatchUpLastReqMs = nowMs;
+              avCatchUpResetCount = 1;
+              lastAvCatchUpMs = nowMs;
+              VideoStats.addDroppedFrame();
+              sendControl(ScrcpyProtocol.resetVideo());
+              continue;
+            }
+          } else {
+            avLagStreak = 0;
           }
         }
 

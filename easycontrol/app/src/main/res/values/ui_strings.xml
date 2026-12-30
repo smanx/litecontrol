@@ -422,8 +422,10 @@
   <string name="ui_multi_batch_install_done">批量安装完成：成功 %1$d 个，失败 %2$d 个</string>
   <string name="ui_open_indep_small_win">用独立小窗打开</string>
   <string name="ui_open_indep_small_win_desc">新建独立连接通道，优先用 APP 独立配置</string>
-  <string name="ui_mem_summary_fmt">总内存 %1$s   ·   手机已用 %2$s   ·   本屏应用 %3$s</string>
-  <string name="ui_mem_summary_fmt_compact">总 %1$s · 已用 %2$s · 本屏 %3$s</string>
+  <string name="ui_mem_summary_fmt">本屏应用 %1$s · 手机已用 %2$s · 总内存 %3$s</string>
+  <string name="ui_mem_toggle_detail">详情</string>
+  <string name="ui_mem_toggle_compact">精简</string>
+  <string name="ui_mem_summary_fmt_compact">本屏 %1$s · 已用 %2$s · 总 %3$s</string>
   <string name="ui_dev_st_wifi">WiFi</string>
   <string name="ui_dev_st_mobile_fmt">%1$s 流量</string>
   <string name="ui_dev_st_data_only">移动流量</string>

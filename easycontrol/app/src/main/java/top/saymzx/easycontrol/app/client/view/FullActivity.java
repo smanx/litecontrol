@@ -51,8 +51,8 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
   private boolean navBarShown = true;
   private static final float FNAV_ALPHA_ACTIVE = 0.72f;
   private static final float FNAV_ALPHA_IDLE = 0.34f;
-  private static final float FHANDLE_ALPHA_ACTIVE = 0.88f;
-  private static final float FHANDLE_ALPHA_IDLE = 0.55f;
+  private static final float FHANDLE_ALPHA_ACTIVE = 0.68f;
+  private static final float FHANDLE_ALPHA_IDLE = 0.30f;
   private final android.os.Handler fnavHandler = new android.os.Handler(android.os.Looper.getMainLooper());
   private boolean fnavDragging = false;
   private float fnavDownX, fnavDownY, fnavStartTx, fnavStartTy;
@@ -339,7 +339,7 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
     int sw = dm.widthPixels, sh = dm.heightPixels;
     android.view.View bar = activityFullBinding.barView;
     bar.animate().cancel();
-    bar.setAlpha(1f);
+    bar.setAlpha(FNAV_ALPHA_ACTIVE); // 菜单面板与悬浮导航栏透明度一致（0.72）
     bar.setTranslationX(0f);
     bar.setTranslationY(0f);
     // 换肤后未重开投屏也要立即用最新主题：展开菜单前同步检查主题签名，不一致则原地重建面板
@@ -430,9 +430,6 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
   @Override
   protected void onCreate(Bundle savedInstanceState) {
     super.onCreate(savedInstanceState);
-    try {
-      registerReceiver(screenOffReceiver, new android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF));
-    } catch (Exception ignored) {}
     ViewTools.setLocale(this);
     ViewTools.setStatusAndNavBar(this);
     ViewTools.setFullScreen(this);
@@ -588,7 +585,6 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
   @Override
   protected void onDestroy() {
     fnavHandler.removeCallbacks(fnavIdleDimTask);
-    try { unregisterReceiver(screenOffReceiver); } catch (Exception ignored) {}
     if (clientController != null) clientController.detachFreezeHint((android.view.ViewGroup) activityFullBinding.getRoot());
     super.onDestroy();
   }
@@ -657,19 +653,9 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
     return handled;
   }
 
-  // 标记本次 onPause 是否由息屏/锁屏引起（ACTION_SCREEN_OFF 一定先于 Activity onPause 派发）：
-  // 息屏锁屏不再把全屏自动挂起为 Mini 栏/小窗，解锁亮屏后仍是全屏；用户主动 Home/切后台仍走原挂起逻辑
-  private volatile boolean screenOffPause = false;
-  private final android.content.BroadcastReceiver screenOffReceiver = new android.content.BroadcastReceiver() {
-    @Override public void onReceive(android.content.Context context, android.content.Intent intent) {
-      if (android.content.Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) screenOffPause = true;
-    }
-  };
-
   @Override
   protected void onResume() {
     super.onResume();
-    screenOffPause = false;
     if (clientController != null) clientController.attachFreezeHint((android.view.ViewGroup) activityFullBinding.getRoot());
     try {
       top.saymzx.easycontrol.app.helper.ScreenOnManager.start(top.saymzx.easycontrol.app.helper.ScreenOnManager.MODE_FULL);
@@ -681,20 +667,9 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
     top.saymzx.easycontrol.app.helper.ScreenOnManager.release();
     AppData.uiHandler.removeCallbacks(fadeMoreRunnable);
     AppData.sensorManager.unregisterListener(this);
-    // 息屏/锁屏触发的 onPause 不自动挂起为 Mini 栏/小窗：EMUI 上 onPause 可能早于 ACTION_SCREEN_OFF 到达，
-    // 因此同时以 PowerManager.isInteractive() 判当前是否处于息屏/锁屏状态；解锁亮屏后直接恢复全屏视图。
-    boolean interactive = true;
-    try {
-      android.os.PowerManager pm = (android.os.PowerManager) getSystemService(android.content.Context.POWER_SERVICE);
-      if (pm != null) interactive = pm.isInteractive();
-    } catch (Exception ignored) {}
-    boolean byScreenOff = screenOffPause || !interactive;
-    // 缺悬浮窗权限或正在权限引导/跳系统设置页时，Home/onPause 不自动触发切小窗弹窗（避免设置页上连环弹框）
-    boolean canFloat = top.saymzx.easycontrol.app.ui.FloatPermissionHelper.hasFloatPermission(this);
+    // APP 切后台 / 按 Home / 多任务切换均不再自动挂起为 Mini 或小窗：全屏会话与画面原地保留，
+    // 与桌面投屏一致，只有用户手动点菜单「最小化 / 切换小窗」才改变窗口形态。
     if (isChangingConfigurations()) activityFullBinding.textureViewLayout.removeView(clientController.getTextureView());
-    else if (!isClose && !byScreenOff && canFloat
-        && !top.saymzx.easycontrol.app.ui.FloatPermissionHelper.isPromptOrAwaiting())
-      clientController.handleAction(device.fullToMiniOnRunning ? "changeToMini" : "changeToSmall", ByteBuffer.wrap("changeToFull".getBytes()), 0);
     super.onPause();
   }
 
@@ -903,8 +878,9 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
       UiTheme.divider(this), UiTheme.strokePx(this, 1f)));
     activityFullBinding.launcherNavBar.setElevation(UiTheme.dp(this, 12f));
     activityFullBinding.launcherNavBar.setClipToOutline(true);
-    activityFullBinding.navEdgeHandle.setBackground(UiTheme.round(UiTheme.primary(this), UiTheme.dp(this, 10f)));
-    activityFullBinding.navEdgeHandle.setImageTintList(android.content.res.ColorStateList.valueOf(android.graphics.Color.WHITE));
+    activityFullBinding.navEdgeHandle.setBackground(UiTheme.roundStroke(android.graphics.Color.argb(120, 28, 28, 32), UiTheme.dp(this, 10f),
+      android.graphics.Color.argb(56, 255, 255, 255), UiTheme.strokePx(this, 1f)));
+    activityFullBinding.navEdgeHandle.setImageTintList(android.content.res.ColorStateList.valueOf(android.graphics.Color.argb(215, 255, 255, 255)));
     activityFullBinding.navEdgeHandle.setPadding(UiTheme.dp(this, 2f), UiTheme.dp(this, 3f), UiTheme.dp(this, 2f), UiTheme.dp(this, 3f));
     activityFullBinding.navEdgeHandle.setOnClickListener(v -> restoreFnavFromEdge());
     activityFullBinding.navEdgeHandle.setOnTouchListener(this::onFnavEdgeHandleTouch);

@@ -298,6 +298,26 @@ public class ScrcpyStream {
           android.util.Log.w("Easycontrol_stream", "resident vd failed, fallback to new_display: " + e, e);
         }
       }
+      // 桌面投屏（launcherHosted）：同样走独立 holder 驻留虚拟屏，关闭投屏仅断开 scrcpy 镜像不销毁虚拟屏，
+      // 屏上的设置/应用继续留在该虚拟屏内运行；holder 空闲满 15 分钟未被镜像才 release 虚拟屏（届时任务才退回主屏）。
+      if (!residentOk && device.launcherHosted && !device.dragResize) {
+        try {
+          int rw = (device.customResolutionOnConnect && device.customResolutionWidth > 0) ? device.customResolutionWidth : 0;
+          int rh = (device.customResolutionOnConnect && device.customResolutionHeight > 0) ? device.customResolutionHeight : 0;
+          long idleMs = 15L * 60L * 1000L; // 15 分钟空闲超时
+          int vdId = top.saymzx.easycontrol.app.scrcpy.VdHolderManager.ensureResidentDisplay(
+            device, top.saymzx.easycontrol.app.scrcpy.VdHolderManager.LAUNCHER_VD_KEY, rw, rh, dpi, packPath, idleMs, 0);
+          cmd.append("display_id=").append(vdId).append(" ");
+          residentVdDisplayId = vdId;
+          residentOk = true;
+          android.util.Log.i("Easycontrol_stream", "launcher resident mode: display_id=" + vdId + " idleTimeoutMs=" + idleMs);
+        } catch (InterruptedException ie) {
+          Thread.currentThread().interrupt();
+          throw ie;
+        } catch (Exception e) {
+          android.util.Log.w("Easycontrol_stream", "launcher resident vd failed, fallback to new_display: " + e, e);
+        }
+      }
       if (!residentOk) {
         // 回退/空扩展屏方案：关闭 vd_destroy_content（默认 true 会在释放虚拟屏时销毁任务），断开时任务保留退回主屏
         cmd.append("vd_destroy_content=false ");

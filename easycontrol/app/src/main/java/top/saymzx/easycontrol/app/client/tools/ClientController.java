@@ -759,12 +759,18 @@ public class ClientController implements SurfaceHolder.Callback {
   private static final int minLength = PublicTools.dp2px(200f);
 
   private void updateMaxSize(ByteBuffer byteBuffer) {
-    int width = Math.max(byteBuffer.getInt(), minLength);
-    int height = Math.max(byteBuffer.getInt(), minLength);
-    this.maxSize = new Pair<>(width, height);
-    // 尺寸重新由外部指定时，清除自由尺寸，回到按比例缩放
+    applySmallMaxSizeSync(byteBuffer.getInt(), byteBuffer.getInt());
+  }
+
+  /** 设置小窗目标 maxSize 并按视频比例重算 SurfaceView 宽高：主线程调用同步生效，后台线程调用投递到主线程（SurfaceView 操作必须在 UI 线程）。 */
+  public void applySmallMaxSizeSync(int rawWidth, int rawHeight) {
+    this.maxSize = new Pair<>(Math.max(rawWidth, minLength), Math.max(rawHeight, minLength));
     this.smallWindowSize = null;
-    AppData.uiHandler.post(this::reCalculateTextureViewSize);
+    if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+      reCalculateTextureViewSize();
+    } else {
+      AppData.uiHandler.post(this::reCalculateTextureViewSize);
+    }
   }
 
   // 小窗拖拽：按视频比例强制等比设置画面尺寸，保证比例永不被拖乱。

@@ -76,6 +76,9 @@ public class LauncherSmallPanels {
   private final LinearLayout recentsRoot;
   private final RecyclerView recList;
   private final TextView memSummaryTv;
+  private TextView memModeHint;
+  private boolean memSummaryCompact = true;
+  private top.saymzx.easycontrol.app.helper.LauncherMemStats.Snapshot lastMemSnap = null;
   private final Runnable memLoopTask = new Runnable() {
     @Override public void run() {
       if (recentsRoot == null || recentsRoot.getVisibility() != View.VISIBLE) return;
@@ -109,21 +112,21 @@ public class LauncherSmallPanels {
     TextView homeTitle = new TextView(ctx);
     homeTitle.setText("桌面投屏 · 点击打开应用");
     homeTitle.setTextColor(textMain);
-    homeTitle.setTextSize(12f);
+    homeTitle.setTextSize(18f);
     homeTitle.setTypeface(Typeface.DEFAULT_BOLD);
-    homeTitle.setPadding(dp(12), dp(22), dp(12), dp(3));
+    homeTitle.setPadding(dp(14), dp(62), dp(14), dp(6));
     homeRoot.addView(homeTitle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
     searchInput = new EditText(ctx);
     searchInput.setHint("搜索远端应用");
     searchInput.setHintTextColor(textSub);
     searchInput.setTextColor(textMain);
-    searchInput.setTextSize(11.5f);
+    searchInput.setTextSize(13f);
     searchInput.setSingleLine(true);
     searchInput.setPadding(dp(10), 0, dp(10), 0);
     searchInput.setBackground(UiTheme.roundStroke(UiTheme.surface(ctx), dp(10), UiTheme.divider(ctx), 2));
-    LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(30));
-    slp.leftMargin = dp(10); slp.rightMargin = dp(10); slp.topMargin = dp(2); slp.bottomMargin = dp(5);
+    LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36));
+    slp.leftMargin = dp(12); slp.rightMargin = dp(12); slp.topMargin = dp(3); slp.bottomMargin = dp(6);
     homeRoot.addView(searchInput, slp);
     searchInput.addTextChangedListener(new TextWatcher() {
       @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
@@ -181,14 +184,28 @@ public class LauncherSmallPanels {
     LinearLayout.LayoutParams cbLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(26));
     recHeader.addView(clearBtn, cbLp);
     recentsRoot.addView(recHeader, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    LinearLayout memBar = new LinearLayout(ctx);
+    memBar.setOrientation(LinearLayout.HORIZONTAL);
+    memBar.setGravity(Gravity.CENTER_VERTICAL);
+    memBar.setPadding(dp(10), 0, dp(8), 0);
     memSummaryTv = new TextView(ctx);
-    memSummaryTv.setTextSize(10f);
-    memSummaryTv.setTextColor(textSub);
+    memSummaryTv.setTextSize(9.5f);
     memSummaryTv.setGravity(Gravity.CENTER_VERTICAL);
     memSummaryTv.setSingleLine(true);
     memSummaryTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
-    memSummaryTv.setPadding(dp(12), 0, dp(8), 0);
-    recentsRoot.addView(memSummaryTv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(20)));
+    memSummaryTv.setTextColor(textSub);
+    memBar.addView(memSummaryTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+    memModeHint = new TextView(ctx);
+    memModeHint.setTextSize(9f);
+    memModeHint.setTextColor(UiTheme.primaryText(ctx));
+    memModeHint.setBackground(UiTheme.round(UiTheme.primarySoft(ctx), dp(4)));
+    memModeHint.setPadding(dp(5), 0, dp(5), 0);
+    LinearLayout.LayoutParams mhLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    mhLp.leftMargin = dp(6);
+    memBar.addView(memModeHint, mhLp);
+    memBar.setOnClickListener(v -> { memSummaryCompact = !memSummaryCompact; renderSmallMemSummary(); });
+    recentsRoot.addView(memBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(20)));
+    renderSmallMemSummary();
 
     FrameLayout recBody = new FrameLayout(ctx);
     recBody.setClipChildren(false);
@@ -266,14 +283,41 @@ public class LauncherSmallPanels {
     int w = sv.getWidth() > 0 ? sv.getWidth() : (sv.getLayoutParams() != null ? sv.getLayoutParams().width : 0);
     int h = sv.getHeight() > 0 ? sv.getHeight() : (sv.getLayoutParams() != null ? sv.getLayoutParams().height : 0);
     if (w <= 0 || h <= 0) return;
-    for (View v : new View[]{homeRoot, recentsRoot}) {
-      ViewGroup.LayoutParams lp = v.getLayoutParams();
-      if (lp != null && (lp.width != w || lp.height != h)) {
-        lp.width = w; lp.height = h;
-        v.setLayoutParams(lp);
-      }
+    ViewGroup.LayoutParams rlp = recentsRoot.getLayoutParams();
+    if (rlp != null && (rlp.width != w || rlp.height != h)) {
+      rlp.width = w; rlp.height = h;
+      recentsRoot.setLayoutParams(rlp);
     }
+    alignSmallRecEmptyVerticalCenter();
+    layoutHomeScaled(w, h);
     if (recAdapter != null) recAdapter.notifyDataSetChanged(); // 尺寸变化后强制按新宽高重绑卡片
+  }
+
+  // APP 列表按固定参考画布（450dp，与全屏同宽同布局比例）排布，再整体等比缩放铺满小窗，不做小窗专用重排适配
+  private float homeScale = 1f;
+  private float lastLoggedHomeScale = -1f;
+  private void layoutHomeScaled(int w, int h) {
+    int refW = Math.max(1, dp(450f));
+    float scale = Math.max(0.05f, w / (float) refW);
+    int refH = Math.max(dp(120f), Math.round(h / scale));
+    homeScale = scale;
+    if (Math.abs(scale - lastLoggedHomeScale) > 0.01f) {
+      lastLoggedHomeScale = scale;
+      android.util.Log.i("Easycontrol_launcher", "home scale hostW=" + w + " hostH=" + h + " refW=" + refW + " scale=" + scale);
+    }
+    FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(refW, refH, Gravity.TOP | Gravity.START);
+    homeRoot.setLayoutParams(lp);
+    homeRoot.setPivotX(0f);
+    homeRoot.setPivotY(0f);
+    homeRoot.setTranslationX(0f);
+    homeRoot.setTranslationY(0f);
+    homeRoot.setScaleX(scale);
+    homeRoot.setScaleY(scale);
+    // 立即按虚拟画布精确测量并布局一次，保证 GridView/RecyclerView 子项马上以完整比例展开（不等下一次父容器遍历）
+    homeRoot.measure(
+      View.MeasureSpec.makeMeasureSpec(refW, View.MeasureSpec.EXACTLY),
+      View.MeasureSpec.makeMeasureSpec(refH, View.MeasureSpec.EXACTLY));
+    homeRoot.layout(0, 0, refW, refH);
   }
 
   private android.animation.ValueAnimator smallRecCenterAnim;
@@ -511,14 +555,19 @@ public class LauncherSmallPanels {
     });
   }
 
-  private void applySmallMem(top.saymzx.easycontrol.app.helper.LauncherMemStats.Snapshot snap) {
-    if (memSummaryTv != null) {
-      memSummaryTv.setTextSize(9.5f);
-      memSummaryTv.setText(ctx.getString(R.string.ui_mem_summary_fmt_compact,
-        top.saymzx.easycontrol.app.helper.LauncherMemStats.formatMem(snap.totalKb),
-        top.saymzx.easycontrol.app.helper.LauncherMemStats.formatMem(snap.usedKb),
-        top.saymzx.easycontrol.app.helper.LauncherMemStats.formatMem(snap.vdAppsKb)));
+  private void renderSmallMemSummary() {
+    if (memSummaryTv == null) return;
+    top.saymzx.easycontrol.app.helper.LauncherMemStats.Snapshot s = lastMemSnap != null ? lastMemSnap
+      : (device != null ? top.saymzx.easycontrol.app.helper.LauncherMemStats.getCached(device.getOriginUuid()) : null);
+    if (s != null) {
+      memSummaryTv.setText(top.saymzx.easycontrol.app.helper.LauncherMemStats.formatSummary(ctx, s, memSummaryCompact));
     }
+    if (memModeHint != null) memModeHint.setText(memSummaryCompact ? R.string.ui_mem_toggle_detail : R.string.ui_mem_toggle_compact);
+  }
+
+  private void applySmallMem(top.saymzx.easycontrol.app.helper.LauncherMemStats.Snapshot snap) {
+    lastMemSnap = snap;
+    renderSmallMemSummary();
     if (recAdapter != null) {
       try { recAdapter.notifyItemRangeChanged(0, recentCards.size(), top.saymzx.easycontrol.app.helper.LauncherMemStats.PAYLOAD); } catch (Exception ignored) {}
     }
@@ -554,21 +603,39 @@ public class LauncherSmallPanels {
     Client.switchAppWhenReady(device.uuid, pkg, 12000L, null);
   }
 
+  private boolean appsRefreshStarted = false;
+
   private void loadAppsIfNeeded() {
-    if (appsLoaded || device == null) return;
-    LauncherBridge.loadLauncherApps(device, apps -> {
-      appsLoaded = true;
-      allApps.clear();
-      allApps.addAll(apps);
-      rebuildShownApps();
-      File cacheDir = LauncherBridge.iconCacheDir(ctx, device, apps);
-      List<String> pkgs = new ArrayList<>();
-      for (LauncherBridge.AppItem a : apps) pkgs.add(a.pkg);
-      LauncherBridge.fetchIcons(device, pkgs, cacheDir, icons -> {
-        iconMap.putAll(icons);
-        appAdapter.notifyDataSetChanged();
-        recAdapter.notifyDataSetChanged();
-      });
+    if (device == null) return;
+    if (appsLoaded) {
+      // 已显示过：若本实例尚未跑过静默新鲜刷新则补一次，否则不重复拉取
+      if (appsRefreshStarted) return;
+      appsRefreshStarted = true;
+    }
+    if (appsRefreshStarted) return;
+    appsRefreshStarted = true;
+    boolean hadCache = LauncherBridge.hasAnyCachedApps(device.getOriginUuid());
+    if (!hadCache) {
+      LauncherBridge.loadLauncherApps(device, false, apps -> applyAppsToPanels(apps));
+    } else {
+      LauncherBridge.loadLauncherApps(device, false, apps -> applyAppsToPanels(apps),
+        (apps, changed) -> { if (changed && !apps.isEmpty()) applyAppsToPanels(apps); });
+    }
+  }
+
+  private void applyAppsToPanels(List<LauncherBridge.AppItem> apps) {
+    if (device == null || apps == null) return;
+    appsLoaded = true;
+    allApps.clear();
+    allApps.addAll(apps);
+    rebuildShownApps();
+    File cacheDir = LauncherBridge.iconCacheDir(ctx, device, apps);
+    List<String> pkgs = new ArrayList<>();
+    for (LauncherBridge.AppItem a : apps) pkgs.add(a.pkg);
+    LauncherBridge.fetchIcons(device, pkgs, cacheDir, icons -> {
+      iconMap.putAll(icons);
+      appAdapter.notifyDataSetChanged();
+      recAdapter.notifyDataSetChanged();
     });
   }
 
@@ -631,15 +698,15 @@ public class LauncherSmallPanels {
         letter.setTextSize(15f);
         letter.setTypeface(Typeface.DEFAULT_BOLD);
         iconBg.addView(letter, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        col.addView(iconBg, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        col.addView(iconBg, new LinearLayout.LayoutParams(dp(54), dp(54)));
         name = new TextView(ctx);
-        name.setTextSize(10f);
+        name.setTextSize(12.5f);
         name.setTextColor(textMain);
         name.setSingleLine(true);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         name.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        nlp.topMargin = dp(2);
+        nlp.topMargin = dp(7);
         col.addView(name, nlp);
       }
     }
@@ -650,13 +717,13 @@ public class LauncherSmallPanels {
         LinearLayout bar = new LinearLayout(ctx);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(10), dp(6), dp(10), dp(2));
+        bar.setPadding(dp(12), dp(8), dp(12), dp(4));
         TextView tv = new TextView(ctx);
-        tv.setTextSize(12f);
+        tv.setTextSize(14f);
         tv.setTypeface(Typeface.DEFAULT_BOLD);
         bar.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView hv = new TextView(ctx);
-        hv.setTextSize(9.5f);
+        hv.setTextSize(11f);
         hv.setTextColor(textSub);
         bar.addView(hv);
         RecyclerView.LayoutParams rlp = new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -669,7 +736,7 @@ public class LauncherSmallPanels {
       LinearLayout cell = new LinearLayout(ctx);
       cell.setOrientation(LinearLayout.VERTICAL);
       cell.setGravity(Gravity.CENTER_HORIZONTAL);
-      cell.setPadding(dp(3), dp(4), dp(3), dp(4));
+      cell.setPadding(dp(4), dp(9), dp(4), dp(8));
       cell.setClickable(true);
       return new VH(cell);
     }
@@ -705,7 +772,8 @@ public class LauncherSmallPanels {
             v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
             android.app.Activity act = AppData.mainActivity;
             if (act != null) {
-              try { RemoteAppAdmin.showAppMenu(act, device, pkg, name, new HashSet<>(), () -> rebuildShownApps()); } catch (Exception ignored) {}
+              // 小窗本身是 TYPE_APPLICATION_OVERLAY：长按菜单必须以 overlayWindow=true 弹出才能盖在小窗前面
+              try { RemoteAppAdmin.showAppMenu(act, device, pkg, name, new HashSet<>(), () -> rebuildShownApps(), null, true); } catch (Exception ignored) {}
             }
           }
         }
@@ -727,8 +795,10 @@ public class LauncherSmallPanels {
           case MotionEvent.ACTION_MOVE:
             if (!moved) {
               float dx = e.getX() - downX, dy = e.getY() - downY;
-              boolean out = e.getX() < -slop || e.getX() > view.getWidth() + slop || e.getY() < -slop || e.getY() > view.getHeight() + slop;
-              if (dx * dx + dy * dy > slop * slop || out) {
+              // 父容器等比缩放后 MotionEvent 坐标为子 View 本地未缩放坐标，slop 同步除以 scale 保持屏幕物理容差一致
+              float localSlop = homeScale > 0 ? (slop / homeScale) : slop;
+              boolean out = e.getX() < -localSlop || e.getX() > view.getWidth() + localSlop || e.getY() < -localSlop || e.getY() > view.getHeight() + localSlop;
+              if (dx * dx + dy * dy > localSlop * localSlop || out) {
                 moved = true; lpReady = false;
                 uiHandler.removeCallbacks(lpTask);
                 resetScale(view);
@@ -757,11 +827,33 @@ public class LauncherSmallPanels {
     });
   }
 
+  // 空态组中心精确对齐整个小窗桌面层（recentsRoot）几何正中心 panelH/2（与多任务卡片中线一致），不受顶栏高度向下偏移
+  private void alignSmallRecEmptyVerticalCenter() {
+    if (recEmpty == null || recentsRoot == null || !(recEmpty.getParent() instanceof ViewGroup)) return;
+    ViewGroup parent = (ViewGroup) recEmpty.getParent();
+    int panelH = recentsRoot.getHeight();
+    if (panelH <= 0 || parent.getHeight() <= 0) return;
+    int pw = Math.max(1, recentsRoot.getWidth() - dp(20));
+    recEmpty.measure(View.MeasureSpec.makeMeasureSpec(pw, View.MeasureSpec.AT_MOST),
+      View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+    int eh = recEmpty.getMeasuredHeight();
+    if (eh <= 0) return;
+    int topMargin = Math.round(panelH / 2f - eh / 2f) - parent.getTop();
+    FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) recEmpty.getLayoutParams();
+    if (lp.gravity != (Gravity.TOP | Gravity.CENTER_HORIZONTAL) || lp.topMargin != topMargin) {
+      lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+      lp.topMargin = topMargin;
+      recEmpty.setLayoutParams(lp);
+    }
+  }
+
   private void updateRecentsVisibility() {
     boolean empty;
     synchronized (recentCards) { empty = recentCards.isEmpty(); }
     recEmpty.setVisibility(empty ? View.VISIBLE : View.GONE);
     recList.setVisibility(empty ? View.GONE : View.VISIBLE);
+    alignSmallRecEmptyVerticalCenter();
+    recEmpty.post(this::alignSmallRecEmptyVerticalCenter);
     recAdapter.notifyDataSetChanged();
     // 数据更新（如异步合并远端任务）后保持当前卡片居中，不留在左侧起始位
     recList.post(() -> { updateSmallRecListPadding(); centerNearestSmallCard(false); });

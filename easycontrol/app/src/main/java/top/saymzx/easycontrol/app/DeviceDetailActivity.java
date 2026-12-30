@@ -490,8 +490,7 @@ public class DeviceDetailActivity extends top.saymzx.easycontrol.app.ui.LcActivi
       device.listenClip, v -> device.listenClip = v);
     addSwitch(runtime, R.string.device_small_to_mini_on_running, R.string.device_small_to_mini_on_running_detail,
       device.smallToMiniOnRunning, v -> device.smallToMiniOnRunning = v);
-    addSwitch(runtime, R.string.device_full_to_mini_on_running, R.string.device_full_to_mini_on_running_detail,
-      device.fullToMiniOnRunning, v -> device.fullToMiniOnRunning = v);
+    // 「全屏挂起为 Mini 栏」开关已随全屏切后台自动挂起功能一并移除，保留字段兼容数据库/配置导入导出
     addSwitch(runtime, R.string.device_mini_timeout_on_running, R.string.device_mini_timeout_on_running_detail,
       device.miniTimeoutOnRunning, v -> device.miniTimeoutOnRunning = v);
     if (!isAppMode()) {

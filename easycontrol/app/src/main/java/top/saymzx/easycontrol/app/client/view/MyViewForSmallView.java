@@ -57,6 +57,7 @@ public class MyViewForSmallView extends FrameLayout {
       int barH = 0;
       android.view.View bar = findViewById(R.id.bar);
       if (bar != null && bar.getVisibility() == VISIBLE) barH = bar.getLayoutParams().height;
+      // 直角方框外框：body 与 SurfaceView 画面同宽高零边距铺满
       int bodyW = picW, bodyH = picH + barH;
       body.measure(MeasureSpec.makeMeasureSpec(bodyW, MeasureSpec.EXACTLY),
                    MeasureSpec.makeMeasureSpec(bodyH, MeasureSpec.EXACTLY));

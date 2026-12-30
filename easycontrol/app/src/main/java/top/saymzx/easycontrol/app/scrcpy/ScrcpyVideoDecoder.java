@@ -79,6 +79,9 @@ public class ScrcpyVideoDecoder {
     long getAudioPtsUs();
   }
   private volatile AudioClock audioClock;
+  // 防黑屏护栏：每次解码器/Surface 重建后首帧必须立即送显；音画同步连续丢帧最多 3 帧
+  private volatile boolean hasRenderedSinceReset = false;
+  private int consecutiveAvDropCount = 0;
 
   public void setAudioClock(AudioClock clock) {
     this.audioClock = clock;
@@ -166,6 +169,7 @@ public class ScrcpyVideoDecoder {
         lastOutputNs = System.nanoTime();
         Long remotePtsObj = remotePtsByQueuePts.remove(info.presentationTimeUs);
         boolean dropped = false;
+        boolean allowAvDrop = hasRenderedSinceReset && consecutiveAvDropCount < 3;
         boolean scheduled = false;
         long renderTsNs = 0;
         if (remotePtsObj != null && AppData.setting != null && AppData.setting.getAvSyncEnabled()) {
@@ -174,10 +178,11 @@ public class ScrcpyVideoDecoder {
           if (audioPtsUs != Long.MIN_VALUE) {
             long diffUs = remotePtsObj - audioPtsUs;
             VideoStats.setLastAvDiffUs(diffUs);
-            if (diffUs < -LATE_DROP_THRESHOLD_US) {
+            if (diffUs < -LATE_DROP_THRESHOLD_US && allowAvDrop) {
               // 在解码输出端丢帧（而非输入压缩包端丢帧）：参考帧运动补偿已由解码器完成，丢显示不破坏参考链、不花屏
               codec.releaseOutputBuffer(outIndex, false);
               dropped = true;
+              consecutiveAvDropCount++;
               VideoStats.addDroppedFrame();
             } else if (diffUs > EARLY_SCHEDULE_MIN_US) {
               long aheadUs = Math.min(diffUs, MAX_SCHEDULE_AHEAD_US);
@@ -187,6 +192,8 @@ public class ScrcpyVideoDecoder {
           }
         }
         if (!dropped) {
+          consecutiveAvDropCount = 0;
+          hasRenderedSinceReset = true;
           if (scheduled) codec.releaseOutputBuffer(outIndex, renderTsNs);
           else codec.releaseOutputBuffer(outIndex, true);
           rendered = true;
@@ -322,6 +329,8 @@ public class ScrcpyVideoDecoder {
         inFlightFrames = 0;
         decodec = built.decoder;
         waitingForKeyFrame = true;
+        hasRenderedSinceReset = false;
+        consecutiveAvDropCount = 0;
         try {
           // 关键顺序：先赋值 decodec 再在锁内调用 start()，杜绝 start() 触发的初始 onInputBufferAvailable
           // 因 codec != decodec 被丢弃（丢弃后 MediaCodec 不重发会导致 inputQueue 永久为空、解码卡死）。
@@ -506,6 +515,8 @@ public class ScrcpyVideoDecoder {
   // SurfaceView 的 Surface 销毁：释放当前解码器，避免向失效 Surface 输出；新 Surface 到来再重建
   public synchronized void onSurfaceDestroyed() {
     waitingForKeyFrame = true;
+    hasRenderedSinceReset = false;
+    consecutiveAvDropCount = 0;
     MediaCodec old;
     synchronized (lock) {
       old = decodec;

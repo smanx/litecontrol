@@ -121,6 +121,28 @@ public final class LauncherBridge {
     return out;
   }
 
+  private static final java.util.Set<String> ICON_DISK_MISS =
+    java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
+
+  /** 同步读取已缓存的远端应用图标（先内存 ICONS_MEM，未命中再尝试本地磁盘缓存一次；不在后台发起 ADB 拉取）。 */
+  public static Bitmap getCachedIconSync(Device device, String pkg) {
+    if (device == null || pkg == null || pkg.isEmpty() || AppData.applicationContext == null) return null;
+    String key = device.getOriginUuid() + "|" + pkg;
+    Bitmap m = ICONS_MEM.get(key);
+    if (m != null && !m.isRecycled()) return m;
+    if (ICON_DISK_MISS.contains(key)) return null;
+    List<AppItem> apps = APPS_MEM.get(device.getOriginUuid());
+    if (apps == null || apps.isEmpty()) apps = parseSavedApps(appListPrefs().getString("list_" + device.getOriginUuid(), ""));
+    if (apps.isEmpty()) { ICON_DISK_MISS.add(key); return null; }
+    File dir = iconCacheDir(AppData.applicationContext, device, apps);
+    File f = new File(dir, pkg + ".png");
+    if (!f.exists() || f.length() <= 0) { ICON_DISK_MISS.add(key); return null; }
+    Bitmap b = BitmapFactory.decodeFile(f.getAbsolutePath());
+    if (b != null) { ICONS_MEM.put(key, b); return b; }
+    ICON_DISK_MISS.add(key);
+    return null;
+  }
+
   public static List<AppItem> getCachedApps(String originUuid) {
     List<AppItem> l = originUuid != null ? APPS_MEM.get(originUuid) : null;
     return l != null && !l.isEmpty() ? new ArrayList<>(l) : null;
@@ -130,43 +152,182 @@ public final class LauncherBridge {
     loadLauncherApps(device, false, cb);
   }
 
+  private static android.content.SharedPreferences appListPrefs() {
+    return AppData.applicationContext.getSharedPreferences("lc_launcher_apps", Context.MODE_PRIVATE);
+  }
+
+  public interface FreshAppsCallback { void onResult(List<AppItem> apps, boolean changed); }
+
+  private static final Object REFRESH_LOCK = new Object();
+  private static final Map<String, List<FreshAppsCallback>> INFLIGHT_CB = new HashMap<>();
+
+  public static boolean hasAnyCachedApps(String originUuid) {
+    if (originUuid == null) return false;
+    List<AppItem> mem = APPS_MEM.get(originUuid);
+    if (mem != null && !mem.isEmpty()) return true;
+    try { return appListPrefs().contains("list_" + originUuid); } catch (Throwable e) { return false; }
+  }
+
+  private static List<AppItem> parseSavedApps(String raw) {
+    List<AppItem> out = new ArrayList<>();
+    if (raw == null || raw.isEmpty()) return out;
+    try {
+      org.json.JSONArray arr = new org.json.JSONArray(raw);
+      for (int i = 0; i < arr.length(); i++) {
+        org.json.JSONObject o = arr.optJSONObject(i);
+        if (o == null) continue;
+        String pkg = o.optString("p", "").trim();
+        if (pkg.isEmpty()) continue;
+        String nm = o.optString("n", pkg);
+        String ver = o.optString("v", "");
+        out.add(new AppItem(pkg, nm.isEmpty() ? pkg : nm, ver));
+      }
+    } catch (Throwable ignored) {}
+    return out;
+  }
+
+  private static void saveAppListCache(String originUuid, List<AppItem> list) {
+    try {
+      org.json.JSONArray arr = new org.json.JSONArray();
+      for (AppItem a : list) {
+        org.json.JSONObject o = new org.json.JSONObject();
+        o.put("p", a.pkg);
+        o.put("n", a.name == null ? a.pkg : a.name);
+        o.put("v", a.ver == null ? "" : a.ver);
+        arr.put(o);
+      }
+      appListPrefs().edit().putString("list_" + originUuid, arr.toString()).apply();
+    } catch (Throwable ignored) {}
+  }
+
+  private static List<AppItem> parseAndSortFresh(String output) {
+    List<AppItem> list = new ArrayList<>();
+    if (output != null) {
+      Set<String> seen = new HashSet<>();
+      for (String raw : output.split("\\r?\\n")) {
+        String t = raw.trim();
+        if (!t.startsWith("APP|")) continue;
+        String[] parts = t.split("\\|", -1);
+        if (parts.length < 2) continue;
+        String pkg = parts[1].trim();
+        if (pkg.isEmpty() || seen.contains(pkg)) continue;
+        if (parts.length >= 6 && !"1".equals(parts[5].trim())) continue;
+        seen.add(pkg);
+        String name = parts.length >= 3 && !parts[2].trim().isEmpty() ? parts[2].trim() : pkg;
+        String ver = parts.length >= 4 ? parts[3].trim() : "";
+        list.add(new AppItem(pkg, name, ver));
+      }
+    }
+    final Collator collator = Collator.getInstance(new Locale("zh", "CN"));
+    Collections.sort(list, (a, b) -> {
+      int c = collator.compare(a.name, b.name);
+      return c != 0 ? c : a.pkg.compareToIgnoreCase(b.pkg);
+    });
+    return list;
+  }
+
+  private static boolean sameAppList(List<AppItem> a, List<AppItem> b) {
+    if (a == null || b == null || a.size() != b.size()) return false;
+    for (int i = 0; i < a.size(); i++) {
+      AppItem x = a.get(i), y = b.get(i);
+      if (!x.pkg.equals(y.pkg) || !java.util.Objects.equals(x.name, y.name) || !java.util.Objects.equals(x.ver, y.ver)) return false;
+    }
+    return true;
+  }
+
+  // 在工作线程完成 fresh 解析/拼音排序后，把结果回主线程；统一在此更新缓存并分发回调
+  private static void fetchFreshAdb(String key, Device device, FreshAppsCallback resultCb) {
+    AdbTools.getAppList(device, output -> {
+      new Thread(() -> {
+        final List<AppItem> fresh = parseAndSortFresh(output);
+        final boolean ok = !fresh.isEmpty();
+        AppData.uiHandler.post(() -> {
+          List<AppItem> deliver = fresh;
+          if (ok) {
+            APPS_MEM.put(key, new ArrayList<>(fresh));
+            saveAppListCache(key, fresh);
+            saveAppNames(key, fresh);
+          }
+          if (resultCb != null) resultCb.onResult(deliver, ok);
+        });
+      }, "lc-applist-parse").start();
+    });
+  }
+
   public static void loadLauncherApps(Device device, boolean forceRefresh, AppsCallback cb) {
+    loadLauncherApps(device, forceRefresh, cb, null);
+  }
+
+  // silentCb 非空时：若首返来自本地缓存，随后自动静默走一次 ADB 新鲜拉取并按 changed 回调通知
+  public static void loadLauncherApps(Device device, boolean forceRefresh, AppsCallback cb, FreshAppsCallback silentCb) {
     String cacheKey = device.getOriginUuid();
     if (!forceRefresh) {
       List<AppItem> hit = APPS_MEM.get(cacheKey);
       if (hit != null && !hit.isEmpty()) {
         final List<AppItem> copy = new ArrayList<>(hit);
-        AppData.uiHandler.post(() -> cb.onResult(copy)); // 命中内存缓存直接秒回，不再走 ADB 重载
+        AppData.uiHandler.post(() -> {
+          cb.onResult(copy);
+          if (silentCb != null) refreshAppsFresh(device, silentCb);
+        });
+        return;
+      }
+      final String savedRaw = appListPrefs().getString("list_" + cacheKey, "");
+      if (savedRaw != null && !savedRaw.isEmpty()) {
+        new Thread(() -> {
+          final List<AppItem> cached = parseSavedApps(savedRaw);
+          AppData.uiHandler.post(() -> {
+            if (!cached.isEmpty()) {
+              cb.onResult(new ArrayList<>(cached));
+              if (silentCb != null) refreshAppsFresh(device, silentCb);
+            } else runSingleFreshLoad(device, cacheKey, cb);
+          });
+        }, "lc-applist-cache-read").start();
         return;
       }
     }
-    AdbTools.getAppList(device, output -> {
-      List<AppItem> list = new ArrayList<>();
-      if (output != null) {
-        Set<String> seen = new HashSet<>();
-        for (String raw : output.split("\\r?\\n")) {
-          String t = raw.trim();
-          if (!t.startsWith("APP|")) continue;
-          String[] parts = t.split("\\|", -1);
-          if (parts.length < 2) continue;
-          String pkg = parts[1].trim();
-          if (pkg.isEmpty() || seen.contains(pkg)) continue;
-          // 第 6 段为是否含桌面 LAUNCHER 入口（1/0）；老格式无第 6 段时兜底包含
-          if (parts.length >= 6 && !"1".equals(parts[5].trim())) continue;
-          seen.add(pkg);
-          String name = parts.length >= 3 && !parts[2].trim().isEmpty() ? parts[2].trim() : pkg;
-          String ver = parts.length >= 4 ? parts[3].trim() : "";
-          list.add(new AppItem(pkg, name, ver));
-        }
+    runSingleFreshLoad(device, cacheKey, cb);
+  }
+
+  private static void runSingleFreshLoad(Device device, String cacheKey, AppsCallback cb) {
+    // 无本地缓存时这次本身就走 ADB 新鲜拉取，直接复用 refreshAppsFresh 的去重通道，避免重复请求
+    refreshAppsFresh(device, (apps, changed) -> cb.onResult(apps));
+  }
+
+  public static void refreshAppsFresh(Device device, FreshAppsCallback cb) {
+    String key = device.getOriginUuid();
+    synchronized (REFRESH_LOCK) {
+      List<FreshAppsCallback> list = INFLIGHT_CB.get(key);
+      if (list != null) {
+        if (cb != null) list.add(cb);
+        return;
       }
-      final Collator collator = Collator.getInstance(new Locale("zh", "CN"));
-      Collections.sort(list, (a, b) -> {
-        int c = collator.compare(a.name, b.name);
-        return c != 0 ? c : a.pkg.compareToIgnoreCase(b.pkg);
+      List<FreshAppsCallback> nl = new ArrayList<>();
+      if (cb != null) nl.add(cb);
+      INFLIGHT_CB.put(key, nl);
+    }
+    // 基线快照解析放后台线程，避免阻塞主线程 JSON 解析
+    new Thread(() -> {
+      List<AppItem> baseline;
+      List<AppItem> mem = APPS_MEM.get(key);
+      if (mem != null && !mem.isEmpty()) baseline = new ArrayList<>(mem);
+      else {
+        List<AppItem> s = parseSavedApps(appListPrefs().getString("list_" + key, ""));
+        baseline = s.isEmpty() ? null : s;
+      }
+      final List<AppItem> base = baseline;
+      AppData.uiHandler.post(() -> {
+        fetchFreshAdb(key, device, (fresh, ok) -> {
+          List<FreshAppsCallback> cbs;
+          synchronized (REFRESH_LOCK) {
+            cbs = INFLIGHT_CB.remove(key);
+            if (cbs == null) cbs = new ArrayList<>();
+          }
+          List<AppItem> out = ok ? fresh : (base != null ? base : new ArrayList<AppItem>());
+          boolean changed = ok && !sameAppList(base, out);
+          for (FreshAppsCallback c : cbs) if (c != null) c.onResult(new ArrayList<>(out), changed);
+        });
       });
-      if (!list.isEmpty()) { APPS_MEM.put(cacheKey, new ArrayList<>(list)); saveAppNames(cacheKey, list); }
-      cb.onResult(list);
-    });
+    }, "lc-applist-baseline").start();
   }
 
   /** 计算当前版本应用集合对应的缓存目录：应用安装/卸载/版本变化时哈希变化自动失效旧图标。 */
@@ -233,6 +394,41 @@ public final class LauncherBridge {
       final Map<String, Bitmap> result = map;
       AppData.uiHandler.post(() -> cb.onResult(result));
     }, "lc-launcher-icons").start();
+  }
+
+  /** 按含真实版本号的列表计算缓存目录批量获取真实应用图标（缓存命中零 ADB，缺失才批量拉取；回调在主线程）。 */
+  public static void fetchIconsForItems(Device device, List<AppItem> items, IconsCallback cb) {
+    if (device == null || cb == null) return;
+    if (items == null || items.isEmpty()) { AppData.uiHandler.post(() -> cb.onResult(new HashMap<>())); return; }
+    File cacheDir = iconCacheDir(AppData.applicationContext, device, items);
+    List<String> pkgs = new ArrayList<>();
+    for (AppItem a : items) if (a != null && a.pkg != null && !pkgs.contains(a.pkg)) pkgs.add(a.pkg);
+    fetchIcons(device, pkgs, cacheDir, cb);
+  }
+
+  private static final Map<String, Long> LAST_ICON_PREFETCH_MS = new java.util.concurrent.ConcurrentHashMap<>();
+
+  /** 缺真实图标时后台限频（60s/设备+包）批量预取进 ICONS_MEM 与本地缓存，供主页「正在投屏」卡片等无感刷新。 */
+  public static void prefetchMissingIcon(Device device, String pkg) {
+    if (device == null || pkg == null || pkg.isEmpty() || AppData.applicationContext == null) return;
+    String memKey = device.getOriginUuid() + "|" + pkg;
+    Bitmap have = ICONS_MEM.get(memKey);
+    if (have != null && !have.isRecycled()) return;
+    long now = System.currentTimeMillis();
+    synchronized (LAST_ICON_PREFETCH_MS) {
+      Long last = LAST_ICON_PREFETCH_MS.get(memKey);
+      if (last != null && now - last < 60000L) return;
+      LAST_ICON_PREFETCH_MS.put(memKey, now);
+    }
+    List<AppItem> all = APPS_MEM.get(device.getOriginUuid());
+    if (all == null || all.isEmpty()) all = parseSavedApps(appListPrefs().getString("list_" + device.getOriginUuid(), ""));
+    List<String> pkgs = new ArrayList<>();
+    for (AppItem a : all) if (a != null && a.pkg != null && !pkgs.contains(a.pkg)) pkgs.add(a.pkg);
+    if (!pkgs.contains(pkg)) pkgs.add(pkg);
+    File cacheDir = all != null && !all.isEmpty()
+      ? iconCacheDir(AppData.applicationContext, device, all)
+      : new File(AppData.applicationContext.getDir("remote_app_icons", android.content.Context.MODE_PRIVATE), "misc_" + Integer.toHexString(device.getOriginUuid().hashCode()));
+    fetchIcons(device, pkgs, cacheDir, icons -> { });
   }
 
   public interface VdIdCallback { void onResult(int displayId); }

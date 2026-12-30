@@ -417,8 +417,10 @@
   <string name="ui_multi_batch_install_done">Batch install done: %1$d succeeded, %2$d failed</string>
   <string name="ui_open_indep_small_win">Open in separate window</string>
   <string name="ui_open_indep_small_win_desc">New connection channel; app config first</string>
-  <string name="ui_mem_summary_fmt">Total %1$s   ·   Phone used %2$s   ·   Screen apps %3$s</string>
-  <string name="ui_mem_summary_fmt_compact">Total %1$s · Used %2$s · VD %3$s</string>
+  <string name="ui_mem_summary_fmt">VD apps %1$s · Phone used %2$s · Total %3$s</string>
+  <string name="ui_mem_toggle_detail">Detail</string>
+  <string name="ui_mem_toggle_compact">Compact</string>
+  <string name="ui_mem_summary_fmt_compact">VD %1$s · Used %2$s · Total %3$s</string>
   <string name="ui_dev_st_wifi">WiFi</string>
   <string name="ui_dev_st_mobile_fmt">%1$s data</string>
   <string name="ui_dev_st_data_only">Mobile data</string>

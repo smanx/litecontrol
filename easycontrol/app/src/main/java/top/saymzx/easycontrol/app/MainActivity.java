@@ -392,6 +392,7 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
 
   private LinearLayout activeCardsRow = null;
   private final java.util.Map<String, ItemActiveSessionBinding> activeCardBindings = new java.util.HashMap<>();
+  private final java.util.Map<String, String> lastActiveIconSig = new java.util.HashMap<>();
   private String activeCardsKey = "";
   private boolean activeCardsLand = false;
   private android.animation.ValueAnimator activeSectionAnim = null;
@@ -635,14 +636,81 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
 
     sb.sessionRate.setText(getString(R.string.ui_session_rate_fmt, brText));
     sb.sessionRate.setTextColor(UiTheme.primaryText(this));
-    android.graphics.drawable.GradientDrawable thumbBg = new android.graphics.drawable.GradientDrawable(
-      android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-      isMirror ? new int[]{0xFF2D4A8A, 0xFF6B6FD6, 0xFFE07A6A} : new int[]{0xFF0F172A, 0xFF334155});
-    thumbBg.setCornerRadius(UiTheme.dp(this, 10f));
-    sb.sessionIconBox.setBackground(thumbBg);
-    sb.sessionIcon.setImageResource(isMirror ? R.drawable.ui_ic_mirror
-      : (mode == top.saymzx.easycontrol.app.entity.CastMode.EXTEND ? R.drawable.ui_ic_extend : R.drawable.ui_ic_apps));
-    sb.sessionIcon.setColorFilter(0xFFFFFFFF);
+    // 卡片图标规则：
+    // - 镜像投屏：显示器图标 ui_ic_mirror；
+    // - 桌面投屏（launcherHosted）：默认桌面扩展图标 ui_ic_extend；
+    // - 桌面投屏前台正在某具体 APP 内（launcherUiState == S_APP）：显示该远端 App 的真实缓存图标，回到桌面主页即恢复默认图标。
+    boolean isLauncherSession = inst != null && inst.launcherHosted;
+    boolean isSingleAppSession = !isLauncherSession && !isMirror
+      && (mode == top.saymzx.easycontrol.app.entity.CastMode.APP
+          || (inst != null && inst.startApp != null && !inst.startApp.isEmpty()
+              && mode != top.saymzx.easycontrol.app.entity.CastMode.EXTEND));
+    boolean desktopInApp = false;
+    boolean singleAppIconReady = false;
+    android.graphics.Bitmap cardAppBmp = null;
+    if (isLauncherSession && cc != null
+        && cc.launcherUiState == top.saymzx.easycontrol.app.client.view.LauncherSmallPanels.S_APP) {
+      String fgPkg = (cc.launcherCurrentPkg != null && !cc.launcherCurrentPkg.isEmpty())
+        ? cc.launcherCurrentPkg : currentApp;
+      cardAppBmp = top.saymzx.easycontrol.app.helper.LauncherBridge.getCachedIconSync(inst, fgPkg);
+      desktopInApp = cardAppBmp != null && !cardAppBmp.isRecycled();
+      if (!desktopInApp) cardAppBmp = null;
+      String sig = instanceUuid + "|launcher|" + cc.launcherUiState + "|" + fgPkg + "|icon=" + desktopInApp;
+      if (!sig.equals(lastActiveIconSig.get(instanceUuid))) {
+        lastActiveIconSig.put(instanceUuid, sig);
+        android.util.Log.i("Easycontrol_active_card", "icon state " + sig);
+      }
+    } else if (isSingleAppSession) {
+      String appPkg = (currentApp != null && !currentApp.isEmpty()) ? currentApp
+        : (inst != null && inst.startApp != null ? inst.startApp : "");
+      cardAppBmp = top.saymzx.easycontrol.app.helper.LauncherBridge.getCachedIconSync(inst, appPkg);
+      singleAppIconReady = cardAppBmp != null && !cardAppBmp.isRecycled();
+      if (!singleAppIconReady) {
+        cardAppBmp = null;
+        top.saymzx.easycontrol.app.helper.LauncherBridge.prefetchMissingIcon(inst, appPkg);
+      }
+      String sig = instanceUuid + "|singleApp|" + appPkg + "|icon=" + singleAppIconReady;
+      if (!sig.equals(lastActiveIconSig.get(instanceUuid))) {
+        lastActiveIconSig.put(instanceUuid, sig);
+        android.util.Log.i("Easycontrol_active_card", "icon state " + sig);
+      }
+    } else {
+      String sig = instanceUuid + "|" + (isLauncherSession ? "launcher_home" : (isMirror ? "mirror" : "other")) + "|ui=" + (cc != null ? cc.launcherUiState : -1);
+      if (!sig.equals(lastActiveIconSig.get(instanceUuid))) {
+        lastActiveIconSig.put(instanceUuid, sig);
+        android.util.Log.i("Easycontrol_active_card", "icon state " + sig);
+      }
+    }
+    boolean showRealAppIcon = desktopInApp || singleAppIconReady;
+    android.view.ViewGroup.LayoutParams iconLp = sb.sessionIcon.getLayoutParams();
+    if (showRealAppIcon) {
+      sb.sessionLiveTag.setVisibility(View.GONE);
+      if (iconLp != null) {
+        iconLp.width = UiTheme.dp(this, 40f); iconLp.height = UiTheme.dp(this, 40f);
+        sb.sessionIcon.setLayoutParams(iconLp);
+      }
+      sb.sessionIcon.setImageBitmap(cardAppBmp);
+      sb.sessionIcon.clearColorFilter();
+      android.graphics.drawable.GradientDrawable appThumbBg = new android.graphics.drawable.GradientDrawable();
+      appThumbBg.setColor(UiTheme.surfaceSubtle(this));
+      appThumbBg.setCornerRadius(UiTheme.dp(this, 10f));
+      sb.sessionIconBox.setBackground(appThumbBg);
+    } else {
+      sb.sessionLiveTag.setVisibility(View.VISIBLE);
+      if (iconLp != null) {
+        iconLp.width = UiTheme.dp(this, 20f); iconLp.height = UiTheme.dp(this, 20f);
+        sb.sessionIcon.setLayoutParams(iconLp);
+      }
+      android.graphics.drawable.GradientDrawable thumbBg = new android.graphics.drawable.GradientDrawable(
+        android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+        isMirror ? new int[]{0xFF2D4A8A, 0xFF6B6FD6, 0xFFE07A6A} : new int[]{0xFF0F172A, 0xFF334155});
+      thumbBg.setCornerRadius(UiTheme.dp(this, 10f));
+      sb.sessionIconBox.setBackground(thumbBg);
+      sb.sessionIcon.setImageResource(isMirror ? R.drawable.ui_ic_mirror
+        : (isLauncherSession ? R.drawable.ui_ic_extend
+        : (mode == top.saymzx.easycontrol.app.entity.CastMode.EXTEND ? R.drawable.ui_ic_extend : R.drawable.ui_ic_apps)));
+      sb.sessionIcon.setColorFilter(0xFFFFFFFF);
+    }
     sb.getRoot().setBackground(UiTheme.cardRipple(this,
       isMirror ? UiTheme.primaryBorder(this) : UiTheme.divider(this), UiTheme.strokePx(this, 1f)));
     sb.sessionOpen.setText(R.string.ui_session_return);

@@ -47,6 +47,8 @@ public final class VdHolderManager {
     "done\n" +
     "rm -f \"$OK\"\n";
   private static final String VD_NAME_PREFIX = "lc:";
+  /** 桌面投屏专用驻留屏标识（不是真实应用包名）：独立计时 15 分钟空闲释放，不参与单应用驻留列表与 LRU 上限淘汰。 */
+  public static final String LAUNCHER_VD_KEY = "__desktop_launcher__";
   private static final Pattern DISP_ID_LINE_PREFIX = Pattern.compile("(?m)^\\s*mDisplayId\\s*=\\s*(\\d+)\\s*$");
 
   private VdHolderManager() {}
@@ -287,7 +289,7 @@ public final class VdHolderManager {
         String[] parts = line.split("\\|", 2);
         if (parts.length < 2 || !parts[1].startsWith(VD_NAME_PREFIX)) continue;
         String p = parts[1].substring(VD_NAME_PREFIX.length()).trim();
-        if (p.equals(newPkg) || p.isEmpty()) continue;
+        if (p.equals(newPkg) || p.equals(LAUNCHER_VD_KEY) || p.isEmpty()) continue;
         long ts;
         try { ts = Long.parseLong(parts[0].trim()); } catch (Exception e) { ts = 0L; }
         items.add(new String[]{String.valueOf(ts), p});
@@ -367,7 +369,8 @@ public final class VdHolderManager {
         for (String raw : out.split("\\r?\\n")) {
           String s = raw.trim();
           if (s.startsWith(VD_NAME_PREFIX) && s.length() > VD_NAME_PREFIX.length()) {
-            result.add(s.substring(VD_NAME_PREFIX.length()));
+            String p = s.substring(VD_NAME_PREFIX.length());
+            if (!LAUNCHER_VD_KEY.equals(p)) result.add(p);
           }
         }
       }

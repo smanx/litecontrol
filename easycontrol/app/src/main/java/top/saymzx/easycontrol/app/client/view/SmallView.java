@@ -114,8 +114,8 @@ public class SmallView extends ViewOutlineProvider {
   // 小窗内悬浮导航胶囊：样式/行为与全屏一致（拖动、3 秒变淡、窗口左右边缘吸附与手柄拖动），但坐标限制在小窗窗口内
   private static final float SNAV_ALPHA_ACTIVE = 0.72f;
   private static final float SNAV_ALPHA_IDLE = 0.34f;
-  private static final float SHANDLE_ALPHA_ACTIVE = 0.88f;
-  private static final float SHANDLE_ALPHA_IDLE = 0.55f;
+  private static final float SHANDLE_ALPHA_ACTIVE = 0.68f;
+  private static final float SHANDLE_ALPHA_IDLE = 0.30f;
   private final android.os.Handler snavHandler = new android.os.Handler(android.os.Looper.getMainLooper());
   private boolean snavDragging = false;
   private boolean snavUserDragged = false;
@@ -131,6 +131,11 @@ public class SmallView extends ViewOutlineProvider {
       if (smallView.launcherNavBar.getVisibility() == View.VISIBLE) {
         smallView.launcherNavBar.animate().cancel();
         smallView.launcherNavBar.animate().alpha(SNAV_ALPHA_IDLE).setDuration(280L).start();
+      }
+      // 顶部蓝色横杠句柄与悬浮胶囊同步 3 秒静置变淡（同一透明度与动画时长）
+      if (smallView.barLine != null && smallView.barLine.getVisibility() == View.VISIBLE) {
+        smallView.barLine.animate().cancel();
+        smallView.barLine.animate().alpha(SNAV_ALPHA_IDLE).setDuration(280L).start();
       }
       if (smallView.navEdgeHandle.getVisibility() == View.VISIBLE) {
         smallView.navEdgeHandle.animate().cancel();
@@ -226,6 +231,7 @@ public class SmallView extends ViewOutlineProvider {
   }
 
   private void initCommonView() {
+    // 小窗外框采用直角矩形：SurfaceView 画面零内缩直接铺满 body，与底层独立 Surface 图层矩形完全重合（不露角、无窄边）
     smallViewParams.gravity = Gravity.START | Gravity.TOP;
     menuContext = AppData.mainActivity != null ? AppData.mainActivity : AppData.applicationContext;
     smallView.barView.setVisibility(View.GONE);
@@ -291,17 +297,22 @@ public class SmallView extends ViewOutlineProvider {
     cc.attachExistingSmallView(this);
     android.view.View sv = cc.getTextureView();
     if (sv.getParent() instanceof ViewGroup) ((ViewGroup) sv.getParent()).removeView(sv);
-    // 先把 SurfaceView 初始宽高钳在当前小窗 body 尺寸内，避免 attach 前默认全屏宽高瞬间撑大预显示窗口
-    int bw = smallView.body.getWidth(), bh = smallView.body.getHeight();
-    ViewGroup.LayoutParams slp = sv.getLayoutParams();
-    if (slp != null && bw > 0 && bh > 0) {
-      slp.width = bw; slp.height = bh;
-      sv.setLayoutParams(slp);
-    }
     ViewGroup.LayoutParams hlp = smallView.textureViewLayout.getLayoutParams();
     hlp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
     hlp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
     smallView.textureViewLayout.setLayoutParams(hlp);
+    // 挂入前先按已知 videoSize 设好稳态目标宽高，随后同一主线程帧内同步应用 maxSize 并重算，
+    // 避免先按占位 body 挂入再异步缩小产生一次明显尺寸跳动
+    Pair<Integer, Integer> vs0 = cc.getVideoSize();
+    if (vs0 != null && vs0.first > 0 && vs0.second > 0) {
+      LAST_VIDEO_RATIO.put(device.getOriginUuid(), new Pair<>(vs0.first, vs0.second));
+    }
+    int[] targetPic = computeSteadySmallPicSize(device, vs0);
+    ViewGroup.LayoutParams slp = sv.getLayoutParams();
+    if (slp != null) {
+      slp.width = targetPic[0]; slp.height = targetPic[1];
+      sv.setLayoutParams(slp);
+    }
     smallView.textureViewLayout.addView(sv, 0);
     updateMaxSize();
     cc.attachFreezeHint(smallView.getRoot());
@@ -325,12 +336,10 @@ public class SmallView extends ViewOutlineProvider {
     smallViewParams.y = device.smallY;
     if (clientController != null) updateMaxSize();
     else {
-      // 预显示模式先用固定默认面板尺寸占位，连接后由 SurfaceView 目标宽高接管精确测量
-      android.util.DisplayMetrics dm = PublicTools.getScreenSize();
-      int dw = Math.min(PublicTools.dp2px(250f), Math.max(PublicTools.dp2px(200f), dm.widthPixels - PublicTools.dp2px(60f)));
-      int dh = Math.min(Math.round(dw * 2.0f), Math.max(PublicTools.dp2px(360f), dm.heightPixels - PublicTools.dp2px(170f)));
+      // 预显示占位直接按最终稳态公式计算目标画面宽高（与 attach 后 reCalculateTextureViewSize 一致），连接前后尺寸不变
+      int[] bp = computeSteadySmallPicSize(device, null);
       ViewGroup.LayoutParams tlp = smallView.textureViewLayout.getLayoutParams();
-      tlp.width = dw; tlp.height = dh;
+      tlp.width = bp[0]; tlp.height = bp[1];
       smallView.textureViewLayout.setLayoutParams(tlp);
     }
     updateTitleBarText();
@@ -591,9 +600,11 @@ public class SmallView extends ViewOutlineProvider {
     AtomicInteger yy = new AtomicInteger();
     AtomicInteger paramsX = new AtomicInteger();
     AtomicInteger paramsY = new AtomicInteger();
+    if (target == smallView.barLine) target.setAlpha(SNAV_ALPHA_ACTIVE);
     target.setOnTouchListener((v, event) -> {
       switch (event.getActionMasked()) {
         case MotionEvent.ACTION_DOWN: {
+          touchSnav(); // 按下立即唤醒到悬浮导航栏同款激活透明度并重排 3 秒计时
           xx.set((int) event.getRawX());
           yy.set((int) event.getRawY());
           paramsX.set(smallViewParams.x);
@@ -611,6 +622,7 @@ public class SmallView extends ViewOutlineProvider {
             if (flipX * flipX + flipY * flipY < 16) return true;
             isFilp.set(true);
           }
+          touchSnav(); // 拖动过程中持续保持唤醒、从松手后重新计时
           // 拖动限制，避免拖到状态栏
           if (y < statusBarHeight + 10) return true;
           // 更新
@@ -619,6 +631,10 @@ public class SmallView extends ViewOutlineProvider {
         }
         case MotionEvent.ACTION_UP:
           if (!isFilp.get()) changeBarView();
+          touchSnav();
+          break;
+        case MotionEvent.ACTION_CANCEL:
+          touchSnav();
           break;
       }
       return true;
@@ -745,16 +761,18 @@ public class SmallView extends ViewOutlineProvider {
   private void setupSmallFloatingNavBar() {
     android.content.Context ctx = AppData.applicationContext;
     smallView.navMenu.setContentDescription(ctx.getString(R.string.ui_launcher_menu));
+    smallView.navQuickSwitch.setContentDescription(ctx.getString(R.string.ui_panel_quick_switch));
     smallView.navHide.setContentDescription(ctx.getString(R.string.ui_launcher_collapse_nav));
     smallView.navEdgeHandle.setContentDescription(ctx.getString(R.string.ui_launcher_restore_nav));
     smallView.navBack.setBackground(UiTheme.rippleBorderless(UiTheme.color(ctx, R.color.ui_ripple_neutral)));
     smallView.navHome.setBackground(UiTheme.rippleBorderless(UiTheme.color(ctx, R.color.ui_ripple_neutral)));
     smallView.navRecents.setBackground(UiTheme.rippleBorderless(UiTheme.color(ctx, R.color.ui_ripple_neutral)));
     smallView.navMenu.setBackground(UiTheme.rippleBorderless(UiTheme.color(ctx, R.color.ui_ripple_neutral)));
+    smallView.navQuickSwitch.setBackground(UiTheme.rippleBorderless(UiTheme.color(ctx, R.color.ui_ripple_neutral)));
     smallView.navHide.setBackground(UiTheme.rippleBorderless(UiTheme.color(ctx, R.color.ui_ripple_neutral)));
     smallView.launcherNavBar.setElevation(UiTheme.dp(ctx, 14f));
     smallView.launcherNavBar.setClipToOutline(true);
-    smallView.navEdgeHandle.setImageTintList(android.content.res.ColorStateList.valueOf(android.graphics.Color.WHITE));
+    smallView.navEdgeHandle.setImageTintList(android.content.res.ColorStateList.valueOf(android.graphics.Color.argb(215, 255, 255, 255)));
     applySnavTheme();
 
     smallView.navHide.setOnClickListener(v -> { touchSnav(); collapseSnavToEdge(); });
@@ -762,6 +780,12 @@ public class SmallView extends ViewOutlineProvider {
     smallView.navHome.setOnClickListener(v -> { touchSnav(); navHomeAction(); });
     smallView.navRecents.setOnClickListener(v -> { touchSnav(); navRecentsAction(); });
     smallView.navMenu.setOnClickListener(v -> { touchSnav(); changeBarView(); touchSnav(); });
+    // 最右侧快速切换按钮：触发快速切换应用弹框并在选中后切换当前小窗会话
+    smallView.navQuickSwitch.setOnClickListener(v -> {
+      touchSnav();
+      hideMenu();
+      showSwitchAppDialog();
+    });
     smallView.navEdgeHandle.setOnClickListener(v -> restoreSnavFromEdge());
     smallView.navEdgeHandle.setOnTouchListener(this::onSnavHandleTouch);
 
@@ -776,13 +800,15 @@ public class SmallView extends ViewOutlineProvider {
     smallView.navHome.setOnTouchListener(barDrag);
     smallView.navRecents.setOnTouchListener(barDrag);
     smallView.navHide.setOnTouchListener(barDrag);
+    smallView.navQuickSwitch.setOnTouchListener(barDrag);
   }
 
   private void applySnavTheme() {
     android.content.Context ctx = AppData.applicationContext;
     smallView.launcherNavBar.setBackground(UiTheme.roundStroke(UiTheme.surface(ctx), UiTheme.dp(ctx, 18f),
       UiTheme.divider(ctx), UiTheme.strokePx(ctx, 1f)));
-    smallView.navEdgeHandle.setBackground(UiTheme.round(UiTheme.primary(ctx), UiTheme.dp(ctx, 10f)));
+    smallView.navEdgeHandle.setBackground(UiTheme.roundStroke(android.graphics.Color.argb(120, 28, 28, 32), UiTheme.dp(ctx, 10f),
+      android.graphics.Color.argb(56, 255, 255, 255), UiTheme.strokePx(ctx, 1f)));
     smallView.navEdgeHandle.setPadding(UiTheme.dp(ctx, 2f), UiTheme.dp(ctx, 3f), UiTheme.dp(ctx, 2f), UiTheme.dp(ctx, 3f));
   }
 
@@ -800,6 +826,10 @@ public class SmallView extends ViewOutlineProvider {
     if (smallView.navEdgeHandle.getAlpha() < SHANDLE_ALPHA_ACTIVE - 0.02f) {
       smallView.navEdgeHandle.animate().cancel();
       smallView.navEdgeHandle.animate().alpha(SHANDLE_ALPHA_ACTIVE).setDuration(140L).start();
+    }
+    if (smallView.barLine != null && smallView.barLine.getAlpha() < SNAV_ALPHA_ACTIVE - 0.02f) {
+      smallView.barLine.animate().cancel();
+      smallView.barLine.animate().alpha(SNAV_ALPHA_ACTIVE).setDuration(140L).start();
     }
     scheduleSnavIdleDim();
   }
@@ -1024,7 +1054,9 @@ public class SmallView extends ViewOutlineProvider {
     smallView.navBar.setVisibility(View.GONE);
     int bodyW = smallView.body.getWidth();
     int padH = UiTheme.dp(ctx, 5f);
-    View[] btns = {smallView.navHide, smallView.navBack, smallView.navHome, smallView.navRecents, smallView.navMenu};
+    // 独立应用小窗（非桌面 launcherHosted）在胶囊最右侧显示快速切换按钮；桌面小窗保持原 5 键
+    smallView.navQuickSwitch.setVisibility(device != null && !device.launcherHosted ? View.VISIBLE : View.GONE);
+    View[] btns = {smallView.navHide, smallView.navBack, smallView.navHome, smallView.navRecents, smallView.navMenu, smallView.navQuickSwitch};
     int visCount = 0;
     for (View b : btns) if (b.getVisibility() == View.VISIBLE) visCount++;
     visCount = Math.max(1, visCount);
@@ -1121,7 +1153,7 @@ public class SmallView extends ViewOutlineProvider {
     smallView.body.setElevation(0f);
     Context tc = UiTheme.wrapContext(AppData.applicationContext);
     int bodyBg = UiTheme.isOledActive(tc) ? android.graphics.Color.BLACK : UiTheme.surface(tc);
-    smallView.body.setBackground(UiTheme.roundStroke(bodyBg, UiTheme.dp(tc, 22f),
+    smallView.body.setBackground(UiTheme.roundStroke(bodyBg, 0f,
       UiTheme.divider(tc), UiTheme.strokePx(tc, 1f)));
     int chromeBg = UiTheme.surfaceSubtle(tc);
     smallView.bar.setBackgroundColor(chromeBg);
@@ -1152,7 +1184,7 @@ public class SmallView extends ViewOutlineProvider {
     applyChromeTheme();
     if (toShowView && controlPanel != null && !controlPanel.isThemeUpToDate()) buildControlPanel();
     smallView.barView.animate().cancel();
-    smallView.barView.setAlpha(1f);
+    smallView.barView.setAlpha(SNAV_ALPHA_ACTIVE); // 菜单面板与悬浮导航栏透明度一致（0.72）
     smallView.barView.setTranslationY(0f);
     smallView.barView.setVisibility(toShowView ? View.VISIBLE : View.GONE);
     if (!toShowView) smallView.menuShadow.setVisibility(View.GONE);
@@ -1162,6 +1194,7 @@ public class SmallView extends ViewOutlineProvider {
 
   public void hideMenu() {
     smallView.barView.animate().cancel();
+    touchSnav();
     smallView.barView.setAlpha(1f);
     smallView.barView.setVisibility(View.GONE);
     smallView.menuShadow.setVisibility(View.GONE);
@@ -1179,7 +1212,7 @@ public class SmallView extends ViewOutlineProvider {
     android.content.Context ctx = AppData.applicationContext;
     UiTheme.disableShadowOutline(smallView.bodyShadow);
     UiTheme.disableShadowOutline(smallView.menuShadow);
-    smallView.bodyShadow.setBackground(new SoftShadowDrawable(UiTheme.dp(ctx, 22f), UiTheme.dp(ctx, BODY_SHADOW_SPREAD_DP)));
+    smallView.bodyShadow.setBackground(new SoftShadowDrawable(UiTheme.dp(ctx, 2f), UiTheme.dp(ctx, BODY_SHADOW_SPREAD_DP)));
     smallView.menuShadow.setBackground(new SoftShadowDrawable(UiTheme.dp(ctx, 20f), UiTheme.dp(ctx, MENU_SHADOW_SPREAD_DP)));
     smallView.getRoot().setClipToPadding(false);
     smallView.barView.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> alignMenuShadowToActual());
@@ -1465,13 +1498,39 @@ public class SmallView extends ViewOutlineProvider {
     AppData.windowManager.updateViewLayout(smallView.getRoot(), smallViewParams);
   }
 
+  private static final java.util.Map<String, Pair<Integer, Integer>> LAST_VIDEO_RATIO =
+    new java.util.concurrent.ConcurrentHashMap<>();
+
+  /** 与 ClientController.reCalculateTextureViewSize 的 maxSize/smallLength 公式保持一致，用于预显示与同步预钳制目标画面宽高。 */
+  private static int[] computeSteadySmallPicSize(Device d, Pair<Integer, Integer> knownVideo) {
+    int minL = PublicTools.dp2px(200f);
+    int lw = Math.max(d.smallLength, minL);
+    int lh = Math.max(d.smallLengthLan, minL);
+    int vw = 1080, vh = 2160;
+    Pair<Integer, Integer> vs = knownVideo;
+    if ((vs == null || vs.first <= 0 || vs.second <= 0) && d.getOriginUuid() != null) {
+      Pair<Integer, Integer> cached = LAST_VIDEO_RATIO.get(d.getOriginUuid());
+      if (cached != null && cached.first > 0 && cached.second > 0) vs = cached;
+    }
+    if (vs != null && vs.first > 0 && vs.second > 0) {
+      vw = vs.first; vh = vs.second;
+    } else if (d.customResolutionOnConnect && d.customResolutionWidth > 0 && d.customResolutionHeight > 0) {
+      vw = d.customResolutionWidth; vh = d.customResolutionHeight;
+    } else if (d.dragResize) {
+      android.util.DisplayMetrics dm = PublicTools.getScreenSize();
+      vw = dm.widthPixels; vh = dm.heightPixels;
+    }
+    // 与 reCalculateTextureViewSize 一致：窗口已显示时竖屏上限取 (lw, lw)，横屏取 (lh, lh)
+    int mFirst = vw < vh ? lw : lh;
+    int mSecond = vw < vh ? lw : lh;
+    int tmp1 = vh * mFirst / vw;
+    if (mSecond > tmp1) return new int[]{mFirst, tmp1};
+    return new int[]{vw * mSecond / vh, mSecond};
+  }
+
   private void updateMaxSize() {
     if (clientController == null) return;
-    ByteBuffer byteBuffer = ByteBuffer.allocate(8);
-    byteBuffer.putInt(device.smallLength);
-    byteBuffer.putInt(device.smallLengthLan);
-    byteBuffer.flip();
-    clientController.handleAction("updateMaxSize", byteBuffer, 0);
+    clientController.applySmallMaxSizeSync(device.smallLength, device.smallLengthLan);
   }
 
   public boolean isShow() {
@@ -1551,7 +1610,7 @@ public class SmallView extends ViewOutlineProvider {
 
   @Override
   public void getOutline(View view, Outline outline) {
-    outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), UiTheme.dp(AppData.applicationContext, 22f));
+    outline.setRect(0, 0, view.getWidth(), view.getHeight());
   }
 
   private static int statusBarHeight = 0;

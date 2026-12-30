@@ -457,7 +457,7 @@ public class Client {
     Client client = allClient.get(uuid);
     if (client == null || client.clientController == null || client.isClosed) return false;
     client.currentApp = pkg == null ? "" : pkg;
-    if (client.clientPlayer == null) return false;
+    if (client.clientPlayer == null && (client.device == null || !client.device.launcherHosted)) return false;
     if (client.currentApp.isEmpty()) {
       // 空扩展屏：Android 的 HOME 键只会回到主屏、无法作用于虚拟屏；
       // 改为在被控端查默认桌面包名，用 START_APP 在虚拟屏上打开空桌面（会 force-stop 当前 APP），数据流不断
@@ -477,17 +477,29 @@ public class Client {
     // 不杀进程、不重建 Activity（保留原界面与滚动状态）；确认无存活任务时才用 START_APP 冷启动。
     if (client.device != null && client.device.launcherHosted) {
       final String targetPkg = client.currentApp;
+      if (client.clientController != null) client.clientController.launcherCurrentPkg = targetPkg;
       final top.saymzx.easycontrol.app.client.tools.ClientPlayer cp = client.clientPlayer;
       final top.saymzx.easycontrol.app.client.tools.ClientController cc = client.clientController;
       int vdId = -1;
       try { vdId = cc != null ? cc.getTargetImeDisplayId() : -1; } catch (Exception ignored) {}
+      if (vdId <= 0 && client.clientStream != null && client.clientStream.getScrcpyStream() != null) {
+        try { vdId = client.clientStream.getScrcpyStream().residentVdDisplayId; } catch (Exception ignored) {}
+      }
       final int finalVdId = vdId;
+      android.util.Log.i("Easycontrol_launcher", "launcher switchApp pkg=" + targetPkg + " targetVd=" + finalVdId);
       client.getTaskSwitchDaemon().request(targetPkg, finalVdId, moved -> {
-        if (!moved && !client.isClosed && cp != null) {
-          cp.sendControl(top.saymzx.easycontrol.app.scrcpy.ScrcpyProtocol.startApp(targetPkg));
-          if (client.currentCastMode != top.saymzx.easycontrol.app.entity.CastMode.MIRROR) {
-            cp.restorePackageTaskToVirtualDisplay(targetPkg);
-          }
+        if (!moved && !client.isClosed) {
+          new Thread(() -> {
+            try {
+              // 直接经控制通道发 START_APP（不等首帧 clientPlayer，破除空虚拟屏无首帧导致的切换死等）
+              if (client.clientStream != null) {
+                client.clientStream.writeScrcpyControl(top.saymzx.easycontrol.app.scrcpy.ScrcpyProtocol.startApp(targetPkg));
+              }
+              if (finalVdId > 0) ensurePackageTaskOnVd(client, targetPkg, finalVdId);
+            } catch (Exception e) {
+              android.util.Log.w("Easycontrol_launcher", "launcher START_APP failed: " + e);
+            }
+          }, "lc-launcher-start-on-vd").start();
         }
       });
       return true;
@@ -502,7 +514,47 @@ public class Client {
     return true;
   }
 
-  // 远端启动器专用：若 clientPlayer 仍在异步初始化（如首次进桌面后 Surface 刚就绪），轮询等待就绪后再发 START_APP 切换，避免静默丢弃
+  // 若任务被 START_APP 启到了主屏或其它位置，用 am display move-stack 整体迁入目标驻留虚拟屏（保留实例不重启）
+  private static void ensurePackageTaskOnVd(Client client, String pkg, int vdId) {
+    top.saymzx.easycontrol.app.adb.Adb adb = null;
+    try {
+      adb = top.saymzx.easycontrol.app.client.tools.AdbTools.newAdb(client.device);
+      for (int i = 0; i < 24; i++) {
+        if (client.isClosed) return;
+        Thread.sleep(i == 0 ? 700L : 500L);
+        String acts = adb.runAdbCmd("dumpsys activity activities");
+        if (acts == null) continue;
+        String curDisp = "?";
+        String taskIdOnVd = null, taskIdOnMain = null;
+        for (String raw : acts.split("\n")) {
+          java.util.regex.Matcher dm = java.util.regex.Pattern.compile("Display #(\\d+)").matcher(raw);
+          if (dm.find()) { curDisp = dm.group(1); continue; }
+          if (raw.contains("Hist") && raw.contains(pkg + "/")) {
+            java.util.regex.Matcher tm = java.util.regex.Pattern.compile("t(\\d+)").matcher(raw);
+            if (tm.find()) {
+              if (String.valueOf(vdId).equals(curDisp)) { taskIdOnVd = tm.group(1); break; }
+              if ("0".equals(curDisp) && taskIdOnMain == null) taskIdOnMain = tm.group(1);
+            }
+          }
+        }
+        if (taskIdOnVd != null) {
+          android.util.Log.i("Easycontrol_launcher", "launcher task already on vd: pkg=" + pkg + " taskId=" + taskIdOnVd + " vd=" + vdId);
+          return;
+        }
+        if (taskIdOnMain != null) {
+          String out = adb.runAdbCmd("am display move-stack " + taskIdOnMain + " " + vdId);
+          android.util.Log.i("Easycontrol_launcher", "move-stack pkg=" + pkg + " taskId=" + taskIdOnMain + " from=0 -> vd=" + vdId + " out=" + out);
+          return;
+        }
+      }
+    } catch (Exception e) {
+      android.util.Log.w("Easycontrol_launcher", "ensurePackageTaskOnVd err: " + e);
+    } finally {
+      if (adb != null) try { adb.close(); } catch (Exception ignored) {}
+    }
+  }
+
+  // 远端启动器专用：launcherHosted 只需控制通道 ScrcpyStream 就绪即可发切换（不等首帧 clientPlayer）；其它模式仍等 clientPlayer
   public static void switchAppWhenReady(String uuid, String pkg, long maxWaitMs, Runnable onSentUi) {
     if (uuid == null || pkg == null) return;
     new Thread(() -> {
@@ -510,13 +562,17 @@ public class Client {
       while (System.currentTimeMillis() < deadline) {
         Client client = allClient.get(uuid);
         if (client != null && client.isClosed) return;
-        if (client != null && client.clientPlayer != null) {
+        boolean streamCtlReady = client != null && client.device != null && client.device.launcherHosted
+          && client.clientStream != null && client.clientStream.getScrcpyStream() != null;
+        if (client != null && (client.clientPlayer != null || streamCtlReady)) {
+          android.util.Log.i("Easycontrol_launcher", "switchAppWhenReady -> do switchApp pkg=" + pkg);
           switchApp(uuid, pkg);
           if (onSentUi != null) AppData.uiHandler.post(onSentUi);
           return;
         }
         try { Thread.sleep(250L); } catch (InterruptedException e) { return; }
       }
+      android.util.Log.w("Easycontrol_launcher", "switchAppWhenReady TIMEOUT waiting clientPlayer pkg=" + pkg);
     }, "lc-launcher-switch-ready").start();
   }
 
