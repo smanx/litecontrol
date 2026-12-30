@@ -168,19 +168,6 @@ public class DecodecTools {
     return out;
   }
 
-  public static ArrayList<String> getVideoDecoderCandidates(boolean h265, int decodeMode) {
-    return getVideoDecoderCandidates(h265 ? "h265" : "h264", decodeMode);
-  }
-
-  public static String getVideoDecoder(boolean h265) {
-    ArrayList<String> list = getVideoDecoderCandidates(h265 ? "h265" : "h264", Device.DECODE_HW_FIRST);
-    return list.isEmpty() ? "" : list.get(0);
-  }
-
-  public static int getVideoDecoderMaxDimension(boolean h265) {
-    return getVideoDecoderMaxDimension(h265 ? "h265" : "h264", Device.DECODE_HW_FIRST);
-  }
-
   // 获取指定编码格式与解码模式下首选解码器能安全处理的最大边长（向下对齐 16；失败回退 4096）
   public static int getVideoDecoderMaxDimension(String codec, int decodeMode) {
     int result = 4096;

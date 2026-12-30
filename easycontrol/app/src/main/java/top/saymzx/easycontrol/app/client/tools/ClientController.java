@@ -67,7 +67,6 @@ public class ClientController implements SurfaceHolder.Callback {
   private long lastClipboardAt = 0L;
   private long lastPowerWatchAt = 0L;
   private long lastRemoteCollectAt = 0L;
-  private boolean bgTickStarted = false;
   // 本会话独立的视频统计（由 ScrcpyPlayer 注入；多实例互不串扰）
   private volatile VideoStats videoStats;
   private final VideoStats emptyVideoStats = new VideoStats();
@@ -212,8 +211,6 @@ public class ClientController implements SurfaceHolder.Callback {
       return null;
     }
   }
-
-
 
   /**
    * 熄屏可控保持：
@@ -781,19 +778,6 @@ public class ClientController implements SurfaceHolder.Callback {
     }
   }
 
-  // 计算全屏切到窗口（或按 smallLength 初始化）时的初始小窗画面尺寸，与 reCalculateTextureViewSize 的 contain 算法一致
-  private Pair<Integer, Integer> computeInitialSmallSize() {
-    if (maxSize == null || videoSize == null || videoSize.first <= 0 || videoSize.second <= 0) return null;
-    Pair<Integer, Integer> m = maxSize;
-    if (smallView != null && smallView.isShow()) {
-      if (videoSize.first < videoSize.second) m = new Pair<>(maxSize.first, maxSize.first);
-      else m = new Pair<>(maxSize.second, maxSize.second);
-    }
-    int tmp1 = videoSize.second * m.first / videoSize.first;
-    if (m.second > tmp1) return new Pair<>(m.first, tmp1);
-    return new Pair<>(videoSize.first * m.second / videoSize.second, m.second);
-  }
-
   private void reCalculateTextureViewSize() {
     if (maxSize == null || videoSize == null) return;
     applySurfaceFixedSize();
@@ -891,8 +875,6 @@ public class ClientController implements SurfaceHolder.Callback {
     });
   }
 
-
-
   public void attachFreezeHint(android.view.ViewGroup root) {
     if (root == null) return;
     AppData.uiHandler.post(() -> {
@@ -927,10 +909,6 @@ public class ClientController implements SurfaceHolder.Callback {
       freezeHint = null;
     }
     freezeHintRoot = null;
-  }
-
-  private void refreshFreezeHintAsync() {
-    AppData.uiHandler.post(this::refreshFreezeHint);
   }
 
   private void refreshFreezeHint() {

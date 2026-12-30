@@ -70,9 +70,6 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
       }
     }
   };
-  private boolean moreMoved = false;
-  private float moreDownX, moreDownY;         // 按下时的屏幕坐标（rawX/rawY）
-  private int moreBaseLeft, moreBaseTop;       // 按下时按钮的 margin
   private int touchSlop;
   private static final int EDGE_NONE = 0;
   private static final int EDGE_LEFT = 1;
@@ -270,54 +267,30 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
     gd.setColor(0xB81F2433);
     float r = PublicTools.dp2px(8f);
     // cornerRadii 顺序：左上x,y 右上x,y 右下x,y 左下x,y；靠屏幕外缘的角置 0
+    float[] radii;
     switch (side) {
       case EDGE_LEFT: // 贴左屏边：左角为 0，右侧（屏幕内）圆角
-        gd.setCornerRadii(new float[]{0, 0, r, r, r, r, 0, 0});
+        radii = new float[]{0, 0, r, r, r, r, 0, 0};
         break;
       case EDGE_RIGHT: // 贴右屏边：右角为 0，左侧圆角
-        gd.setCornerRadii(new float[]{r, r, 0, 0, 0, 0, r, r});
+        radii = new float[]{r, r, 0, 0, 0, 0, r, r};
         break;
       case EDGE_TOP: // 贴上屏边：上角为 0，下侧圆角
-        gd.setCornerRadii(new float[]{0, 0, 0, 0, r, r, r, r});
+        radii = new float[]{0, 0, 0, 0, r, r, r, r};
         break;
       case EDGE_BOTTOM:
       default:
-        gd.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
+        radii = new float[]{r, r, r, r, 0, 0, 0, 0};
         break;
     }
+    gd.setCornerRadii(radii);
     gd.setStroke(Math.max(1, PublicTools.dp2px(0.8f)), 0x2EFFFFFF);
     android.graphics.drawable.GradientDrawable mask = new android.graphics.drawable.GradientDrawable();
     mask.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
-    mask.setCornerRadii(gd.getCornerRadii());
+    mask.setCornerRadii(radii);
     mask.setColor(android.graphics.Color.WHITE);
     activityFullBinding.buttonMoreEdge.setBackground(new android.graphics.drawable.RippleDrawable(
       android.content.res.ColorStateList.valueOf(0x26FFFFFF), gd, mask));
-  }
-
-  // 点击贴边小按钮：恢复普通悬浮按钮，并按需直接展开控制条
-  private void expandMoreFromEdge(boolean openMenu) {
-    if (!moreCollapsed) return;
-    android.view.ViewGroup.MarginLayoutParams lp =
-      (android.view.ViewGroup.MarginLayoutParams) activityFullBinding.buttonMore.getLayoutParams();
-    int[] screen = getFullScreenSize();
-    int btn = PublicTools.dp2px(MORE_BTN_SIZE_DP);
-    int gap = PublicTools.dp2px(MORE_EDGE_GAP_DP);
-    lp.leftMargin = clampInt(lp.leftMargin, gap, Math.max(gap, screen[0] - btn - gap));
-    lp.topMargin = clampInt(lp.topMargin, gap, Math.max(gap, screen[1] - btn - gap));
-    activityFullBinding.buttonMore.setLayoutParams(lp);
-    moreCollapsed = false;
-    moreCollapsedSide = EDGE_NONE;
-    activityFullBinding.buttonMore.setAlpha(1f);
-    refreshFloatingMoreVisibility();
-    AppData.uiHandler.removeCallbacks(fadeMoreRunnable);
-    if (openMenu) {
-      activityFullBinding.buttonMore.post(() -> {
-        if (!moreCollapsed && activityFullBinding.barView.getVisibility() != View.VISIBLE)
-          showMenuBeside(activityFullBinding.buttonMore);
-      });
-    } else {
-      wakeMore();
-    }
   }
 
   // 菜单 toggle：同一个按钮再次点击即隐藏；菜单出现在触发按钮旁边
@@ -1138,61 +1111,6 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
     activityFullBinding.textureViewLayout.post(this::updateMaxSize);
     refreshFloatingMoreVisibility();
     touchFnav();
-  }
-
-  /** 悬浮按钮出现特效：带回冲的弹性放大 + 连续 3 圈向外扩散淡出的光环波，并让按钮保持 1.5 秒全亮后再恢复闲置淡化。 */
-  private void playFloatingMoreAppearEffect() {
-    final android.widget.ImageView btn = activityFullBinding.buttonMore;
-    if (btn == null || !isAliveForFx()) return;
-    btn.animate().cancel();
-    btn.setAlpha(1f);
-    btn.setScaleX(0.42f);
-    btn.setScaleY(0.42f);
-    btn.animate().scaleX(1f).scaleY(1f).setDuration(480)
-      .setInterpolator(new android.view.animation.OvershootInterpolator(2.6f)).start();
-
-    // 延长高亮展示：取消当前闲置计时，1.5 秒后（特效播完）再由 wakeMore 重新起 3 秒闲置计时
-    AppData.uiHandler.removeCallbacks(fadeMoreRunnable);
-    btn.postDelayed(() -> { if (isAliveForFx() && !navBarShown) wakeMore(); }, 1500L);
-
-    final android.view.ViewGroup parent = (android.view.ViewGroup) btn.getParent();
-    final int btnIndex = parent.indexOfChild(btn);
-    btn.post(() -> {
-      if (!isAliveForFx()) return;
-      int w = btn.getWidth() > 0 ? btn.getWidth() : UiTheme.dp(this, 44f);
-      int left = btn.getLeft(), top = btn.getTop();
-      for (int k = 0; k < 3; k++) {
-        final View ring = new View(this);
-        android.graphics.drawable.GradientDrawable gd = new android.graphics.drawable.GradientDrawable();
-        gd.setShape(android.graphics.drawable.GradientDrawable.OVAL);
-        gd.setColor(android.graphics.Color.TRANSPARENT);
-        gd.setStroke(UiTheme.dp(this, 3f), 0xD9818CF8);
-        ring.setBackground(gd);
-        ring.setElevation(UiTheme.dp(this, 12f)); // 低于按钮(14dp)，在按钮下方扩散
-        ring.setPivotX(w / 2f);
-        ring.setPivotY(w / 2f);
-        android.widget.FrameLayout.LayoutParams rlp = new android.widget.FrameLayout.LayoutParams(w, w);
-        rlp.leftMargin = left;
-        rlp.topMargin = top;
-        rlp.gravity = android.view.Gravity.TOP | android.view.Gravity.START;
-        ring.setAlpha(0f);
-        parent.addView(ring, Math.max(0, Math.min(btnIndex, parent.getChildCount())), rlp);
-        final int delay = k * 170;
-        ring.postDelayed(() -> {
-          if (!isAliveForFx() || ring.getParent() == null) return;
-          ring.setScaleX(0.95f);
-          ring.setScaleY(0.95f);
-          ring.setAlpha(0.9f);
-          ring.animate().scaleX(2.25f).scaleY(2.25f).alpha(0f).setDuration(680)
-            .setInterpolator(new android.view.animation.DecelerateInterpolator())
-            .withEndAction(() -> { if (ring.getParent() != null) parent.removeView(ring); }).start();
-        }, delay);
-      }
-    });
-  }
-
-  private boolean isAliveForFx() {
-    return !isFinishing() && !isDestroyed() && activityFullBinding != null;
   }
 
   private int lastOrientation = -1;

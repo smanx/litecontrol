@@ -61,7 +61,6 @@ public class CastControlPanel {
   private final Device panelDevice;
   private final boolean fullMode;
   private final boolean landscape;
-  private final List<TileRefs> allTiles = new ArrayList<>();
   private final List<TextView> groupLabels = new ArrayList<>();
   private TextView headerTitle, headerSub;
 

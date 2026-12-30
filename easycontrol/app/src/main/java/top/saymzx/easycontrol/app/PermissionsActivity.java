@@ -40,7 +40,6 @@ import top.saymzx.easycontrol.app.ui.UiTopBar;
  * - 每次 onResume（从系统设置页返回）及运行时权限回调后自动刷新状态并保持滚动位置。
  */
 public class PermissionsActivity extends LcActivity {
-  private static final int REQ_RUNTIME_SINGLE = 7101;
   private static final int REQ_RUNTIME_MULTI = 7102;
 
   private LinearLayout body;

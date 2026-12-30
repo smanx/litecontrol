@@ -410,29 +410,6 @@ public class Client {
     return new java.util.ArrayList<>(allClient.keySet());
   }
 
-  // 当前连接实际生效的配置快照（首次投屏时的配置；无缝切换不更新，符合“上一个应用配置”语义）
-  public static Device getCurrentConfig(String uuid) {
-    Client client = allClient.get(uuid);
-    return client == null || client.isClosed ? null : client.device;
-  }
-
-  // 比较“当前连接生效配置”与目标配置的关键启动参数是否一致（这些参数连接建立后不可变）
-  public static boolean isSameStreamConfig(String uuid, Device target) {
-    Client client = allClient.get(uuid);
-    if (client == null || client.isClosed || client.device == null || target == null) return false;
-    Device cur = client.device;
-    return cur.customResolutionOnConnect == target.customResolutionOnConnect
-        && cur.customResolutionWidth == target.customResolutionWidth
-        && cur.customResolutionHeight == target.customResolutionHeight
-        && cur.maxSize == target.maxSize
-        && cur.ppi == target.ppi
-        && cur.maxFps == target.maxFps
-        && cur.maxVideoBit == target.maxVideoBit
-        && cur.getVideoCodec().equals(target.getVideoCodec())
-        && cur.videoDecodeMode == target.videoDecodeMode
-        && cur.isAudio == target.isAudio;
-  }
-
   public static int getCastMode(String uuid) {
     Client client = allClient.get(uuid);
     return client == null ? -1 : client.currentCastMode;

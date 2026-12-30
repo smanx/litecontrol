@@ -1,14 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <string name="ui_app_tagline">Remote Device Control</string>
-  <plurals name="ui_summary_devices">
-    <item quantity="one">%1$d device</item>
-    <item quantity="other">%1$d devices</item>
-  </plurals>
-  <plurals name="ui_summary_casting">
-    <item quantity="one">%1$d device · %2$d casting</item>
-    <item quantity="other">%1$d devices · %2$d casting</item>
-  </plurals>
   <string name="ui_active_sessions">Now casting</string>
   <string name="ui_active_sessions_meta_fmt">%1$d active sessions</string>
   <string name="ui_total_bitrate_fmt">Total %1$s</string>
@@ -16,7 +7,6 @@
   <string name="ui_session_return">Resume</string>
   <string name="ui_my_devices">My devices</string>
   <string name="ui_sort">Sort</string>
-  <string name="ui_sort_done">Done</string>
   <string name="ui_sort_confirm">Confirm order</string>
   <string name="ui_sort_hint">Drag handles to reorder devices</string>
   <string name="ui_add_device">Add device</string>
@@ -25,7 +15,6 @@
   <string name="ui_scanning">Scanning local network…</string>
   <string name="ui_scan_empty">No devices found on port 5555. Enter an IP address manually.</string>
   <string name="ui_lan_device_local">This device</string>
-  <string name="ui_manual_add">Enter manually</string>
   <string name="ui_scan_again">Scan again</string>
   <string name="ui_empty_devices_title">No devices yet</string>
   <string name="ui_empty_devices_hint">Add a phone with wireless debugging on your network, or connect via USB</string>
@@ -33,7 +22,6 @@
   <string name="ui_quick_extend">Extend</string>
   <string name="ui_quick_desktop_cast">Desktop</string>
   <!-- Remote launcher mode (multiple apps sharing one extended display) -->
-  <string name="ui_launcher_subtitle">Desktop · tap an app to open</string>
   <string name="ui_launcher_search_hint">Search remote apps</string>
   <string name="ui_launcher_recents">Recent tasks</string>
   <string name="ui_launcher_clear_all">Clear all</string>
@@ -41,24 +29,17 @@
   <string name="ui_launcher_back_to_desktop">Back to home</string>
   <string name="ui_launcher_loading_app">Starting…</string>
   <string name="ui_launcher_apps_loading">Loading apps…</string>
-  <string name="ui_launcher_mode_name">Remote launcher</string>
   <string name="ui_launcher_fav_header">Favorites</string>
   <string name="ui_launcher_all_header">All apps</string>
   <string name="ui_launcher_fav_longpress_hint">Long-press icon for app menu</string>
-  <string name="ui_toast_fav_on">Added to favorites</string>
-  <string name="ui_toast_fav_off">Removed from favorites</string>
   <string name="ui_launcher_menu">Menu</string>
   <string name="ui_launcher_collapse_nav">Dock to screen edge</string>
   <string name="ui_launcher_restore_nav">Expand floating navigation</string>
   <string name="ui_resident_apps_manage">Resident background apps</string>
   <string name="ui_resident_apps_empty">No apps running on resident virtual displays</string>
   <string name="ui_resident_stop_hint">Tap to release the background display (app keeps running)</string>
-  <string name="ui_extend_app_title">Single app</string>
-  <string name="ui_extend_app_detail">Cast one app from the target device</string>
   <string name="ui_casting_badge">Casting</string>
-  <string name="ui_session_open">Open</string>
   <string name="ui_session_close">Close</string>
-  <string name="toast_app_already_casting">This app is already casting. Opened its existing window</string>
   <string name="cast_resident_badge">Running in background</string>
   <string name="cast_release_resident_display">Release display only (keep app running)</string>
   <string name="cast_release_resident_display_desc">Release the resident display; app returns to main screen and keeps running</string>
@@ -66,7 +47,6 @@
   <string name="cast_stop_resident">Stop background app</string>
   <string name="cast_stop_resident_desc">Release its resident display and close the app completely; next cast starts fresh</string>
   <string name="toast_resident_stopped">Background app stopped</string>
-  <string name="ui_session_casting_mode">%1$s · %2$s</string>
   <string name="ui_mode_unknown">Casting</string>
   <string name="ui_name_optional">Device name (optional)</string>
   <string name="ui_name_default_hint">Defaults to IP address if left empty</string>
@@ -88,22 +68,12 @@
   <string name="ui_pair_code_title">6-digit pairing code</string>
   <string name="ui_pair_code_hint">WLAN pairing code in the dialog</string>
   <string name="ui_pair_conn_port_title">Connect port (not pairing port)</string>
-  <string name="ui_pair_conn_port_hint">Port on main Wireless debugging page</string>
-  <string name="ui_mdns_discover">Auto</string>
-  <string name="ui_pair_and_add">Pair &amp; add</string>
   <string name="ui_pairing_running">Pairing…</string>
-  <string name="ui_pairing_testing">Paired! Verifying encrypted ADB connection…</string>
   <string name="ui_pairing_failed">Pairing failed: %1$s</string>
   <string name="ui_pairing_unsupported">This controller runs below Android 10 and cannot use pairing codes (requires controller Android 10+, target Android 11+). Use the IP &amp; Port tab for port-5555 devices instead</string>
   <string name="ui_pair_unsupported_title">This connection method is not supported on this device</string>
   <string name="ui_pair_unsupported_msg">Native Wireless debugging (pairing code) requires the controller to run Android 10+ and the target to run Android 11+ with Wireless debugging enabled. This controller has an older Android version.\n\nPlease use IP &amp; Port to add devices with port 5555 enabled, or USB to connect via a cable.</string>
   <string name="ui_pair_switch_direct">Use IP &amp; Port instead</string>
-  <string name="ui_mdns_searching">Discovering wireless debugging services (enable Wireless debugging, and open pairing dialog if needed)…</string>
-  <string name="ui_mdns_found">Discovered ports filled in, please verify</string>
-  <string name="ui_mdns_found_both">Pairing address and connect port filled in. Enter the pairing code to add</string>
-  <string name="ui_mdns_found_pair_only">Pairing address filled, but connect port not found yet: enter the port from the main Wireless debugging page manually</string>
-  <string name="ui_mdns_found_conn_only">Connect port filled in. Please verify the pairing address and code above</string>
-  <string name="ui_mdns_not_found">Broadcast not found (router multicast isolation or emulator network). Pairing still works: enter the port shown on the main Wireless debugging page manually</string>
   <string name="ui_err_pair_target">Enter the pairing address as IP:port from the dialog</string>
   <string name="ui_err_pair_code">Enter the pairing code (6 digits) shown in the dialog</string>
   <string name="device_adb_tls">Native wireless debugging (TLS)</string>
@@ -132,13 +102,6 @@
   <string name="ui_theme_light_short">Light</string>
   <string name="ui_theme_dark_short">Dark</string>
   <string name="ui_theme_default_tag">Default</string>
-  <string name="ui_theme_picker_title">Switch theme</string>
-  <string name="ui_theme_effective_prefix">Active</string>
-  <string name="ui_theme_picker_sub_auto">Current: Auto · following system (%s mode)</string>
-  <string name="ui_theme_auto_sub">Follow system · currently %s interface</string>
-  <string name="ui_theme_light_sub">Light Soft UI · bright &amp; soft</string>
-  <string name="ui_theme_dark_sub">Dark · easier on the eyes at night</string>
-  <string name="ui_theme_more_settings">Appearance settings</string>
   <string name="ui_appearance_title">Appearance</string>
   <string name="ui_appearance_subtitle">Applied instantly · auto-saved · follows system by default</string>
   <string name="ui_theme_sys_prefix">System</string>
@@ -155,7 +118,6 @@
   <string name="ui_theme_only_app_note">Theme applies only to the LiteControl controller UI and does not change the remote screen colors. Saved locally.</string>
   <string name="ui_filter_all">All</string>
   <string name="ui_filter_online">Online</string>
-  <string name="ui_filter_casting">Casting</string>
   <string name="ui_online_status">Online</string>
   <string name="ui_sort_move_up">Move up</string>
   <string name="ui_sort_move_down">Move down</string>
@@ -163,20 +125,12 @@
   <string name="ui_paste">Paste</string>
   <string name="ui_pair_paste_done">Pasted pairing code from clipboard</string>
   <string name="ui_pair_paste_empty">No pairing code in clipboard</string>
-  <string name="ui_pair_code_display_hint">Pairing code shown on remote</string>
-  <string name="ui_pair_paste_code_helper">Paste directly without typing each digit</string>
   <string name="ui_mdns_title">mDNS auto-discovery</string>
   <string name="ui_mdns_sub">Finds pairing address and random port automatically</string>
   <string name="ui_mdns_search">Auto search</string>
   <string name="ui_pair_info_callout">Android 11+ native wireless debugging (TLS)</string>
   <string name="ui_pair_btn_submit">Pair &amp; Add</string>
   <string name="ui_direct_btn_submit">Connect &amp; Add</string>
-  <string name="ui_err_address_inline">Enter a valid IP address or hostname</string>
-  <string name="ui_err_port_inline">Port must be between 1 and 65535</string>
-  <string name="ui_err_pair_target_inline">Enter IP:pairing port (e.g. 192.168.1.10:38093)</string>
-  <string name="ui_err_pair_code_inline">Enter the 6-digit pairing code</string>
-  <string name="ui_pair_advanced">Advanced (manual connection port)</string>
-  <string name="ui_params_config">Parameters</string>
   <string name="ui_detail_title">Device Parameters</string>
   <string name="ui_detail_sub_suffix">Parameters &amp; behavior</string>
   <string name="ui_restore_default">Reset default</string>
@@ -209,7 +163,6 @@
   <string name="ui_settings_toolbox_sub">Global policies · HUD · backup &amp; maintenance</string>
   <string name="ui_appearance_row_sub">Follow system or fixed light / dark</string>
   <string name="ui_hud_preview_label">HUD live preview</string>
-  <string name="ui_panel_theme_title">App appearance</string>
   <string name="ui_fp_title">Overlay permission required</string>
   <string name="ui_fp_sub_launch">Small window is default for this device, but overlay permission is off. Fullscreen is shown for now and will switch to small window automatically once granted.</string>
   <string name="ui_fp_sub_switch">Switching to small window requires “Display over other apps” permission. Once granted it switches automatically without reconnecting.</string>
@@ -226,27 +179,21 @@
   <string name="ui_land_tab_window">Window</string>
   <string name="ui_land_tab_device">Display</string>
   <string name="ui_land_tab_nav">Navigation</string>
-  <string name="ui_panel_theme_action">Switch ›</string>
-  <string name="ui_panel_theme_sub_fmt">Now: %1$s · active %2$s · remote picture unchanged</string>
   <string name="ui_panel_current_full">Fullscreen</string>
   <string name="ui_panel_current_small">Small window</string>
   <string name="ui_panel_kb_local">Local keyboard</string>
   <string name="ui_panel_kb_remote">Remote keyboard</string>
   <string name="ui_sessions_badge_fmt">%1$d active</string>
   <string name="ui_offline_status">Offline</string>
-  <string name="ui_devices_online_count">%1$d online</string>
-  <string name="ui_devices_summary_compact">Total %1$d·Online %2$d·Cast %3$d</string>
   <string name="ui_short_cast">Cast</string>
   <string name="ui_mdns_auto_not_found">No pairing broadcast found yet. Make sure the pairing dialog is open on the remote device</string>
   <string name="ui_mdns_found_fmt">Found pairing service %1$s:%2$d and filled it in</string>
   <string name="device_adb_tls_detail">Connect via the random TLS port authorized by pairing code; turn off for classic TCP port 5555</string>
   <string name="ui_add_tab_usb">USB</string>
   <string name="ui_save_and_config">Save &amp; configure</string>
-  <string name="ui_add_and_done">Add</string>
   <string name="ui_usb_empty">No authorized USB devices</string>
   <string name="ui_usb_hint">Authorized USB devices will appear here automatically</string>
   <string name="ui_usb_authorize_first">USB debugging not authorized yet</string>
-  <string name="ui_usb_add">Add</string>
   <string name="ui_action_edit">Edit settings</string>
   <string name="ui_action_send_file">Send file to device</string>
   <string name="ui_action_enable_wireless">Enable wireless ADB</string>
@@ -255,10 +202,8 @@
   <string name="ui_usb_5555_confirm_msg">This will enable ADB over TCP (fixed port 5555) on the target device through the current USB connection. Once verified, an IP:5555 direct device card will be added to the home screen so you can cast and control over Wi-Fi without the cable (the target must be on the same Wi-Fi network).\n\nEnable it now?</string>
   <string name="ui_usb_5555_confirm_ok">Enable now</string>
   <string name="ui_5555_progress">Enabling port 5555 and verifying direct connection…</string>
-  <string name="ui_5555_ok_switched">Switched to port 5555 direct (%1$s:5555)</string>
   <string name="ui_5555_ok_added">Port 5555 enabled, added direct device (%1$s:5555)</string>
   <string name="ui_5555_fail">Could not connect to port 5555 automatically. Make sure the target Wi-Fi is on the same network, or add its IP via IP &amp; Port manually</string>
-  <string name="ui_action_reset_resolution">Reset resolution</string>
   <string name="ui_action_clone">Clone device</string>
   <string name="ui_action_delete">Delete device</string>
   <string name="ui_confirm_delete_title">Delete "%1$s"?</string>
@@ -269,24 +214,18 @@
   <string name="ui_language_value_zh">Chinese</string>
   <string name="ui_language_value_en">English</string>
   <string name="ui_backup_row_sub">Import or export device configurations</string>
-  <string name="ui_hud_items_sub">Choose metrics shown in the performance HUD</string>
   <string name="ui_done">Done</string>
   <string name="ui_close">Close</string>
   <string name="ui_clear_cache">Clear all</string>
-  <string name="ui_current_lang_zh">Chinese</string>
-  <string name="ui_current_lang_en">English</string>
   <string name="ui_overwrite_detail">Replace all current devices with backup</string>
   <string name="ui_merge_detail">Keep existing devices and merge by UUID</string>
   <string name="ui_timeout_seconds">sec</string>
   <string name="ui_timeout_min_error">Timeout must be at least 10 seconds</string>
-  <string name="ui_theme_not_ready">Theme follows app style</string>
   <string name="ui_scan_found">Found %1$d device(s). Tap a result to fill its address.</string>
   <string name="ui_address_filled">Address filled: %1$s</string>
   <string name="ui_device_added">Device added</string>
 
   <string name="ui_cfg_title_new">New device</string>
-  <string name="ui_cfg_sub_device">Device parameters and behavior</string>
-  <string name="ui_cfg_sub_app">Per-app config · %1$s</string>
   <string name="ui_tab_basic">Basics</string>
   <string name="ui_tab_media">Media</string>
   <string name="ui_tab_power">Power</string>
@@ -311,24 +250,11 @@
   <string name="ui_fps_suffix">fps</string>
   <string name="ui_bitrate_suffix">Mbps</string>
   <string name="ui_scan_result_subtitle">Tap a result to fill the address</string>
-  <string name="ui_cfg_saved">Configuration saved</string>
   <string name="ui_cfg_res_both_error">Width and height must both be set or both left empty</string>
 
-  <string name="ui_console_search_hint">Search app name or package</string>
   <string name="ui_console_search_clear">Clear search</string>
-  <string name="ui_console_tab_all">All</string>
-  <string name="ui_console_tab_fav">Favorites</string>
-  <string name="ui_console_tab_recent">Recent</string>
   <string name="ui_console_refresh_apps">Refresh app list</string>
-  <string name="ui_console_loading_apps">Fetching apps from device…</string>
-  <string name="ui_console_apps_count">%1$d apps</string>
-  <string name="ui_console_fav_count">%1$d fav</string>
-  <string name="ui_console_recent_count">%1$d recent</string>
-  <string name="ui_console_load_apps">Load app list</string>
-  <string name="ui_console_retry">Retry</string>
   <string name="ui_console_install_title">Install app to target device</string>
-  <string name="ui_console_fav_action">Add to favorites</string>
-  <string name="ui_console_unfav_action">Remove from favorites</string>
   <string name="ui_console_export_desc">Save APK as a file</string>
   <string name="ui_console_install_local_desc">Pull APK and install on this device</string>
   <string name="ui_console_exporting">Exporting APK…</string>
@@ -336,7 +262,6 @@
   <string name="ui_console_pulling_local">Pulling APK from target…</string>
   <string name="ui_console_search_local_hint">Search installed apps on this device</string>
   <string name="ui_console_more_apps">More actions</string>
-  <string name="ui_console_no_fav">No favorites yet. Tap the menu button on an app to favorite it.</string>
 
   <string name="ui_panel_mode_mirror">Mirror</string>
   <string name="ui_panel_mode_extend">Extended display</string>
@@ -359,7 +284,6 @@
   <string name="ui_panel_recents">Recents</string>
   <string name="ui_panel_quick_switch">Switch app</string>
   <string name="ui_panel_close_menu">Close menu</string>
-  <string name="ui_float_more_tip">Tap the floating button for controls, hold and drag to move it</string>
   <string name="ui_panel_open_menu">Controls</string>
 
   <string name="ui_ip_subtitle">View local IP addresses. Tap any item to copy.</string>
@@ -392,7 +316,6 @@
 
 
 
-  <string name="ui_section_av_sync">Audio &amp; video sync</string>
   <string name="set_av_sync">Sync video to audio</string>
   <string name="set_av_sync_detail">Aligns video with audio playback: late frames are skipped and early frames are timed to the audio clock to prevent lip-sync drift and lag buildup</string>
   <string name="ui_launcher_vd_dialog_title">Cannot open this app</string>
@@ -410,16 +333,11 @@
   <string name="ui_multi_batch_install_done">Batch install done: %1$d succeeded, %2$d failed</string>
   <string name="ui_mem_summary_fmt">VD %1$s · Used %2$s · Total %3$s</string>
   <string name="ui_mem_summary_fmt_compact">%1$s · %2$s · %3$s</string>
-  <string name="ui_dev_st_wifi">WiFi</string>
-  <string name="ui_dev_st_mobile_fmt">%1$s data</string>
-  <string name="ui_dev_st_data_only">Mobile data</string>
-  <string name="ui_dev_st_offline">Offline</string>
   <string name="ui_dev_st_full_fmt">%1$d%% Full</string>
   <string name="ui_dev_st_charge_fmt">%1$d%% Charging</string>
   <string name="ui_dev_st_bat_fmt">Battery %1$d%%</string>
   <string name="ui_dev_st_awake">Screen on</string>
   <string name="ui_dev_st_asleep">Screen off</string>
-  <string name="ui_dev_st_free_fmt">Free %1$s</string>
   <string name="ui_dinfo_title">Full Device Info</string>
   <string name="ui_dinfo_loading">Loading full device information…</string>
   <string name="ui_dinfo_fail">Failed to load. Tap refresh to retry</string>
@@ -472,7 +390,6 @@
   <string name="ui_vd_mgr_cur_tag">Casting</string>
   <string name="ui_vd_mgr_other_tag">Other stream</string>
   <string name="ui_vd_mgr_idle_tag">Idle</string>
-  <string name="ui_vd_mgr_busy_short">In use</string>
   <string name="ui_vd_mgr_temp_hint">Temporary display, closed with its session</string>
   <string name="ui_vd_mgr_apps_prefix">Apps: </string>
   <string name="ui_vd_mgr_no_apps">Empty display (no running apps)</string>

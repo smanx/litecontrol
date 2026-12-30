@@ -2,42 +2,26 @@
 <resources>
   <string name="app_name">轻控</string>
   <string name="app_name_simple">轻控</string>
-  <string name="cast_mirror">镜像投屏</string>
-  <string name="cast_extend">空扩展屏</string>
   <string name="cast_app">单应用</string>
-  <string name="cast_mirror_desc">完整复制被控端屏幕</string>
-  <string name="cast_extend_desc">独立虚拟显示屏</string>
-  <string name="cast_app_desc">仅显示指定应用</string>
   <string name="cast_favorites">收藏</string>
   <string name="cast_recent">最近运行</string>
   <string name="cast_recent_empty">暂无最近运行的应用</string>
   <string name="cast_all_apps">所有应用</string>
   <string name="cast_favorite">收藏</string>
   <string name="cast_unfavorite">取消收藏</string>
-  <string name="cast_config">配置</string>
-  <string name="cast_edit_settings">修改设置</string>
   <string name="cast_cfg_mark">独立配置</string>
-  <string name="cast_dev_cfg_mark">设备配置</string>
-  <string name="app_name_dev">轻控•远程控制Beta</string>
 
   <!-- 主页 -->
-  <string name="main_poem">春色三分，二分尘土，一分流水</string>
-  <string name="main_float_permission">请授予悬浮窗权限，否则软件无法使用</string>
-  <string name="main_float_permission_button">前往设置</string>
   <string name="main_scan_device_local">本机</string>
-  <string name="main_device_type_network">无线连接</string>
-  <string name="main_device_type_link">有线连接</string>
 
   <!-- 设置页面：设备列表导入导出 -->
   <string name="set_title">设置</string>
-  <string name="set_other_title">其他</string>
   <string name="set_hud_title">性能信息 HUD</string>
   <string name="set_about_title">关于</string>
   <string name="set_screen_on_title">本机屏幕常亮</string>
   <string name="set_screen_on_full">全屏投屏</string>
   <string name="set_screen_on_small">悬浮小窗</string>
   <string name="set_screen_on_mini">悬浮按钮</string>
-  <string name="set_screen_on_keep">保持常亮</string>
   <string name="set_screen_on_timeout">无操作超时（秒）</string>
   <string name="set_screen_on_timeout_hint">秒后自动锁屏</string>
   <string name="set_backup_title">设备列表</string>
@@ -62,7 +46,6 @@
   <string name="set_perf_hud">性能信息悬浮窗(HUD)</string>
   <string name="set_perf_hud_detail">在投屏画面上显示帧率、码率、分辨率、解码等信息，可拖动</string>
   <string name="set_perf_hud_style">HUD 样式</string>
-  <string name="set_perf_hud_style_detail">竖列：左上角多行显示；横条：顶部中间单行显示</string>
   <string name="set_perf_hud_show_title">显示标题</string>
   <string name="set_perf_hud_show_title_detail">显示“FPS:”“解码”等标题；关闭后只显示数值</string>
   <string name="set_perf_hud_vertical">竖列</string>
@@ -85,49 +68,32 @@
   <string name="hud_item_wifi">WiFi信号(远端)</string>
   <string name="hud_item_ping">网络延迟(需HUD开启)</string>
   <string name="set_about_website">项目主页</string>
-  <string name="set_about_privacy">隐私政策</string>
   <string name="set_about_version">版本: </string>
   <string name="update_checking">正在检查更新…</string>
   <string name="update_latest">已是最新版本</string>
   <string name="update_fail">检查更新失败，请稍后重试</string>
   <string name="update_found_title">发现新版本</string>
-  <string name="update_found_message">当前版本：%1$s\n最新版本：%2$s\n\n是否前往下载？</string>
-  <string name="update_download">前往下载</string>
 
   <!-- 查看IP地址页面 -->
-  <string name="ip_ipv4">IPv4(点击复制)</string>
-  <string name="ip_ipv6">IPv6(点击复制)</string>
 
   <!-- 查看密钥页面 -->
 
   <!-- 激活页面 -->
 
   <!-- 设备添加页面 -->
-  <string name="device_uuid">点击复制设备ID</string>
   <string name="device_name">设备名称</string>
   <string name="device_name_hint">不可为空</string>
   <string name="device_address">地址</string>
   <string name="device_scan_device_list">找到以下地址(点击填充)</string>
   <string name="device_address_hint">支持IPv4/v6地址、域名</string>
-  <string name="device_start_app">单应用投屏</string>
-  <string name="device_start_app_hint">为空则镜像投屏</string>
-  <string name="device_get_apps">获取应用列表</string>
-  <string name="device_select_app">选择应用</string>
   <string name="device_search_app_hint">输入关键字筛选包名</string>
   <string name="device_no_app_match">无匹配的应用</string>
   <string name="toast_get_apps_fail">获取应用列表失败，请检查连接</string>
   <string name="toast_get_apps_empty">未获取到应用</string>
-  <string name="device_ppi">PPI (像素密度)</string>
   <string name="device_ppi_hint">留空用本机PPI（当前 %1$d）；调整应用显示大小</string>
-  <string name="device_use_local_resolution">本机分辨率/PPI</string>
-  <string name="device_clear_resolution">清空分辨率配置</string>
   <string name="device_resolution_scope">分辨率与 PPI 仅对空扩展屏、单应用投屏生效，镜像投屏不生效</string>
   <string name="device_adb_port">ADB 端口</string>
-  <string name="device_server_port">服务端口</string>
 
-  <string name="device_on_connect">连接时操作</string>
-  <string name="device_custom_resolution_on_connect">连接时修改分辨率</string>
-  <string name="device_custom_resolution_on_connect_detail">手动设置分辨率，设置此项后“运行时自适应分辨率”功能失效</string>
   <string name="device_wake_on_connect">连接时自动唤醒</string>
   <string name="device_wake_on_connect_detail">连接成功后自动唤醒被控端</string>
   <string name="device_light_off_on_connect">连接时关闭背光</string>
@@ -135,48 +101,26 @@
   <string name="device_change_to_full_on_connect">默认全屏启动</string>
   <string name="device_change_to_full_on_connect_detail">开启后默认全屏打开；关闭时桌面投屏/镜像默认小窗打开</string>
 
-  <string name="device_on_running">运行时操作</string>
   <string name="device_keep_wake_on_running">被控端保持唤醒</string>
   <string name="device_keep_wake_on_running_detail">运行过程中被控端不锁定（修改锁定时间）</string>
-  <string name="device_change_resolution_on_running">自适应分辨率</string>
-  <string name="device_change_resolution_on_running_detail">开启后会自动修改被控端分辨率以适应窗口大小，可能会无法自动恢复(可手动恢复)，慎重考虑</string>
   <string name="device_drag_resize">拖拽自适应</string>
   <string name="device_drag_resize_detail">仅扩展屏/单应用生效。开启后虚拟屏分辨率保持与本机一致，窗口模式下拖动窗口会同步改变虚拟屏分辨率</string>
   <string name="device_small_to_mini_on_running">小窗自动挂起</string>
   <string name="device_small_to_mini_on_running_detail">触摸小窗以外位置时自动最小化</string>
-  <string name="device_full_to_mini_on_running">全屏挂起为Mini栏</string>
-  <string name="device_full_to_mini_on_running_detail">非手动操作退出全屏时，挂起为Mini栏，默认为挂起为小窗</string>
   <string name="device_mini_timeout_on_running">挂起后自动恢复</string>
   <string name="device_mini_timeout_on_running_detail">在触发自动挂起后5秒内无操作自动恢复为原模式</string>
   <string name="device_listen_clip_on_running">监听剪切板</string>
   <string name="device_listen_clip_on_running_detail">运行时同步剪切板</string>
 
-  <string name="device_on_close">断开时操作</string>
-  <string name="device_lock_on_close">断开时锁屏</string>
-  <string name="device_lock_on_close_detail">断开时按电源键锁定被控端（会触发系统锁屏），默认关闭；与息屏、恢复背光互斥</string>
-  <string name="device_screen_off_on_close">断开时息屏</string>
-  <string name="device_screen_off_on_close_detail">断开时只关闭被控端屏幕背光，不触发系统锁屏；与锁屏、恢复背光互斥</string>
-  <string name="device_light_on_close">断开时恢复背光</string>
-  <string name="device_light_on_close_detail">断开时自动恢复被控端背光；与锁屏、息屏互斥</string>
   <string name="device_reconnect_on_close">自动重连</string>
   <string name="device_reconnect_on_close_detail">当意外断开时，自动重新连接</string>
   <string name="device_close_delay">断开操作延迟（秒）</string>
   <string name="device_close_delay_hint">断开后等待N秒再执行操作，默认2；0=立即</string>
 
   <!-- 连接后/断开后 ADB 电源操作（非工具，独立 ADB 连接） -->
-  <string name="device_on_connect_adb">连接后操作</string>
-  <string name="device_adb_wake">亮屏</string>
-  <string name="device_adb_wake_detail">连接/断开后点亮被控端屏幕（WAKEUP）；与熄屏互斥</string>
-  <string name="device_adb_sleep">熄屏</string>
-  <string name="device_adb_sleep_detail">连接/断开后熄灭被控端屏幕（SLEEP）；与亮屏互斥</string>
-  <string name="device_adb_lock">锁屏</string>
-  <string name="device_adb_lock_detail">连接/断开后按电源键锁定被控端，仅解锁时触发、已锁定则跳过；与解锁互斥</string>
-  <string name="device_adb_unlock">解锁</string>
-  <string name="device_adb_unlock_detail">连接/断开后按电源键解锁被控端，仅锁定时触发、已解锁则跳过；与锁屏互斥</string>
   <string name="device_connect_op_delay">连接操作延迟（秒）</string>
   <string name="device_connect_op_delay_hint">连接成功后等待N秒再执行操作，默认2；0=立即</string>
 
-  <string name="device_option">参数</string>
   <string name="device_is_audio">音频</string>
   <string name="device_is_audio_detail">被控端需要安卓12之上</string>
   <string name="device_max_size">最大大小</string>
@@ -186,35 +130,24 @@
   <string name="device_max_fps_detail">最大帧率限制，值越低画面越卡顿</string>
   <string name="device_max_video_bit">最大码率</string>
   <string name="device_max_video_bit_detail">码率越大视频损失越小体积越大，建议设置为10，过高会导致延迟增加</string>
-  <string name="device_use_h265">使用H265</string>
   <string name="device_video_codec">编码格式</string>
-  <string name="device_video_codec_detail">H.264 兼容性最好，H.265 体积更小，AV1 需本机支持解码</string>
   <string name="toast_codec_fallback_h264">本机不支持 %1$s 解码，本次投屏已回退使用 H.264</string>
   <string name="codec_unsupported_title">目标不支持当前编码格式</string>
   <string name="codec_unsupported_subtitle">本次请求编码：%1$s</string>
   <string name="codec_unsupported_message">目标端无法使用 %1$s 编码器进行编码推流（当前编码不被目标支持）。请前往该设备的「编码格式」设置中切换为 %2$s 后重试。</string>
   <string name="codec_unsupported_ok">我知道了</string>
   <string name="device_decode_mode">解码模式</string>
-  <string name="device_decode_mode_detail">软解在部分机型延迟更低但更耗电，只模式不回退</string>
   <string name="device_decode_hw_first">硬解优先（默认）</string>
   <string name="device_decode_sw_first">软解优先</string>
   <string name="device_decode_hw_only">只硬解</string>
   <string name="device_decode_sw_only">只软解</string>
   <string name="toast_decode_mode_unavailable">当前解码模式下无可用解码器或启动失败</string>
-  <string name="device_use_h265_detail">使用H265，视频体积小延迟低，若画面异常可尝试关闭</string>
   <string name="device_connect_on_start">软件启动时打开</string>
   <string name="device_connect_on_start_detail">软件启动时自动连接该设备，可以设置多个设备自启动</string>
 
   <string name="device_button">保存</string>
 
   <!-- 设备设置模块 -->
-  <string name="set_device_title">干什么◔ ‸◔?</string>
-  <string name="set_device_button_change">修改</string>
-  <string name="set_device_button_start_wireless">打开无线</string>
-  <string name="set_device_buttons_send">发送</string>
-  <string name="set_device_button_recover">恢复</string>
-  <string name="set_device_button_delete">删除</string>
-  <string name="set_device_button_clone">克隆</string>
   <string name="device_clone_suffix"> 克隆</string>
 
   <!-- 投屏保活前台服务通知 -->
@@ -224,38 +157,26 @@
 
   <!-- 全屏菜单快速切换应用 -->
   <string name="switch_app_title">快速切换应用</string>
-  <string name="no_quick_app">暂无收藏或最近运行的应用</string>
 
   <!-- 投屏配置不同时的选择 -->
-  <string name="config_conflict_title">投屏配置不同</string>
-  <string name="config_conflict_message">目标应用与当前投屏的配置（分辨率、PPI、帧率、码率等）不同。\n\n沿用旧配置：不重建、画面不断，但用上一个应用的配置。\n用新配置重连：按目标应用配置重建，画面会短暂中断。</string>
-  <string name="config_conflict_keep_old">沿用旧配置</string>
-  <string name="config_conflict_use_new">用新配置重连</string>
   <string name="config_conflict_cancel">取消</string>
 
   <!-- 加载中模块 -->
   <string name="loading_text">加载中…</string>
 
   <!-- 提示文本 -->
-  <string name="toast_change_locale">已切换语言</string>
   <string name="toast_copy">已复制</string>
   <string name="toast_success">成功</string>
   <string name="toast_fail">失败</string>
   <string name="toast_config">填写错误</string>
   <string name="toast_no_browser">没有默认浏览器</string>
-  <string name="toast_address_error">地址格式错误</string>
   <string name="toast_timeout">超时</string>
   <!-- 目标分辨率超过本机解码上限：自动等比降低并提示 -->
   <string name="reduce_toast">目标分辨率超出本机解码能力，已自动降低分辨率（最长边 %1$d）以保证流畅</string>
-  <string name="toast_connect_server">连接被控端失败</string>
   <string name="toast_virtual_display_fail">目标不支持扩展屏或当前无法创建虚拟屏</string>
   <string name="toast_stream_closed">连接断开</string>
-  <string name="toast_float_per">需要悬浮窗权限</string>
-  <string name="drag_sort">拖动排序</string>
 
   <!-- 小窗菜单 -->
-  <string name="width_fit">宽度适配</string>
-  <string name="width_restore">大小还原</string>
 
   <!-- APK 安装与导出 -->
   <string name="device_install_apk">安装APP</string>
@@ -269,7 +190,6 @@
   <string name="toast_export_apk_success">导出成功</string>
   <string name="toast_export_apk_fail">导出失败</string>
   <string name="toast_no_file_picker">未找到文件管理器</string>
-  <string name="toast_install_apk_config_mode">请先保存设备配置再安装APP</string>
   <string name="install_from_file">从文件选择</string>
   <string name="install_from_local_app">从本机应用选择</string>
   <string name="toast_local_apps_empty">没有可安装的本机应用</string>
@@ -280,12 +200,10 @@
   <string name="cache_dialog_title">缓存占用分析</string>
   <string name="cache_total">缓存总占用：%1$s</string>
   <string name="cache_hint">说明：缓存主要来自“安装到本机”时从被控端拉取的 APK；安装成功后会从缓存自动删除，取消或未完成安装则继续保留；清除缓存不会影响设备列表、配置和投屏功能。</string>
-  <string name="cache_dialog_clear">一键清除缓存</string>
   <string name="cache_clear_success">已清除缓存：%1$s</string>
   <string name="cache_clear_nothing">当前没有可清除的缓存</string>
   <string name="cache_apk_section">安装到本机的 APK 暂存：%1$s（%2$d 个）</string>
   <string name="cache_apk_empty">暂无 APK 暂存</string>
-  <string name="cache_other_section">其他缓存</string>
   <string name="cache_internal_item">应用内部缓存：%1$s</string>
   <string name="cache_external_item">应用外部缓存：%1$s</string>
   <string name="cache_transfer_item">投屏 / 文件传输：无持久缓存（流式处理）</string>
@@ -317,10 +235,8 @@
   <string name="ui_update_toast_download_failed">下载失败，请尝试其他加速镜像</string>
   <string name="ui_update_allow_install_hint">请先允许轻控「安装未知应用」，开启后将自动继续安装</string>
   <string name="ui_update_src_test_done">测速完成，可自由选择下载源</string>
-  <string name="ui_update_src_auto_best">已自动切换到低延迟可用源</string>
   <string name="ui_update_later">暂不更新</string>
   <string name="ui_update_cancel_dl">取消下载</string>
-  <string name="ui_update_release_notes">更新说明</string>
   <string name="ui_update_notes_count">更新记录（%1$d 个版本）</string>
   <string name="ui_update_notes_empty_body">本版本暂无详细文字说明</string>
   <string name="ui_update_choose_done">完成</string>

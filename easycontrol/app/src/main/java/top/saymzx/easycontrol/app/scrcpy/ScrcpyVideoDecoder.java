@@ -39,17 +39,12 @@ public class ScrcpyVideoDecoder {
   private final Object lock = new Object();
   // 记录不支持 KEY_LOW_LATENCY 的解码器，后续连接不再重复尝试失败配置
   private static final java.util.Set<String> LOW_LATENCY_UNSUPPORTED =
-    java.util.concurrent.ConcurrentHashMap.newKeySet();
+    java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<String, Boolean>());
   // 每渲染一帧回调（用于 FPS 统计，替代 TextureView.onSurfaceTextureUpdated）
   private Runnable frameRenderedListener;
 
   // 解码耗时采样：仅在性能 HUD 开启时记录（无装箱环形缓冲，避免每帧 Map 操作与 Long 装箱）
   private volatile boolean trackDecodeTime = false;
-  // 远端编码器 PTS 映射到本机单调时钟，避免直接把“对端开机时间”送给 SurfaceFlinger 导致
-  // 每帧打印 "Timestamp seems implausible relative to expectedPresent" 并干扰呈现时序
-  private volatile long ptsBaseRemoteUs = Long.MIN_VALUE;
-  private volatile long ptsBaseLocalUs = 0;
-  private volatile long lastRemotePtsUs = Long.MIN_VALUE;
   // 上一帧送入解码器的时刻，用于识别静止/断流后的陈旧输出样本（避免污染解码耗时统计）
   private volatile long lastQueueInputNs = 0;
   // 无新帧超过该间隔后补发的输出视为陈旧样本；35ms 可过滤静止时编码器 40~50ms
@@ -529,8 +524,6 @@ public class ScrcpyVideoDecoder {
         clearPtsPairs();
         lastQueueInputNs = 0;
         trackDecodeTime = false;
-        ptsBaseRemoteUs = Long.MIN_VALUE;
-        lastRemotePtsUs = Long.MIN_VALUE;
         resetInFlightFramesLocked();
       }
       try { if (old != null) { old.stop(); old.release(); } } catch (Exception ignored) { }
@@ -595,27 +588,6 @@ public class ScrcpyVideoDecoder {
       resetInFlightFramesLocked();
     }
     try { if (old != null) { old.stop(); old.release(); } } catch (Exception ignored) { }
-  }
-
-  // 将远端 PTS(us) 线性映射到本机 System.nanoTime 时间轴(us)，保留帧间隔；
-  // 远端 PTS 回退（编码器重启）或与本机偏差超过 5 秒时重新对齐，保证时间戳对本机始终合理。
-  private long normalizePtsUs(long remotePtsUs) {
-    long localNowUs = System.nanoTime() / 1000L;
-    long normalized;
-    if (ptsBaseRemoteUs == Long.MIN_VALUE) {
-      ptsBaseRemoteUs = remotePtsUs;
-      ptsBaseLocalUs = localNowUs;
-      normalized = localNowUs;
-    } else {
-      normalized = ptsBaseLocalUs + (remotePtsUs - ptsBaseRemoteUs);
-      if (remotePtsUs < lastRemotePtsUs || Math.abs(normalized - localNowUs) > 5_000_000L) {
-        ptsBaseRemoteUs = remotePtsUs;
-        ptsBaseLocalUs = localNowUs;
-        normalized = localNowUs;
-      }
-    }
-    lastRemotePtsUs = remotePtsUs;
-    return normalized;
   }
 
   // 返回值：true 表示该压缩包已成功送入 MediaCodec 输入缓冲；false 表示未送入（重建中/输入槽超时/异常）。

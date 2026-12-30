@@ -140,16 +140,6 @@ public final class LauncherDeviceStatus {
     }
   }
 
-  public static String networkLabel(Context ctx, Status s) {
-    if (s.netType == 0) return ctx.getString(R.string.ui_dev_st_wifi);
-    if (s.netType == 1) {
-      return s.netDetail != null && !s.netDetail.isEmpty()
-        ? ctx.getString(R.string.ui_dev_st_mobile_fmt, s.netDetail)
-        : ctx.getString(R.string.ui_dev_st_data_only);
-    }
-    return ctx.getString(R.string.ui_dev_st_offline);
-  }
-
   public static String batteryLabel(Context ctx, Status s) {
     if (s.batteryPct < 0) return "";
     if (s.fullOnPlug) return ctx.getString(R.string.ui_dev_st_full_fmt, s.batteryPct);

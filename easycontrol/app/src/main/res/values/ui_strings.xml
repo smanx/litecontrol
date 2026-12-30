@@ -1,13 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <!-- P1 新首页 / 配置组件 / 设置页文案 -->
-  <string name="ui_app_tagline">远程设备控制中心</string>
-  <plurals name="ui_summary_devices">
-    <item quantity="other">%1$d 台设备</item>
-  </plurals>
-  <plurals name="ui_summary_casting">
-    <item quantity="other">%1$d 台设备 · %2$d 台投屏中</item>
-  </plurals>
   <string name="ui_active_sessions">正在投屏</string>
   <string name="ui_active_sessions_meta_fmt">%1$d 个活跃会话</string>
   <string name="ui_total_bitrate_fmt">总计 %1$s</string>
@@ -15,7 +8,6 @@
   <string name="ui_session_return">返回画面</string>
   <string name="ui_my_devices">我的设备</string>
   <string name="ui_sort">排序</string>
-  <string name="ui_sort_done">完成</string>
   <string name="ui_sort_confirm">确认完成排序</string>
   <string name="ui_sort_hint">拖动右侧把手调整顺序</string>
   <string name="ui_add_device">添加设备</string>
@@ -24,7 +16,6 @@
   <string name="ui_scanning">正在扫描局域网…</string>
   <string name="ui_scan_empty">未发现开放 5555 端口的设备，可手动输入 IP 添加</string>
   <string name="ui_lan_device_local">本机</string>
-  <string name="ui_manual_add">手动输入</string>
   <string name="ui_scan_again">重新扫描</string>
   <string name="ui_empty_devices_title">还没有设备</string>
   <string name="ui_empty_devices_hint">添加局域网内开启无线调试的手机，或插入 USB 设备</string>
@@ -32,7 +23,6 @@
   <string name="ui_quick_extend">扩展屏</string>
   <string name="ui_quick_desktop_cast">桌面投屏</string>
   <!-- 远端启动器模式（单块扩展屏内切换多应用） -->
-  <string name="ui_launcher_subtitle">桌面投屏 · 点击图标打开远端应用</string>
   <string name="ui_launcher_search_hint">搜索远端应用</string>
   <string name="ui_launcher_recents">最近任务</string>
   <string name="ui_launcher_clear_all">全部清除</string>
@@ -40,24 +30,17 @@
   <string name="ui_launcher_back_to_desktop">回到桌面</string>
   <string name="ui_launcher_loading_app">正在启动…</string>
   <string name="ui_launcher_apps_loading">正在加载远端应用…</string>
-  <string name="ui_launcher_mode_name">远端启动器</string>
   <string name="ui_launcher_fav_header">收藏</string>
   <string name="ui_launcher_all_header">全部应用</string>
   <string name="ui_launcher_fav_longpress_hint">长按图标打开操作菜单</string>
-  <string name="ui_toast_fav_on">已加入收藏</string>
-  <string name="ui_toast_fav_off">已取消收藏</string>
   <string name="ui_launcher_menu">菜单</string>
   <string name="ui_launcher_collapse_nav">吸附到屏幕边缘</string>
   <string name="ui_launcher_restore_nav">展开悬浮导航栏</string>
   <string name="ui_resident_apps_manage">后台驻留应用</string>
   <string name="ui_resident_apps_empty">当前没有驻留虚拟屏后台应用</string>
   <string name="ui_resident_stop_hint">点击释放后台扩展屏（只收回屏幕，不结束应用）</string>
-  <string name="ui_extend_app_title">单应用投屏</string>
-  <string name="ui_extend_app_detail">挑选被控端应用，单独窗口投屏</string>
   <string name="ui_casting_badge">投屏中</string>
-  <string name="ui_session_open">打开</string>
   <string name="ui_session_close">关闭</string>
-  <string name="toast_app_already_casting">该应用正在投屏中，已打开现有窗口</string>
   <string name="cast_resident_badge">后台运行中</string>
   <string name="cast_release_resident_display">仅释放扩展屏（保留应用后台）</string>
   <string name="cast_release_resident_display_desc">收回常驻虚拟屏，应用退回主屏继续运行，不会被强制结束</string>
@@ -65,7 +48,6 @@
   <string name="cast_stop_resident">结束后台运行并关闭应用</string>
   <string name="cast_stop_resident_desc">关闭常驻虚拟屏并彻底结束该应用，下次投屏将全新启动</string>
   <string name="toast_resident_stopped">已结束后台运行并关闭应用</string>
-  <string name="ui_session_casting_mode">%1$s · %2$s</string>
   <string name="ui_mode_unknown">投屏中</string>
   <string name="ui_name_optional">设备名称（选填）</string>
   <string name="ui_name_default_hint">留空则默认以 IP 地址命名</string>
@@ -87,22 +69,12 @@
   <string name="ui_pair_code_title">6 位配对码</string>
   <string name="ui_pair_code_hint">弹窗中的 WLAN 配对码</string>
   <string name="ui_pair_conn_port_title">连接端口（非配对端口）</string>
-  <string name="ui_pair_conn_port_hint">无线调试主页面的端口</string>
-  <string name="ui_mdns_discover">自动发现</string>
-  <string name="ui_pair_and_add">配对并添加</string>
   <string name="ui_pairing_running">正在配对…</string>
-  <string name="ui_pairing_testing">配对成功，正在验证加密连接…</string>
   <string name="ui_pairing_failed">配对失败：%1$s</string>
   <string name="ui_pairing_unsupported">当前主控系统低于 Android 10，不支持配对码（需主控 Android 10+、被控 Android 11+）。仍可通过「端口直连」添加 5555 端口的设备</string>
   <string name="ui_pair_unsupported_title">当前设备不支持这种连接方式</string>
   <string name="ui_pair_unsupported_msg">原生「无线调试」（配对码连接）要求主控设备为 Android 10 及以上、被控设备为 Android 11 及以上并开启「无线调试」。当前主控系统版本过低，无法使用此方式连接。\n\n建议使用「端口直连」添加开启 5555 端口的设备，或切换到「本机 USB」通过数据线连接。</string>
   <string name="ui_pair_switch_direct">改用「端口直连」添加</string>
-  <string name="ui_mdns_searching">正在搜索无线调试服务（请确认被控端无线调试已开启、必要时打开配对弹窗）…</string>
-  <string name="ui_mdns_found">已自动填入发现的端口，请核对</string>
-  <string name="ui_mdns_found_both">已自动填入配对地址和连接端口，请输入配对码后添加</string>
-  <string name="ui_mdns_found_pair_only">已自动填入配对地址，但尚未搜到连接端口：请手动填入无线调试主页面显示的端口</string>
-  <string name="ui_mdns_found_conn_only">已自动填入连接端口，请再核对上方配对地址与配对码</string>
-  <string name="ui_mdns_not_found">未发现广播（可能被路由器组播隔离或模拟器网络限制），不影响配对：请手动填入无线调试主页「IP 地址和端口」里的端口</string>
   <string name="ui_err_pair_target">请按 IP:端口 格式填写弹窗中的配对地址</string>
   <string name="ui_err_pair_code">请输入弹窗中的配对码（6 位数字）</string>
   <string name="device_adb_tls">原生无线调试加密连接</string>
@@ -131,13 +103,6 @@
   <string name="ui_theme_light_short">浅色</string>
   <string name="ui_theme_dark_short">深色</string>
   <string name="ui_theme_default_tag">默认</string>
-  <string name="ui_theme_picker_title">切换主题</string>
-  <string name="ui_theme_effective_prefix">生效</string>
-  <string name="ui_theme_picker_sub_auto">当前：自动 · 跟随系统（系统为%s模式）</string>
-  <string name="ui_theme_auto_sub">跟随系统 · 当前为%s界面</string>
-  <string name="ui_theme_light_sub">浅色 Soft UI · 明亮柔和</string>
-  <string name="ui_theme_dark_sub">深色 · 夜间更护眼</string>
-  <string name="ui_theme_more_settings">外观详细设置</string>
   <string name="ui_appearance_title">外观与主题</string>
   <string name="ui_appearance_subtitle">选择立即生效 · 自动保存 · 默认跟随系统</string>
   <string name="ui_theme_sys_prefix">系统</string>
@@ -154,7 +119,6 @@
   <string name="ui_theme_only_app_note">主题仅作用于轻控主控 App 界面，不会改变被控手机的投屏画面色彩。设置保存在本机，重启后保持。</string>
   <string name="ui_filter_all">全部</string>
   <string name="ui_filter_online">在线</string>
-  <string name="ui_filter_casting">投屏中</string>
   <string name="ui_online_status">在线</string>
   <string name="ui_sort_move_up">上移</string>
   <string name="ui_sort_move_down">下移</string>
@@ -162,20 +126,12 @@
   <string name="ui_paste">粘贴</string>
   <string name="ui_pair_paste_done">已填入剪贴板配对码</string>
   <string name="ui_pair_paste_empty">剪贴板暂无配对码文本</string>
-  <string name="ui_pair_code_display_hint">弹窗中的 WLAN 配对码</string>
-  <string name="ui_pair_paste_code_helper">支持直接粘贴，无需逐个输入</string>
   <string name="ui_mdns_title">mDNS 自动发现</string>
   <string name="ui_mdns_sub">自动查找配对地址与随机连接端口</string>
   <string name="ui_mdns_search">自动搜索</string>
   <string name="ui_pair_info_callout">Android 11+ 原生无线调试（TLS 加密）</string>
   <string name="ui_pair_btn_submit">配对并添加</string>
   <string name="ui_direct_btn_submit">连接并添加</string>
-  <string name="ui_err_address_inline">请输入有效的 IP 地址或主机名</string>
-  <string name="ui_err_port_inline">端口范围应为 1–65535</string>
-  <string name="ui_err_pair_target_inline">请填写 IP:配对端口（如 192.168.1.10:38093）</string>
-  <string name="ui_err_pair_code_inline">请输入 6 位配对码</string>
-  <string name="ui_pair_advanced">高级选项（手动指定连接端口）</string>
-  <string name="ui_params_config">参数配置</string>
   <string name="ui_detail_title">设备参数配置</string>
   <string name="ui_detail_sub_suffix">参数与行为</string>
   <string name="ui_restore_default">恢复默认</string>
@@ -208,7 +164,6 @@
   <string name="ui_settings_toolbox_sub">全局策略 · 性能面板 · 备份与维护</string>
   <string name="ui_appearance_row_sub">自动跟随系统，或固定使用浅色 / 深色</string>
   <string name="ui_hud_preview_label">HUD 实时预览</string>
-  <string name="ui_panel_theme_title">App 外观主题</string>
   <string name="ui_fp_title">需要开启悬浮窗权限</string>
   <string name="ui_fp_sub_launch">当前设备默认小窗投屏，但未开启系统悬浮窗权限，已先为你显示全屏画面。开启权限后会自动切换为小窗。</string>
   <string name="ui_fp_sub_switch">切换到小窗需要「显示在其他应用上层」权限。开启后自动切到小窗，当前投屏连接不中断、无需重连。</string>
@@ -225,27 +180,21 @@
   <string name="ui_land_tab_window">窗口画面</string>
   <string name="ui_land_tab_device">设备性能</string>
   <string name="ui_land_tab_nav">导航操控</string>
-  <string name="ui_panel_theme_action">切换 ›</string>
-  <string name="ui_panel_theme_sub_fmt">当前：%1$s · 生效%2$s · 不影响被控画面</string>
   <string name="ui_panel_current_full">当前全屏</string>
   <string name="ui_panel_current_small">当前小窗</string>
   <string name="ui_panel_kb_local">本机键盘</string>
   <string name="ui_panel_kb_remote">远端键盘</string>
   <string name="ui_sessions_badge_fmt">%1$d 个会话中</string>
   <string name="ui_offline_status">离线</string>
-  <string name="ui_devices_online_count">%1$d 台在线</string>
-  <string name="ui_devices_summary_compact">全部%1$d · 在线%2$d · 投屏%3$d</string>
   <string name="ui_short_cast">投屏</string>
   <string name="ui_mdns_auto_not_found">暂未自动发现到配对广播，请确认被控的「使用配对码配对」弹窗已打开</string>
   <string name="ui_mdns_found_fmt">已发现配对服务 %1$s:%2$d，已自动填入</string>
   <string name="device_adb_tls_detail">通过配对码授权走随机 TLS 加密端口连接；若改用普通 5555 无线调试请关闭此开关</string>
   <string name="ui_add_tab_usb">本机 USB</string>
   <string name="ui_save_and_config">保存并配置</string>
-  <string name="ui_add_and_done">完成添加</string>
   <string name="ui_usb_empty">没有已授权的 USB 设备</string>
   <string name="ui_usb_hint">插入 USB 数据线并允许调试权限后会自动出现在列表中</string>
   <string name="ui_usb_authorize_first">该设备尚未授权 USB 调试</string>
-  <string name="ui_usb_add">添加</string>
   <string name="ui_action_edit">修改配置</string>
   <string name="ui_action_send_file">发送文件到设备</string>
   <string name="ui_action_enable_wireless">开启无线 ADB</string>
@@ -254,10 +203,8 @@
   <string name="ui_usb_5555_confirm_msg">将通过当前 USB 连接让这台设备开启 ADB 网络调试（固定端口 5555）。开启并自动验证连接成功后，会在首页新增一个「IP:5555」的端口直连设备卡片，之后不插数据线也能通过局域网投屏控制（需要被控设备已连接 Wi-Fi 并与本机处于同一局域网）。\n\n确认开启吗？</string>
   <string name="ui_usb_5555_confirm_ok">确认开启</string>
   <string name="ui_5555_progress">正在开启 5555 端口并验证直连…</string>
-  <string name="ui_5555_ok_switched">已开启并切换为 5555 端口直连（%1$s:5555）</string>
   <string name="ui_5555_ok_added">已开启 5555 并添加端口直连设备（%1$s:5555）</string>
   <string name="ui_5555_fail">未能自动连上 5555 端口：请确认被控 Wi-Fi 已连接并与本机处于同一局域网，可在「端口直连」中手动添加其 IP 地址</string>
-  <string name="ui_action_reset_resolution">恢复默认分辨率</string>
   <string name="ui_action_clone">克隆设备配置</string>
   <string name="ui_action_delete">删除设备</string>
   <string name="ui_confirm_delete_title">删除设备「%1$s」？</string>
@@ -268,25 +215,19 @@
   <string name="ui_language_value_zh">中文</string>
   <string name="ui_language_value_en">English</string>
   <string name="ui_backup_row_sub">导入、导出设备配置列表</string>
-  <string name="ui_hud_items_sub">选择性能面板中显示的指标</string>
   <string name="ui_done">完成</string>
   <string name="ui_close">关闭</string>
   <string name="ui_clear_cache">一键清除</string>
-  <string name="ui_current_lang_zh">中文</string>
-  <string name="ui_current_lang_en">English</string>
   <string name="ui_overwrite_detail">清空现有列表后写入备份</string>
   <string name="ui_merge_detail">保留现有设备，按 UUID 去重合并</string>
   <string name="ui_timeout_seconds">秒</string>
   <string name="ui_timeout_min_error">超时时间不能小于 10 秒</string>
-  <string name="ui_theme_not_ready">界面主题由系统与应用风格统一管理</string>
   <string name="ui_scan_found">发现 %1$d 台设备，点击结果填入地址</string>
   <string name="ui_address_filled">已填入地址：%1$s</string>
   <string name="ui_device_added">已添加设备</string>
 
   <!-- P2 设备配置页 -->
   <string name="ui_cfg_title_new">新建设备配置</string>
-  <string name="ui_cfg_sub_device">设备参数与行为配置</string>
-  <string name="ui_cfg_sub_app">独立配置 · %1$s</string>
   <string name="ui_tab_basic">基础与行为</string>
   <string name="ui_tab_media">投屏与画质</string>
   <string name="ui_tab_power">电源操作</string>
@@ -311,25 +252,12 @@
   <string name="ui_fps_suffix">fps</string>
   <string name="ui_bitrate_suffix">Mbps</string>
   <string name="ui_scan_result_subtitle">点击任意结果填入地址输入框</string>
-  <string name="ui_cfg_saved">配置已保存</string>
   <string name="ui_cfg_res_both_error">自定义宽度与高度需同时填写，或同时留空</string>
 
   <!-- P2 设备控制台 / 单应用 -->
-  <string name="ui_console_search_hint">搜索应用名称或包名</string>
   <string name="ui_console_search_clear">清除搜索</string>
-  <string name="ui_console_tab_all">全部</string>
-  <string name="ui_console_tab_fav">收藏</string>
-  <string name="ui_console_tab_recent">最近</string>
   <string name="ui_console_refresh_apps">刷新应用列表</string>
-  <string name="ui_console_loading_apps">正在获取被控端应用列表…</string>
-  <string name="ui_console_apps_count">%1$d 个应用</string>
-  <string name="ui_console_fav_count">收藏 %1$d</string>
-  <string name="ui_console_recent_count">最近 %1$d</string>
-  <string name="ui_console_load_apps">加载应用列表</string>
-  <string name="ui_console_retry">重试</string>
   <string name="ui_console_install_title">安装应用到被控端</string>
-  <string name="ui_console_fav_action">收藏应用</string>
-  <string name="ui_console_unfav_action">取消收藏</string>
   <string name="ui_console_export_desc">将 APK 保存为文件</string>
   <string name="ui_console_install_local_desc">拉取 APK 并在本机安装</string>
   <string name="ui_console_exporting">正在导出 APK…</string>
@@ -337,7 +265,6 @@
   <string name="ui_console_pulling_local">正在拉取本机 APK…</string>
   <string name="ui_console_search_local_hint">搜索本机已安装应用</string>
   <string name="ui_console_more_apps">更多操作</string>
-  <string name="ui_console_no_fav">暂无收藏应用，点击应用右侧菜单即可收藏</string>
 
   <!-- P3 投屏内分组悬浮控制卡片 -->
   <string name="ui_panel_mode_mirror">镜像投屏</string>
@@ -361,7 +288,6 @@
   <string name="ui_panel_recents">最近任务</string>
   <string name="ui_panel_quick_switch">快速切换</string>
   <string name="ui_panel_close_menu">关闭菜单</string>
-  <string name="ui_float_more_tip">单击悬浮按钮展开控制菜单，按住可拖动位置</string>
   <string name="ui_panel_open_menu">控制菜单</string>
 
   <!-- P4 收尾：本机 IP 页与连接加载框 -->
@@ -397,7 +323,6 @@
   <!-- 音画同步设置 -->
 
 
-  <string name="ui_section_av_sync">音画同步</string>
   <string name="set_av_sync">画面跟随声音</string>
   <string name="set_av_sync_detail">以声音播放进度为准自动对齐画面：落后就丢帧追上，提前则按节奏送显，消除音画不同步和延迟越积越多</string>
   <string name="ui_launcher_vd_dialog_title">无法打开该应用</string>
@@ -415,16 +340,11 @@
   <string name="ui_multi_batch_install_done">批量安装完成：成功 %1$d 个，失败 %2$d 个</string>
   <string name="ui_mem_summary_fmt">本屏 %1$s · 已用 %2$s · 总 %3$s</string>
   <string name="ui_mem_summary_fmt_compact">%1$s · %2$s · %3$s</string>
-  <string name="ui_dev_st_wifi">WiFi</string>
-  <string name="ui_dev_st_mobile_fmt">%1$s 流量</string>
-  <string name="ui_dev_st_data_only">移动流量</string>
-  <string name="ui_dev_st_offline">未联网</string>
   <string name="ui_dev_st_full_fmt">%1$d%% 已充满</string>
   <string name="ui_dev_st_charge_fmt">%1$d%% 充电中</string>
   <string name="ui_dev_st_bat_fmt">电量 %1$d%%</string>
   <string name="ui_dev_st_awake">亮屏</string>
   <string name="ui_dev_st_asleep">熄屏</string>
-  <string name="ui_dev_st_free_fmt">可用 %1$s</string>
   <string name="ui_dinfo_title">目标设备完整信息</string>
   <string name="ui_dinfo_loading">正在读取设备完整信息…</string>
   <string name="ui_dinfo_fail">读取失败，请点右上角刷新重试</string>
@@ -477,7 +397,6 @@
   <string name="ui_vd_mgr_cur_tag">当前投屏</string>
   <string name="ui_vd_mgr_other_tag">其他流使用中</string>
   <string name="ui_vd_mgr_idle_tag">空闲</string>
-  <string name="ui_vd_mgr_busy_short">使用中</string>
   <string name="ui_vd_mgr_temp_hint">临时屏随其会话关闭回收</string>
   <string name="ui_vd_mgr_apps_prefix">运行应用：</string>
   <string name="ui_vd_mgr_no_apps">空屏（暂无运行应用）</string>

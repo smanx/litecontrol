@@ -10,8 +10,8 @@ android {
     applicationId "io.github.smanx.litecontrol"
     minSdk 21
     targetSdk 34
-    versionCode 10533
-    versionName "3.2.2"
+    versionCode 10534
+    versionName "3.2.3"
     // 保留默认中文(values)与英文(values-en)，剔除 AndroidX 依赖带入的 85 个小语种空偏移表（可减约 240KB arsc）
     resConfigs "en"
     // 纯 Java + raw 资源工程无 native 库，移除无意义的 abiFilters 配置
@@ -44,6 +44,9 @@ android {
 
   packagingOptions {
     resources.excludes.add("META-INF/*")
+    // Kotlin stdlib 的 .kotlin_builtins 元数据资源运行时用不到（项目无 Kotlin 业务代码），剔除可省约 15KB 未压缩体积
+    resources.excludes.add("kotlin/**")
+    resources.excludes.add("**/*.kotlin_metadata")
   }
 
 }

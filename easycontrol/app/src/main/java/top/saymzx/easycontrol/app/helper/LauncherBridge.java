@@ -431,37 +431,8 @@ public final class LauncherBridge {
     fetchIcons(device, new ArrayList<>(pkgs), cacheDir, cb);
   }
 
-  private static final Map<String, Long> LAST_ICON_PREFETCH_MS = new java.util.concurrent.ConcurrentHashMap<>();
-
-  /** 缺真实图标时后台限频（60s/设备+包）批量预取进 ICONS_MEM 与本地缓存，供主页「正在投屏」卡片等无感刷新。 */
-  public static void prefetchMissingIcon(Device device, String pkg) {
-    if (device == null || pkg == null || pkg.isEmpty() || AppData.applicationContext == null) return;
-    String memKey = device.getOriginUuid() + "|" + pkg;
-    Bitmap have = ICONS_MEM.get(memKey);
-    if (have != null && !have.isRecycled()) return;
-    long now = System.currentTimeMillis();
-    synchronized (LAST_ICON_PREFETCH_MS) {
-      Long last = LAST_ICON_PREFETCH_MS.get(memKey);
-      if (last != null && now - last < 60000L) return;
-      LAST_ICON_PREFETCH_MS.put(memKey, now);
-    }
-    List<AppItem> all = APPS_MEM.get(device.getOriginUuid());
-    if (all == null || all.isEmpty()) all = parseSavedApps(appListPrefs().getString("list_" + device.getOriginUuid(), ""));
-    java.util.LinkedHashSet<String> pkgs = new java.util.LinkedHashSet<>();
-    for (AppItem a : all) if (a != null && a.pkg != null) pkgs.add(a.pkg);
-    pkgs.add(pkg);
-    File cacheDir = all != null && !all.isEmpty()
-      ? iconCacheDir(AppData.applicationContext, device, all)
-      : new File(new File(AppData.applicationContext.getDir("remote_app_icons", android.content.Context.MODE_PRIVATE),
-          "d_" + Integer.toHexString(device.getOriginUuid().hashCode())), "misc");
-    fetchIcons(device, new ArrayList<>(pkgs), cacheDir, icons -> { });
-  }
-
   private static final java.util.regex.Pattern NEW_DISPLAY_PATTERN =
     java.util.regex.Pattern.compile("New display:.*\\(id=(\\d+)\\)");
-  private static final java.util.regex.Pattern DISPLAY_ID_PATTERN =
-    java.util.regex.Pattern.compile("Display #(\\d+)");
-
   public interface VdIdCallback { void onResult(int displayId); }
 
   /** 解析本会话新建的虚拟屏 displayId：取 scrcpy 日志中最后一条（最新）New display 行，避免误认领历史残留旧虚拟屏。 */
@@ -485,40 +456,6 @@ public final class LauncherBridge {
       final int res = found;
       AppData.uiHandler.post(() -> cb.onResult(res));
     }, "lc-resolve-own-vd").start();
-  }
-
-  /** 当 ClientPlayer 尚未认领 VD id 时兜底：解析 dumpsys 中同时包含多个候选近期应用的非 0 Display。 */
-  public static void findLauncherVdDisplay(Device device, List<String> candidatePkgs, VdIdCallback cb) {
-    new Thread(() -> {
-      int found = -1;
-      try {
-        Adb adb = openFreshAdb(device);
-        try {
-          String out = adb.runAdbCmd("dumpsys activity activities");
-          Map<Integer, Set<String>> dispHits = new HashMap<>();
-          int cur = -1;
-          for (String raw : out.split("\\r?\\n")) {
-            java.util.regex.Matcher m = DISPLAY_ID_PATTERN.matcher(raw);
-            if (m.find()) { cur = Integer.parseInt(m.group(1)); continue; }
-            if (cur <= 0 || !raw.contains("ActivityRecord{")) continue;
-            for (String p : candidatePkgs) {
-              if (p != null && raw.contains(" " + p + "/")) {
-                dispHits.computeIfAbsent(cur, k -> new HashSet<>()).add(p);
-              }
-            }
-          }
-          int best = -1;
-          for (Map.Entry<Integer, Set<String>> e : dispHits.entrySet()) {
-            if (best < 0 || e.getValue().size() > dispHits.get(best).size()) best = e.getKey();
-          }
-          found = best;
-        } finally {
-          try { adb.close(); } catch (Exception ignored) {}
-        }
-      } catch (Throwable ignored) {}
-      final int res = found;
-      AppData.uiHandler.post(() -> cb.onResult(res));
-    }, "lc-find-launcher-vd").start();
   }
 
   public static void listVdTasks(Device device, int displayId, TasksCallback cb) {

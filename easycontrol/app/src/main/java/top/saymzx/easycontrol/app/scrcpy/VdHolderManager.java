@@ -49,7 +49,6 @@ public final class VdHolderManager {
   private static final String VD_NAME_PREFIX = "lc:";
   /** 桌面投屏专用驻留屏标识（不是真实应用包名）：独立计时 15 分钟空闲释放，不参与单应用驻留列表与 LRU 上限淘汰。 */
   public static final String LAUNCHER_VD_KEY = "__desktop_launcher__";
-  private static final Pattern DISP_ID_LINE_PREFIX = Pattern.compile("(?m)^\\s*mDisplayId\\s*=\\s*(\\d+)\\s*$");
 
   private VdHolderManager() {}
 
@@ -96,18 +95,6 @@ public final class VdHolderManager {
     String check = adb.runAdbCmd("stat -c %s " + HOLDER_REMOTE_JAR + " 2>/dev/null");
     if (check != null && check.trim().equals(String.valueOf(jarBytes.length))) return;
     adb.pushFile(new ByteArrayInputStream(jarBytes), HOLDER_REMOTE_JAR, null);
-  }
-
-  // 解析 dumpsys display 判断指定 displayId 的逻辑屏是否仍存在
-  private static boolean isDisplayAlive(Adb adb, int vdId) throws Exception {
-    String out = adb.runAdbCmd("dumpsys display");
-    if (out == null) return false;
-    java.util.regex.Matcher m = DISP_ID_LINE_PREFIX.matcher(out);
-    String target = String.valueOf(vdId);
-    while (m.find()) {
-      if (target.equals(m.group(1))) return true;
-    }
-    return false;
   }
 
   private static int[] parseMainScreenSize(Adb adb) {
@@ -310,7 +297,7 @@ public final class VdHolderManager {
       }
     } catch (Exception ignored) {}
 
-    items.sort((a, b) -> {
+    java.util.Collections.sort(items, (a, b) -> {
       long ta = Long.parseLong(a[0]), tb = Long.parseLong(b[0]);
       return ta < tb ? -1 : (ta == tb ? 0 : 1);
     });

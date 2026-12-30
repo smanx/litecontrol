@@ -2,7 +2,6 @@
 <resources>
   <!-- 轻控 Soft UI 设计系统 Token（浅色 Soft UI 令牌） -->
   <color name="ui_primary">#4F46E5</color>
-  <color name="ui_primary_dark">#4338CA</color>
   <color name="ui_primary_text">#4338CA</color>
   <color name="ui_primary_soft">#ECEBFE</color>
   <color name="ui_primary_border">#474F46E5</color>
@@ -29,6 +28,4 @@
   <color name="ui_switch_track_on">#4F46E5</color>
   <color name="ui_switch_track_off">#D7DCE8</color>
   <color name="ui_sheet_drag">#94A3B8</color>
-  <color name="ui_dark_panel">#D9141A26</color>
-  <color name="ui_scrim">#751E293B</color>
 </resources>

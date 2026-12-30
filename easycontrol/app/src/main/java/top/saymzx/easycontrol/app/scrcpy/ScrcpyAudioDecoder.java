@@ -75,8 +75,8 @@ public class ScrcpyAudioDecoder {
     // 低延迟缓冲：取 minBuf 与 10ms 的较大者。raw 每包 4096 字节（≈21.3ms），minBuf 通常已足够避免 underrun。
     int bufSize = Math.max(minBuf, 48000 * 2 * 2 * 10 / 1000);
     audioTrack = createAudioTrack(bufSize);
-    // API 23+ 尝试把实际缓冲压到约 20ms，减少 AudioTrack 内部积压帧（部分机型 minBuf 会给出 40ms+）
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+    // API 24+ 尝试把实际缓冲压到约 20ms，减少 AudioTrack 内部积压帧（部分机型 minBuf 会给出 40ms+）
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
       try {
         int curFrames = audioTrack.getBufferSizeInFrames();
         int targetFrames = 48000 * 20 / 1000; // 20ms
@@ -117,8 +117,8 @@ public class ScrcpyAudioDecoder {
    * 3) 最老构造函数（API 1，所有设备可用，含缺失 Builder 的旧 ROM）
    */
   private static AudioTrack createAudioTrack(int bufSize) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-      // 1) Builder 路径
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+      // 1) API 23+ Builder 路径（低延迟模式需 API 26+）
       try {
         AudioAttributes attr = new AudioAttributes.Builder()
           .setUsage(AudioAttributes.USAGE_GAME)
@@ -137,6 +137,8 @@ public class ScrcpyAudioDecoder {
       } catch (LinkageError | RuntimeException ignored) {
         // 旧 ROM 缺 AudioTrack$Builder / AudioAttributes$Builder / AudioFormat$Builder
       }
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
       // 2) API 21 六参数构造（不依赖 Builder）
       try {
         AudioAttributes attr = new AudioAttributes.Builder()

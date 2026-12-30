@@ -21,13 +21,6 @@ import top.saymzx.easycontrol.app.entity.Device;
  */
 public final class AppStore {
   private static final String PREF = "app_store";
-  // 列表数据版本号：供应用列表界面判断是否需要刷新，避免每次返回都整表重建造成卡顿
-  private static final java.util.concurrent.atomic.AtomicLong favVersion = new java.util.concurrent.atomic.AtomicLong();
-  private static final java.util.concurrent.atomic.AtomicLong configVersion = new java.util.concurrent.atomic.AtomicLong();
-  private static final java.util.concurrent.atomic.AtomicLong recentVersion = new java.util.concurrent.atomic.AtomicLong();
-  public static long getFavVersion() { return favVersion.get(); }
-  public static long getConfigVersion() { return configVersion.get(); }
-  public static long getRecentVersion() { return recentVersion.get(); }
   private static SharedPreferences sp() {
     return AppData.applicationContext.getSharedPreferences(PREF, Context.MODE_PRIVATE);
   }
@@ -48,7 +41,6 @@ public final class AppStore {
     JSONArray arr = new JSONArray();
     for (String p : pkgs) arr.put(p);
     sp().edit().putString("fav_" + uuid, arr.toString()).apply();
-    favVersion.incrementAndGet();
   }
 
   public static void toggleFavorite(String uuid, String pkg) {
@@ -82,7 +74,8 @@ public final class AppStore {
 
   public static void addRecent(String uuid, String pkg, String name) {
     List<RecentApp> list = getRecents(uuid);
-    list.removeIf(r -> r.pkg.equals(pkg)); // 去重，旧的移到最前
+    java.util.Iterator<RecentApp> it = list.iterator();
+    while (it.hasNext()) if (it.next().pkg.equals(pkg)) it.remove(); // 去重，旧的移到最前
     list.add(0, new RecentApp(pkg, name, System.currentTimeMillis()));
     if (list.size() > 20) list = list.subList(0, 20);
     JSONArray arr = new JSONArray();
@@ -95,7 +88,6 @@ public final class AppStore {
       arr.put(o);
     }
     sp().edit().putString("recent_" + uuid, arr.toString()).apply();
-    recentVersion.incrementAndGet();
   }
 
   // ===== APP 独立配置（完整 Device 配置）=====
@@ -110,18 +102,7 @@ public final class AppStore {
   public static void saveConfig(String uuid, String pkg, Device device) {
     try {
       sp().edit().putString(cfgKey(uuid, pkg), DbHelper.deviceToJson(device).toString()).apply();
-      configVersion.incrementAndGet();
     } catch (Exception ignored) {
-    }
-  }
-
-  public static Device getConfig(String uuid, String pkg) {
-    try {
-      String s = sp().getString(cfgKey(uuid, pkg), null);
-      if (s == null) return null;
-      return DbHelper.jsonToDevice(new JSONObject(s));
-    } catch (Exception e) {
-      return null;
     }
   }
 
@@ -163,11 +144,6 @@ public final class AppStore {
     target.lockOnCloseAdb = cfg.lockOnCloseAdb;
     target.unlockOnCloseAdb = cfg.unlockOnCloseAdb;
     target.closeDelay = cfg.closeDelay;
-  }
-
-  public static void removeConfig(String uuid, String pkg) {
-    sp().edit().remove(cfgKey(uuid, pkg)).apply();
-    configVersion.incrementAndGet();
   }
 
   private AppStore() {}

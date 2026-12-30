@@ -160,14 +160,6 @@ public final class UiTheme {
     });
   }
 
-  public static GradientDrawable roundOnlyTop(int color, float radiusPx) {
-    GradientDrawable d = new GradientDrawable();
-    d.setShape(GradientDrawable.RECTANGLE);
-    d.setCornerRadii(new float[]{radiusPx, radiusPx, radiusPx, radiusPx, 0, 0, 0, 0});
-    d.setColor(color);
-    return d;
-  }
-
   public static RippleDrawable ripple(int contentColor, float radiusPx, int rippleColor) {
     GradientDrawable content = round(contentColor, radiusPx);
     GradientDrawable mask = round(rippleColor, radiusPx);
@@ -223,18 +215,6 @@ public final class UiTheme {
     sw.setLayoutParams(lp);
     sw.setMinWidth(trackW);
     sw.setMinHeight(trackH);
-  }
-
-  public static ColorStateList switchThumbTint(Context context) {
-    return new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked}, new int[]{-android.R.attr.state_checked}},
-      new int[]{Color.WHITE, Color.WHITE});
-  }
-
-  public static ColorStateList switchTrackTint(Context context) {
-    int on = color(context, R.color.ui_switch_track_on);
-    int off = color(context, R.color.ui_switch_track_off);
-    return new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked}, new int[]{-android.R.attr.state_checked}},
-      new int[]{on, off});
   }
 
   /** 页面系统栏样式：浅色用深色图标，深色用浅色图标（支持 App 内主题切换）。 */

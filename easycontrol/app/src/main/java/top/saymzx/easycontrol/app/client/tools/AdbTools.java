@@ -255,13 +255,6 @@ public class AdbTools {
     }).start();
   }
 
-  // 获取被控端某个包的 APK 路径：pm path <pkg> 输出 "package:/data/app/.../base.apk"
-  public static String getApkPath(Device device, String pkg) throws Exception {
-    Adb adb = connectADB(device);
-    String out = adb.runAdbCmd("pm path " + pkg);
-    return parseApkPath(out);
-  }
-
   private static String parseApkPath(String out) {
     if (out == null) return null;
     for (String line : out.split("\\r?\\n")) {

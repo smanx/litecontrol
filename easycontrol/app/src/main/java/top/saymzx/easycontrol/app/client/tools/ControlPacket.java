@@ -7,32 +7,6 @@ import java.nio.charset.StandardCharsets;
 
 public final class ControlPacket {
 
-  // 触摸事件
-  public static ByteBuffer createTouchEvent(int action, int p, float x, float y, int offsetTime) {
-    if (x < 0 || x > 1 || y < 0 || y > 1) {
-      // 超出范围则改为抬起事件
-      if (x < 0) x = 0;
-      if (x > 1) x = 1;
-      if (y < 0) y = 0;
-      if (y > 1) y = 1;
-      action = MotionEvent.ACTION_UP;
-    }
-    ByteBuffer byteBuffer = ByteBuffer.allocate(15);
-    // 触摸事件
-    byteBuffer.put((byte) 1);
-    // 触摸类型
-    byteBuffer.put((byte) action);
-    // pointerId
-    byteBuffer.put((byte) p);
-    // 坐标位置
-    byteBuffer.putFloat(x);
-    byteBuffer.putFloat(y);
-    // 时间偏移
-    byteBuffer.putInt(offsetTime);
-    byteBuffer.flip();
-    return byteBuffer;
-  }
-
   // 按键事件
   public static ByteBuffer createKeyEvent(int key, int meta) {
     ByteBuffer byteBuffer = ByteBuffer.allocate(9);

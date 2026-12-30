@@ -23,9 +23,6 @@ public class ClientStream {
   private volatile boolean isClose = false;
   private boolean connectDirect = false;
   private Adb adb;
-  private Socket mainSocket;
-  private Socket videoSocket;
-  private OutputStream mainOutputStream;
   private DataInputStream mainDataInputStream;
   private DataInputStream videoDataInputStream;
   private BufferStream mainBufferStream;
@@ -56,9 +53,6 @@ public class ClientStream {
     if (scrcpyStream == null) return false; // 还在连接中，不算丢失
     return scrcpyStream.isClosed || scrcpyStream.controlStream == null || scrcpyStream.controlStream.isClosed();
   }
-  private static final String serverName = "/data/local/tmp/easycontrol_server_" + BuildConfig.VERSION_CODE + ".jar";
-  private static final boolean supportH265 = DecodecTools.isSupportH265();
-  private static final boolean supportOpus = DecodecTools.isSupportOpus();
 
   private static final int timeoutDelay = 1000 * 15;
 

@@ -23,7 +23,8 @@ public final class VideoStats {
     if (latencyUs < 0 || latencyUs > 5_000_000L) return;
     qLatSumUs.addAndGet(latencyUs);
     qLatCount.incrementAndGet();
-    qLatMaxUs.accumulateAndGet(latencyUs, Math::max);
+    long curMax = qLatMaxUs.get();
+    while (latencyUs > curMax && !qLatMaxUs.compareAndSet(curMax, latencyUs)) curMax = qLatMaxUs.get();
   }
 
   public String takeQueueLatencyStats() {

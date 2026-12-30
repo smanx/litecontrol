@@ -41,6 +41,10 @@ public class SmallView extends ViewOutlineProvider {
   private boolean isBootstrap = false;
   private boolean bootstrapAwaitSession = false;
   private static final java.util.Map<String, SmallView> BOOTSTRAP_MAP = new java.util.concurrent.ConcurrentHashMap<>();
+  // Map.remove(key,value) 需 API 24，低版本用条件检查+remove 兼容
+  private static void removeBootstrapIfSame(String uuid, SmallView expected) {
+    if (BOOTSTRAP_MAP.get(uuid) == expected) BOOTSTRAP_MAP.remove(uuid);
+  }
   private static final java.util.Set<String> CLOSED_BOOTSTRAPS =
     java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
 
@@ -88,7 +92,7 @@ public class SmallView extends ViewOutlineProvider {
       }
       return false;
     }
-    BOOTSTRAP_MAP.remove(sessionUuid, sv);
+    removeBootstrapIfSame(sessionUuid, sv);
     AppData.uiHandler.post(() -> sv.attachClientController(cc));
     return true;
   }
@@ -211,11 +215,6 @@ public class SmallView extends ViewOutlineProvider {
     if (topOverlay.get() == root) topOverlay = new java.lang.ref.WeakReference<>(null);
   }
 
-  // MiniView 显示时登记为顶层窗口（小窗/悬浮按钮共用同一层级记录）
-  public static void setTopOverlay(View root) {
-    topOverlay = new java.lang.ref.WeakReference<>(root);
-  }
-
   public SmallView(String uuid) {
     device = Client.getDevice(uuid);
     clientController = Client.getClientController(uuid);
@@ -278,7 +277,7 @@ public class SmallView extends ViewOutlineProvider {
     if (isBootstrap && clientController == null) {
       if (device != null) {
         if (bootstrapAwaitSession) CLOSED_BOOTSTRAPS.add(device.uuid);
-        BOOTSTRAP_MAP.remove(device.uuid, this);
+        removeBootstrapIfSame(device.uuid, this);
       }
       // 若会话已经建立（如即将回调），发关闭指令防残留；未建立时 handleBootstrapConnected 会因 CLOSED_BOOTSTRAPS 补关
       if (Client.getDevice(device.uuid) != null) Client.sendAction(device.uuid, "close", null, 0);
@@ -390,14 +389,14 @@ public class SmallView extends ViewOutlineProvider {
 
   private void markClosedAndHide() {
     if (device != null && clientController == null && bootstrapAwaitSession) CLOSED_BOOTSTRAPS.add(device.uuid);
-    if (device != null) BOOTSTRAP_MAP.remove(device.uuid, this);
+    if (device != null) removeBootstrapIfSame(device.uuid, this);
     hide();
   }
 
   public void hide() {
     snavHandler.removeCallbacks(snavIdleDimTask);
     if (launcherPanels != null) launcherPanels.hide();
-    if (device != null) BOOTSTRAP_MAP.remove(device.uuid, this);
+    if (device != null) removeBootstrapIfSame(device.uuid, this);
     if (device == null) return;
     if (clientController != null) {
       clientController.detachFreezeHint(smallView.getRoot());

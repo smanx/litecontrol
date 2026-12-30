@@ -48,7 +48,7 @@ public class ScrcpyStream {
   // 记住直连 TCP 失败的设备（模拟器/NAT/端口转发等）：首次失败后下次直接走 ADB 隧道，
   // 避免每次连接都白等 800~1800ms 的直连超时；直连成功则清除记录
   private static final java.util.Set<String> DIRECT_FAILED_DEVICES =
-    java.util.concurrent.ConcurrentHashMap.newKeySet();
+    java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<String, Boolean>());
   // 非 final：旋转导致 session meta 尺寸变化时同步更新，保证触摸坐标换算用实际画面尺寸
   public volatile int videoWidth;
   public volatile int videoHeight;

@@ -2,22 +2,14 @@
 <resources>
   <!-- 主界面色彩（深色 Soft UI） -->
   <color name="background">#0B0F17</color>
-  <color name="onBackground">#F4F6FB</color>
-  <color name="onBackgroundSecond">#A8B3C7</color>
   <color name="cardBackground">#141A26</color>
   <color name="onCardBackground">#F4F6FB</color>
   <color name="onCardBackgroundSecond">#A8B3C7</color>
 
   <!-- 特殊色彩 -->
-  <color name="button">#FFFFFF</color>
-  <color name="onButton">#414141</color>
-  <color name="alert">#ca5357</color>
-  <color name="onAlert">#ded8d8</color>
 
   <!-- 按钮点击高亮（夜间：半透明白） -->
-  <color name="buttonPressed">#4DFFFFFF</color>
 
   <!-- 客户端界面色彩 -->
-  <color name="clientBar">#828282</color>
 
 </resources>

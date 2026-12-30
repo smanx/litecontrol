@@ -43,7 +43,7 @@ public final class LauncherMemStats {
   public interface Callback { void onResult(Snapshot snapshot); }
 
   private static final Map<String, Snapshot> CACHE = new ConcurrentHashMap<>();
-  private static final Set<String> INFLIGHT = ConcurrentHashMap.newKeySet();
+  private static final Set<String> INFLIGHT = java.util.Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
 
   private LauncherMemStats() {}
 

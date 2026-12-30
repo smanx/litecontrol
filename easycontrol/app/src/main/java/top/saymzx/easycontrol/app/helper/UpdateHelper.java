@@ -38,7 +38,10 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 
 import top.saymzx.easycontrol.app.BuildConfig;
 import top.saymzx.easycontrol.app.R;
@@ -59,6 +62,8 @@ public final class UpdateHelper {
 
   private static final String API_LATEST = "https://api.github.com/repos/smanx/litecontrol/releases/latest";
   private static final String API_RELEASES = "https://api.github.com/repos/smanx/litecontrol/releases?per_page=40";
+  // 代理检测用的 GitHub 最新 Release 页面（302 Location 中带最新 tag，兼容仅代理 github.com 的加速站）
+  private static final String LATEST_PAGE = "https://github.com/smanx/litecontrol/releases/latest";
   private static final Handler UI = new Handler(Looper.getMainLooper());
   private static volatile boolean startupAutoCheckFired = false;
 
@@ -145,55 +150,148 @@ public final class UpdateHelper {
 
   private static void fetchLatestRelease(FetchCallback cb) {
     new Thread(() -> {
-      ReleaseInfo result = null;
-      HttpURLConnection conn = null;
+      final int n = SOURCES.length;
+      final AtomicReferenceArray<ReleaseInfo> results = new AtomicReferenceArray<>(n);
+      final CountDownLatch githubDone = new CountDownLatch(1);
+      final long startMs = SystemClock.elapsedRealtime();
+      // 同时发起 GitHub 官方与全部代理链接检测
+      for (int i = 0; i < n; i++) {
+        final int idx = i;
+        Thread t = new Thread(() -> {
+          try {
+            ReleaseInfo info = idx == 0 ? fetchLatestFromGithubApi() : fetchLatestFromProxy(SOURCES[idx]);
+            if (info != null) results.set(idx, info);
+          } catch (Throwable ignored) {
+          } finally {
+            if (idx == 0) githubDone.countDown();
+          }
+        }, "litecontrol-update-fetch-" + idx);
+        t.setDaemon(true);
+        t.start();
+      }
+      // GitHub 优先：先等官方 API 结果，成功立即采用，不再等待代理
+      boolean githubFinished;
       try {
-        conn = (HttpURLConnection) new URL(API_LATEST).openConnection();
-        conn.setRequestMethod("GET");
-        conn.setConnectTimeout(10000);
-        conn.setReadTimeout(10000);
-        conn.setUseCaches(false);
-        conn.setRequestProperty("Accept", "application/vnd.github+json");
-        conn.setRequestProperty("User-Agent", "LiteControl");
-        if (conn.getResponseCode() == 200) {
-          String json = readText(conn.getInputStream());
-          JSONObject obj = new JSONObject(json);
-          String tag = obj.optString("tag_name", "").trim();
-          if (!tag.isEmpty()) {
-            ReleaseInfo info = new ReleaseInfo();
-            info.tag = tag;
-            info.version = (tag.startsWith("v") || tag.startsWith("V")) ? tag.substring(1) : tag;
-            info.notes = obj.optString("body", "");
-            String apkUrl = null;
-            JSONArray assets = obj.optJSONArray("assets");
-            if (assets != null) {
-              for (int i = 0; i < assets.length(); i++) {
-                JSONObject a = assets.optJSONObject(i);
-                if (a == null) continue;
-                String name = a.optString("name", "");
-                String url = a.optString("browser_download_url", "");
-                if (name.endsWith(".apk") && url.startsWith("http")) {
-                  if (apkUrl == null || name.contains("LiteControl")) apkUrl = url;
-                  if (name.contains("LiteControl")) break;
-                }
-              }
-            }
-            if (apkUrl == null) {
-              // 按仓库命名惯例兜底
-              apkUrl = "https://github.com/smanx/litecontrol/releases/download/" + tag + "/LiteControl-" + info.version + ".apk";
-            }
-            info.apkUrl = apkUrl;
-            result = info;
-            fillAggregatedNotes(result);
+        // 覆盖 connectTimeout + readTimeout（各 10s），避免 GitHub 慢但在超时内成功时被提前放弃
+        githubFinished = githubDone.await(21, TimeUnit.SECONDS);
+      } catch (InterruptedException ignored) {
+        githubFinished = false;
+      }
+      ReleaseInfo result = githubFinished ? results.get(0) : null;
+      boolean fromGithub = result != null;
+      if (result == null) {
+        // GitHub 失败/超时：选择代理检测结果（并行进行中，谁先成功用谁，同时完成按 SOURCES 顺序取先者）
+        long deadline = startMs + 21000L;
+        while (true) {
+          for (int i = 1; i < n; i++) {
+            ReleaseInfo r = results.get(i);
+            if (r != null) { result = r; break; }
+          }
+          if (result != null) break;
+          long remain = deadline - SystemClock.elapsedRealtime();
+          if (remain <= 0) break;
+          try {
+            Thread.sleep(Math.min(120L, remain));
+          } catch (InterruptedException ignored) {
+            break;
           }
         }
-      } catch (Exception ignored) {
-      } finally {
-        if (conn != null) conn.disconnect();
       }
+      if (result != null && fromGithub) fillAggregatedNotes(result);
       final ReleaseInfo out = result;
       UI.post(() -> cb.onResult(out));
     }, "litecontrol-update-fetch").start();
+  }
+
+  private static ReleaseInfo fetchLatestFromGithubApi() {
+    HttpURLConnection conn = null;
+    try {
+      conn = (HttpURLConnection) new URL(API_LATEST).openConnection();
+      conn.setRequestMethod("GET");
+      conn.setConnectTimeout(10000);
+      conn.setReadTimeout(10000);
+      conn.setUseCaches(false);
+      conn.setRequestProperty("Accept", "application/vnd.github+json");
+      conn.setRequestProperty("User-Agent", "LiteControl");
+      if (conn.getResponseCode() == 200) {
+        String json = readText(conn.getInputStream());
+        JSONObject obj = new JSONObject(json);
+        String tag = obj.optString("tag_name", "").trim();
+        if (!tag.isEmpty()) {
+          String apkUrl = null;
+          JSONArray assets = obj.optJSONArray("assets");
+          if (assets != null) {
+            for (int i = 0; i < assets.length(); i++) {
+              JSONObject a = assets.optJSONObject(i);
+              if (a == null) continue;
+              String name = a.optString("name", "");
+              String url = a.optString("browser_download_url", "");
+              if (name.endsWith(".apk") && url.startsWith("http")) {
+                if (apkUrl == null || name.contains("LiteControl")) apkUrl = url;
+                if (name.contains("LiteControl")) break;
+              }
+            }
+          }
+          return buildReleaseInfo(tag, obj.optString("body", ""), apkUrl);
+        }
+      }
+    } catch (Exception ignored) {
+    } finally {
+      if (conn != null) conn.disconnect();
+    }
+    return null;
+  }
+
+  /** 通过代理前缀检测 GitHub releases/latest 的跳转 Location（或自行跟随后的 HTML）提取最新 tag */
+  private static ReleaseInfo fetchLatestFromProxy(Source source) {
+    if (source == null || source.prefix == null || source.prefix.isEmpty()) return null;
+    HttpURLConnection conn = null;
+    try {
+      conn = (HttpURLConnection) new URL(source.wrap(LATEST_PAGE)).openConnection();
+      conn.setRequestMethod("GET");
+      conn.setInstanceFollowRedirects(false);
+      conn.setConnectTimeout(10000);
+      conn.setReadTimeout(10000);
+      conn.setUseCaches(false);
+      conn.setRequestProperty("User-Agent", "LiteControl");
+      int code = conn.getResponseCode();
+      String tag = null;
+      if (code >= 300 && code < 400) {
+        tag = extractReleaseTag(conn.getHeaderField("Location"));
+      }
+      if (tag == null && code == 200) {
+        // 部分代理会自行跟随 302 返回 HTML，从页面兜底提取 tag
+        tag = extractReleaseTag(readText(conn.getInputStream()));
+      }
+      if (tag == null || tag.isEmpty()) return null;
+      return buildReleaseInfo(tag, "", null);
+    } catch (Throwable ignored) {
+      return null;
+    } finally {
+      if (conn != null) conn.disconnect();
+    }
+  }
+
+  private static String extractReleaseTag(String text) {
+    if (text == null || text.isEmpty()) return null;
+    java.util.regex.Matcher m = java.util.regex.Pattern.compile("/releases/tag/([^/?#\\s\"'<>]+)").matcher(text);
+    return m.find() ? m.group(1).trim() : null;
+  }
+
+  private static ReleaseInfo buildReleaseInfo(String tag, String notes, String apkUrl) {
+    if (tag == null) return null;
+    tag = tag.trim();
+    if (tag.isEmpty()) return null;
+    ReleaseInfo info = new ReleaseInfo();
+    info.tag = tag;
+    info.version = (tag.startsWith("v") || tag.startsWith("V")) ? tag.substring(1) : tag;
+    info.notes = notes != null ? notes : "";
+    if (apkUrl == null || !apkUrl.startsWith("http")) {
+      // 按仓库命名惯例兜底
+      apkUrl = "https://github.com/smanx/litecontrol/releases/download/" + tag + "/LiteControl-" + info.version + ".apk";
+    }
+    info.apkUrl = apkUrl;
+    return info;
   }
 
   private static String readText(InputStream is) throws IOException {
@@ -242,7 +340,7 @@ public final class UpdateHelper {
     } finally {
       if (conn != null) conn.disconnect();
     }
-    collected.sort((a, b) -> compareVersionStrings(b.version, a.version)); // 新版本在前
+    java.util.Collections.sort(collected, (a, b) -> compareVersionStrings(b.version, a.version)); // 新版本在前
     latest.notesList.clear();
     if (!collected.isEmpty()) {
       latest.notesList.addAll(collected);
@@ -817,7 +915,11 @@ public final class UpdateHelper {
           conn.setRequestProperty("User-Agent", "LiteControl");
           int code = conn.getResponseCode();
           if (code != 200) throw new IOException("HTTP " + code);
-          long contentLen = conn.getContentLengthLong();
+          long contentLen = -1L;
+          String clHeader = conn.getHeaderField("Content-Length");
+          if (clHeader != null) {
+            try { contentLen = Long.parseLong(clHeader.trim()); } catch (Exception ignored) {}
+          }
           InputStream is = conn.getInputStream();
           fos = new FileOutputStream(partFile);
           byte[] buf = new byte[16384];

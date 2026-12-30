@@ -20,10 +20,6 @@ public final class PerfHudItems {
   public static final String DEFAULT = "fps,bitrate,resolution,codec,hwdec,decode,dropped,errors,name";
   // 远端项 id，用于按需采集判断
   public static final String[] REMOTE_IDS = {"cpu", "mem", "battery", "temp", "charging", "wifi", "ping"};
-  public static boolean isRemote(String id) {
-    for (String r : REMOTE_IDS) if (r.equals(id)) return true;
-    return false;
-  }
 
   private PerfHudItems() {}
 

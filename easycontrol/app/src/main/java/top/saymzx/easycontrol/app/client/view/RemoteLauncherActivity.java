@@ -1442,26 +1442,30 @@ public class RemoteLauncherActivity extends LcActivity {
     }, "lc-full-dev-info").start();
   }
 
+  private static String propOrEmpty(java.util.Map<String, String> props, String key, String def) {
+    String v = props.get(key);
+    return v != null ? v : def;
+  }
+
   private void populateDeviceInfo(String out) {
     java.util.Map<String, String> props = new java.util.HashMap<>();
     for (String l : LauncherTextUtils.secText(out, "__GP__", "__BAT__").split("\\r?\\n")) {
       java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\[([^\\]]+)\\]: \\[(.*)\\]").matcher(l.trim());
       if (m.find()) props.put(m.group(1), m.group(2));
     }
-    java.util.function.Supplier<String> brand = () -> props.getOrDefault("ro.product.brand", "");
-    String brandS = brand.get(), modelS = props.getOrDefault("ro.product.model", ""), manu = props.getOrDefault("ro.product.manufacturer", "");
+    String brandS = propOrEmpty(props, "ro.product.brand", ""), modelS = propOrEmpty(props, "ro.product.model", ""), manu = propOrEmpty(props, "ro.product.manufacturer", "");
     String brandModel = (brandS + " " + modelS).trim();
     if (!manu.isEmpty() && !brandS.equalsIgnoreCase(manu)) brandModel += "（" + manu + "）";
     setInfoVal("brand", "", brandModel);
-    setInfoVal("code", "", props.getOrDefault("ro.product.device", ""));
-    String sdkS = props.getOrDefault("ro.build.version.sdk", "");
-    setInfoVal("android", "", "Android " + props.getOrDefault("ro.build.version.release", "") + (sdkS.isEmpty() ? "" : "（API " + sdkS + "）"));
-    setInfoVal("patch", "", props.getOrDefault("ro.build.version.security_patch", ""));
-    String bid = props.getOrDefault("ro.build.display.id", props.getOrDefault("ro.build.version.incremental", ""));
+    setInfoVal("code", "", propOrEmpty(props, "ro.product.device", ""));
+    String sdkS = propOrEmpty(props, "ro.build.version.sdk", "");
+    setInfoVal("android", "", "Android " + propOrEmpty(props, "ro.build.version.release", "") + (sdkS.isEmpty() ? "" : "（API " + sdkS + "）"));
+    setInfoVal("patch", "", propOrEmpty(props, "ro.build.version.security_patch", ""));
+    String bid = propOrEmpty(props, "ro.build.display.id", propOrEmpty(props, "ro.build.version.incremental", ""));
     setInfoVal("build", "", bid);
-    String plat = props.getOrDefault("ro.board.platform", "");
-    if (plat.isEmpty()) plat = props.getOrDefault("ro.hardware.chipname", "");
-    setInfoVal("cpu", "", props.getOrDefault("ro.product.cpu.abi", "") + (plat.isEmpty() ? "" : " · " + plat));
+    String plat = propOrEmpty(props, "ro.board.platform", "");
+    if (plat.isEmpty()) plat = propOrEmpty(props, "ro.hardware.chipname", "");
+    setInfoVal("cpu", "", propOrEmpty(props, "ro.product.cpu.abi", "") + (plat.isEmpty() ? "" : " · " + plat));
 
     // 电池
     String bPart = LauncherTextUtils.secText(out, "__BAT__", "__NET__");

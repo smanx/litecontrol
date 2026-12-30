@@ -534,7 +534,6 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
     Client.startDevice(d, null, activity);
   }
 
-
   // ===== 长按/更多菜单 =====
 
   public void showDeviceMenu(Device device) {
@@ -652,15 +651,6 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
     AppData.dbHelper.insert(cloned);
     update();
     Toast.makeText(activity, R.string.toast_success, Toast.LENGTH_SHORT).show();
-  }
-
-  private void resetResolution(Device device) {
-    UiProgressDialog loading = new UiProgressDialog(activity, activity.getString(R.string.ui_action_reset_resolution));
-    loading.setIndeterminate(activity.getString(R.string.loading_text)).show();
-    AdbTools.runOnceCmd(device, "wm size reset", result -> AppData.uiHandler.post(() -> {
-      loading.dismiss();
-      Toast.makeText(activity, contextResult(result), Toast.LENGTH_SHORT).show();
-    }));
   }
 
   public void queryDevices() {

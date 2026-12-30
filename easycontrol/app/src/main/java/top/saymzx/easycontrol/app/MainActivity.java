@@ -279,7 +279,7 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     tv.setPadding(UiTheme.dp(this, 9f), UiTheme.dp(this, 4f), UiTheme.dp(this, 9f), UiTheme.dp(this, 4f));
     tv.setText(sp);
     tv.setContentDescription(full);
-    tv.setTooltipText(full);
+    if (android.os.Build.VERSION.SDK_INT >= 26) tv.setTooltipText(full);
     tv.setBackground(UiTheme.roundStroke(bgColor, UiTheme.dp(this, 8f), strokeColor, UiTheme.strokePx(this, 1f)));
   }
 
@@ -309,7 +309,7 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     sumPillTotal.setText(sp);
     String desc = getString(R.string.ui_filter_all) + " " + t + ", " + getString(R.string.ui_filter_online) + " " + o + ", " + getString(R.string.ui_short_cast) + " " + c;
     sumPillTotal.setContentDescription(desc);
-    sumPillTotal.setTooltipText(desc);
+    if (android.os.Build.VERSION.SDK_INT >= 26) sumPillTotal.setTooltipText(desc);
     sumPillTotal.setVisibility(View.VISIBLE);
     sumPillOnline.setVisibility(View.GONE);
     sumPillCast.setVisibility(View.GONE);

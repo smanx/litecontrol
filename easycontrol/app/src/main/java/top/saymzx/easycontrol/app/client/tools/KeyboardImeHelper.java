@@ -40,13 +40,13 @@ public final class KeyboardImeHelper {
   private static final String JAR_PATH = "/data/local/tmp/lc_ime_helper_" + top.saymzx.easycontrol.app.BuildConfig.VERSION_CODE + ".apk";
 
   private static final Map<String, String> savedOrigImes = new ConcurrentHashMap<>();
-  private static final Set<String> activeLocalAddresses = ConcurrentHashMap.newKeySet();
+  private static final Set<String> activeLocalAddresses = java.util.Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
   // deviceKey -> 已施加 HIDE 策略的 displayId（恢复时精确还原同一 display）
   private static final Map<String, Integer> policyHideApplied = new ConcurrentHashMap<>();
   private static final Map<String, ClientController> reqControllers = new ConcurrentHashMap<>();
   private static final Map<String, Boolean> desiredLocal = new ConcurrentHashMap<>();
-  private static final Set<String> runningKeys = ConcurrentHashMap.newKeySet();
-  private static final Set<String> pushedJarDevices = ConcurrentHashMap.newKeySet();
+  private static final Set<String> runningKeys = java.util.Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
+  private static final Set<String> pushedJarDevices = java.util.Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
   private static volatile long lastHealStamp = 0L;
 
   // ===== 集成 ADB Keyboard（内置 APK 一键安装 + 非强制引导）=====
@@ -55,9 +55,9 @@ public final class KeyboardImeHelper {
   private static final long INSTALL_CACHE_TTL_MS = 30_000L;
   private static final Map<String, Boolean> installedCache = new ConcurrentHashMap<>();
   private static final Map<String, Long> installedCacheAt = new ConcurrentHashMap<>();
-  private static final Set<String> installingKeys = ConcurrentHashMap.newKeySet();
+  private static final Set<String> installingKeys = java.util.Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
   // 本次 App 运行期间用户通过 X / 外部点击关闭提示的设备（不持久化，重启 App 后仍可再引导一次）
-  private static final Set<String> promptClosedSessionKeys = ConcurrentHashMap.newKeySet();
+  private static final Set<String> promptClosedSessionKeys = java.util.Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
 
   public interface BoolCallback { void onResult(boolean value); }
   public interface InstallCallback { void onResult(boolean ok, String detail); }
