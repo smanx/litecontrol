@@ -1,5 +1,7 @@
 package top.saymzx.easycontrol.app.client.view;
 
+import android.content.Context;
+import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Typeface;
 import android.text.Editable;
@@ -63,6 +65,12 @@ public class LauncherSmallPanels {
   private final int panelBg, textMain, textSub;
 
   private final LinearLayout homeRoot;
+  private final LinearLayout homeHeaderRow;
+  private final LinearLayout homeSearchBar;
+  private final TextView homeTitleView;
+  private final LinearLayout homeStatusBar;
+  private final ImageView homeSearchBtn, homeVdBtn, homeRefreshBtn;
+  private final ImageView homeSearchBack, homeSearchClear;
   private final EditText searchInput;
   private final RecyclerView appGrid;
   private final AppGridAdapter appAdapter;
@@ -91,6 +99,55 @@ public class LauncherSmallPanels {
   private final android.os.Handler uiHandler = new android.os.Handler(android.os.Looper.getMainLooper());
   private int lastNonRecentsState = S_APP;
 
+  private ImageView makeHeaderIcon(int iconRes, int descRes, View.OnClickListener click) {
+    ImageView iv = new ImageView(ctx);
+    iv.setImageResource(iconRes);
+    iv.setColorFilter(UiTheme.primaryText(ctx));
+    iv.setPadding(dp(9), dp(9), dp(9), dp(9));
+    iv.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+    iv.setBackground(UiTheme.rippleBorderless(UiTheme.color(ctx, R.color.ui_ripple_neutral)));
+    iv.setContentDescription(ctx.getString(descRes));
+    iv.setOnClickListener(click);
+    return iv;
+  }
+
+  // 与全屏桌面顶部一致的状态图标：电池内填数字 + 亮屏太阳/熄屏月牙
+  private void applySmallDeviceStatus() {
+    if (homeStatusBar == null) return;
+    homeStatusBar.removeAllViews();
+    top.saymzx.easycontrol.app.helper.LauncherDeviceStatus.Status st =
+      top.saymzx.easycontrol.app.helper.LauncherDeviceStatus.getCached(device.getOriginUuid());
+    if (st == null) return;
+    top.saymzx.easycontrol.app.client.view.BatteryNumView bat = new top.saymzx.easycontrol.app.client.view.BatteryNumView(ctx);
+    bat.setState(st.batteryPct, st.charging || st.fullOnPlug);
+    LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(dp(40), dp(30));
+    homeStatusBar.addView(bat, bLp);
+    ImageView scr = new ImageView(ctx);
+    scr.setImageResource(st.awake ? R.drawable.ui_ic_sun : R.drawable.ui_ic_moon);
+    scr.setColorFilter(UiTheme.textSecondary(ctx));
+    scr.setPadding(dp(5), dp(5), dp(5), dp(5));
+    scr.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+    LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(dp(32), dp(30));
+    sLp.leftMargin = dp(2);
+    homeStatusBar.addView(scr, sLp);
+  }
+
+  private void setSmallSearchExpanded(boolean expand) {
+    if (homeHeaderRow == null || homeSearchBar == null) return;
+    homeHeaderRow.setVisibility(expand ? View.GONE : View.VISIBLE);
+    homeSearchBar.setVisibility(expand ? View.VISIBLE : View.GONE);
+    android.view.inputmethod.InputMethodManager imm =
+      (android.view.inputmethod.InputMethodManager) ctx.getSystemService(Context.INPUT_METHOD_SERVICE);
+    if (expand) {
+      searchInput.requestFocus();
+      if (imm != null) imm.showSoftInput(searchInput, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+    } else {
+      searchInput.setText("");
+      searchInput.clearFocus();
+      if (imm != null) imm.hideSoftInputFromWindow(searchInput.getWindowToken(), 0);
+    }
+  }
+
   public LauncherSmallPanels(Device device, ClientController cc, FrameLayout host) {
     this.device = device;
     this.cc = cc;
@@ -107,32 +164,99 @@ public class LauncherSmallPanels {
     homeRoot.setOrientation(LinearLayout.VERTICAL);
     homeRoot.setBackgroundColor(panelBg);
     homeRoot.setClickable(true);
+    homeRoot.setFocusable(true);
+    homeRoot.setFocusableInTouchMode(true);
     homeRoot.setElevation(UiTheme.dp(ctx, 4f));
 
-    TextView homeTitle = new TextView(ctx);
-    homeTitle.setText("桌面投屏 · 点击打开应用");
-    homeTitle.setTextColor(textMain);
-    homeTitle.setTextSize(18f);
-    homeTitle.setTypeface(Typeface.DEFAULT_BOLD);
-    homeTitle.setPadding(dp(14), dp(62), dp(14), dp(6));
-    homeRoot.addView(homeTitle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    // 顶部样式与全屏桌面主页完全一致：标题 + 状态图标 + 搜索按钮 + 扩展屏管理/刷新 同一行；
+    // 点击搜索按钮隐藏标题行、展开全宽搜索栏筛选应用（不再使用小窗独立样式）
+    homeHeaderRow = new LinearLayout(ctx);
+    homeHeaderRow.setOrientation(LinearLayout.HORIZONTAL);
+    homeHeaderRow.setGravity(Gravity.CENTER_VERTICAL);
+    homeHeaderRow.setPadding(dp(14), dp(40), dp(10), dp(6)); // 顶部为 bar_line 横杠留位
+    homeRoot.addView(homeHeaderRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+    homeTitleView = new TextView(ctx);
+    homeTitleView.setText(device.name != null && !device.name.isEmpty() ? device.name : device.address);
+    homeTitleView.setTextColor(textMain);
+    homeTitleView.setTextSize(17f);
+    homeTitleView.setTypeface(Typeface.DEFAULT_BOLD);
+    homeTitleView.setSingleLine(true);
+    homeTitleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+    homeTitleView.setMaxWidth(dp(160));
+    homeHeaderRow.addView(homeTitleView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+    homeStatusBar = new LinearLayout(ctx);
+    homeStatusBar.setOrientation(LinearLayout.HORIZONTAL);
+    homeStatusBar.setGravity(Gravity.CENTER_VERTICAL);
+    LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    sbLp.leftMargin = dp(8);
+    homeHeaderRow.addView(homeStatusBar, sbLp);
+    applySmallDeviceStatus();
+
+    View spacer = new View(ctx);
+    homeHeaderRow.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+
+    homeSearchBtn = makeHeaderIcon(R.drawable.ui_ic_search, R.string.ui_launcher_search_hint, v -> setSmallSearchExpanded(true));
+    homeHeaderRow.addView(homeSearchBtn, new LinearLayout.LayoutParams(dp(36), dp(36)));
+    homeVdBtn = makeHeaderIcon(R.drawable.ui_ic_extend, R.string.ui_vd_mgr_btn, v -> {
+      // 小窗内打开扩展屏管理：唤起全屏桌面并直接弹出管理弹框
+      android.app.Activity act = AppData.mainActivity;
+      if (act != null && !act.isFinishing() && !act.isDestroyed()) {
+        Intent intent = new Intent(act, RemoteLauncherActivity.class);
+        intent.putExtra("uuid", device.uuid);
+        intent.putExtra("openVdManager", true);
+        act.startActivity(intent);
+      }
+    });
+    LinearLayout.LayoutParams vdLp = new LinearLayout.LayoutParams(dp(36), dp(36));
+    vdLp.rightMargin = dp(2);
+    homeHeaderRow.addView(homeVdBtn, vdLp);
+    homeRefreshBtn = makeHeaderIcon(R.drawable.ui_ic_refresh, R.string.ui_console_refresh_apps, v -> {
+      appsRefreshStarted = false;
+      appsLoaded = false;
+      loadAppsIfNeeded();
+      top.saymzx.easycontrol.app.helper.LauncherDeviceStatus.fetch(device,
+        s -> { applySmallDeviceStatus(); });
+    });
+    homeHeaderRow.addView(homeRefreshBtn, new LinearLayout.LayoutParams(dp(36), dp(36)));
+
+    // 全宽搜索栏（默认隐藏），与全屏搜索态一致：返回箭头 + 输入框 + 清除按钮
+    homeSearchBar = new LinearLayout(ctx);
+    homeSearchBar.setOrientation(LinearLayout.HORIZONTAL);
+    homeSearchBar.setGravity(Gravity.CENTER_VERTICAL);
+    homeSearchBar.setPadding(dp(6), 0, dp(4), 0);
+    homeSearchBar.setBackground(UiTheme.roundStroke(UiTheme.surface(ctx), dp(12), UiTheme.divider(ctx), 2));
+    homeSearchBar.setVisibility(View.GONE);
+    LinearLayout.LayoutParams hsLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
+    hsLp.leftMargin = dp(12); hsLp.rightMargin = dp(12); hsLp.topMargin = dp(34); hsLp.bottomMargin = dp(4);
+    homeRoot.addView(homeSearchBar, hsLp);
+
+    homeSearchBack = makeHeaderIcon(R.drawable.ui_ic_back, R.string.ui_panel_back, v -> setSmallSearchExpanded(false));
+    homeSearchBar.addView(homeSearchBack, new LinearLayout.LayoutParams(dp(36), dp(36)));
 
     searchInput = new EditText(ctx);
     searchInput.setHint("搜索远端应用");
     searchInput.setHintTextColor(textSub);
     searchInput.setTextColor(textMain);
-    searchInput.setTextSize(13f);
+    searchInput.setTextSize(14f);
     searchInput.setSingleLine(true);
-    searchInput.setPadding(dp(10), 0, dp(10), 0);
-    searchInput.setBackground(UiTheme.roundStroke(UiTheme.surface(ctx), dp(10), UiTheme.divider(ctx), 2));
-    LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36));
-    slp.leftMargin = dp(12); slp.rightMargin = dp(12); slp.topMargin = dp(3); slp.bottomMargin = dp(6);
-    homeRoot.addView(searchInput, slp);
+    searchInput.setBackground(null);
+    LinearLayout.LayoutParams inputLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+    inputLp.leftMargin = dp(6);
+    homeSearchBar.addView(searchInput, inputLp);
+    searchInput.clearFocus();
     searchInput.addTextChangedListener(new TextWatcher() {
       @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
       @Override public void afterTextChanged(Editable s) {}
-      @Override public void onTextChanged(CharSequence s, int start, int before, int count) { rebuildShownApps(); }
+      @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+        homeSearchClear.setVisibility(s.length() > 0 ? View.VISIBLE : View.GONE);
+        rebuildShownApps();
+      }
     });
+    homeSearchClear = makeHeaderIcon(R.drawable.ui_ic_close, R.string.ui_console_search_clear, v -> searchInput.setText(""));
+    homeSearchClear.setVisibility(View.GONE);
+    homeSearchBar.addView(homeSearchClear, new LinearLayout.LayoutParams(dp(36), dp(36)));
 
     appGrid = new RecyclerView(ctx);
     GridLayoutManager glm = new GridLayoutManager(ctx, 4);
@@ -279,13 +403,9 @@ public class LauncherSmallPanels {
     int w = sv.getWidth() > 0 ? sv.getWidth() : (sv.getLayoutParams() != null ? sv.getLayoutParams().width : 0);
     int h = sv.getHeight() > 0 ? sv.getHeight() : (sv.getLayoutParams() != null ? sv.getLayoutParams().height : 0);
     if (w <= 0 || h <= 0) return;
-    ViewGroup.LayoutParams rlp = recentsRoot.getLayoutParams();
-    if (rlp != null && (rlp.width != w || rlp.height != h)) {
-      rlp.width = w; rlp.height = h;
-      recentsRoot.setLayoutParams(rlp);
-    }
     alignSmallRecEmptyVerticalCenter();
     layoutHomeScaled(w, h);
+    layoutRecentsScaled(w, h);
     if (recAdapter != null) recAdapter.notifyDataSetChanged(); // 尺寸变化后强制按新宽高重绑卡片
   }
 
@@ -515,6 +635,8 @@ public class LauncherSmallPanels {
     recentsRoot.setVisibility(View.GONE);
     homeRoot.setVisibility(View.VISIBLE);
     homeRoot.bringToFront();
+    searchInput.clearFocus();
+    homeRoot.requestFocus();
     if (cc != null) cc.launcherUiState = S_DESKTOP;
     loadAppsIfNeeded();
   }
@@ -571,7 +693,10 @@ public class LauncherSmallPanels {
     }
   }
 
-  public void onNavHome() { showHome(); stopSmallMemLoop(); }
+  public void onNavHome() {
+    if (homeSearchBar != null && homeSearchBar.getVisibility() == View.VISIBLE) setSmallSearchExpanded(false);
+    showHome(); stopSmallMemLoop();
+  }
 
   public void onNavRecents() {
     if (cc != null && cc.launcherUiState == S_RECENTS) {
@@ -826,6 +951,26 @@ public class LauncherSmallPanels {
   }
 
   // 空态组中心精确对齐整个小窗桌面层（recentsRoot）几何正中心 panelH/2（与多任务卡片中线一致），不受顶栏高度向下偏移
+  // 多任务层与主页层完全一致：按 450dp 参考画布（与全屏同宽同布局比例）排布，再整体等比缩放铺满小窗，
+  // 字体、卡片、间距全部随窗口同比缩小，绝不为小窗单独适配固定字号导致缩小时字显得很大
+  private void layoutRecentsScaled(int w, int h) {
+    int refW = Math.max(1, dp(450f));
+    float scale = Math.max(0.05f, w / (float) refW);
+    int refH = Math.max(dp(120f), Math.round(h / scale));
+    FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(refW, refH, Gravity.TOP | Gravity.START);
+    recentsRoot.setLayoutParams(lp);
+    recentsRoot.setPivotX(0f);
+    recentsRoot.setPivotY(0f);
+    recentsRoot.setTranslationX(0f);
+    recentsRoot.setTranslationY(0f);
+    recentsRoot.setScaleX(scale);
+    recentsRoot.setScaleY(scale);
+    recentsRoot.measure(
+      View.MeasureSpec.makeMeasureSpec(refW, View.MeasureSpec.EXACTLY),
+      View.MeasureSpec.makeMeasureSpec(refH, View.MeasureSpec.EXACTLY));
+    recentsRoot.layout(0, 0, refW, refH);
+  }
+
   private void alignSmallRecEmptyVerticalCenter() {
     if (recEmpty == null || recentsRoot == null || !(recEmpty.getParent() instanceof ViewGroup)) return;
     ViewGroup parent = (ViewGroup) recEmpty.getParent();
@@ -973,6 +1118,10 @@ public class LauncherSmallPanels {
     }
 
     @Override public void onBindViewHolder(@NonNull VH holder, int position) {
+      // 复用被上滑关闭过的 ViewHolder 时复位视图状态
+      holder.row.getRoot().setVisibility(View.VISIBLE);
+      holder.row.getRoot().setAlpha(1f);
+      holder.row.getRoot().setTranslationY(0f);
       RecentCard card = recentCards.get(position);
       int[] wh = scaledCardWH();
       float k = wh[1] / 800f;
@@ -1040,17 +1189,19 @@ public class LauncherSmallPanels {
         int pos = holder.getAdapterPosition();
         if (pos >= 0 && pos < recentCards.size()) {
           row.getRoot().animate().alpha(0f).setDuration(150L).withEndAction(() -> {
-            row.getRoot().setAlpha(1f);
+            row.getRoot().setVisibility(View.GONE); row.getRoot().setAlpha(0f);
             dismissCardAt(pos, card);
           }).start();
         }
       });
       row.getRoot().setOnClickListener(v -> launchApp(card.pkg, card.name));
+      row.cardPreviewFrame.setOnTouchListener((v, e) -> handleSwipeTouch(e, row.getRoot(), holder, card));
       row.cardSnapshot.setOnTouchListener((v, e) -> handleSwipeTouch(e, row.getRoot(), holder, card));
     }
 
     private float touchDownX, touchDownY;
     private boolean verticalDragging = false;
+    private boolean downRubberDragging = false;
     private boolean tapCandidate = false;
 
     private boolean handleSwipeTouch(MotionEvent e, View cardRoot, VH holder, RecentCard card) {
@@ -1058,19 +1209,34 @@ public class LauncherSmallPanels {
       switch (e.getActionMasked()) {
         case MotionEvent.ACTION_DOWN:
           touchDownX = e.getRawX(); touchDownY = e.getRawY();
-          verticalDragging = false; tapCandidate = true;
+          verticalDragging = false; downRubberDragging = false; tapCandidate = true;
           cardRoot.animate().cancel();
           return true;
         case MotionEvent.ACTION_MOVE:
           float dx = e.getRawX() - touchDownX, dy = e.getRawY() - touchDownY;
-          if (!verticalDragging && dy < -touchSlop && Math.abs(dy) > Math.abs(dx)) {
+          if (!verticalDragging && !downRubberDragging && dy < -touchSlop && Math.abs(dy) > Math.abs(dx)) {
             verticalDragging = true; tapCandidate = false;
+            if (cardRoot.getParent() != null) cardRoot.getParent().requestDisallowInterceptTouchEvent(true);
+          } else if (!verticalDragging && !downRubberDragging && dy > touchSlop && Math.abs(dy) > Math.abs(dx)) {
+            downRubberDragging = true; tapCandidate = false;
             if (cardRoot.getParent() != null) cardRoot.getParent().requestDisallowInterceptTouchEvent(true);
           }
           if (verticalDragging) { cardRoot.setTranslationY(Math.min(0f, dy)); return true; }
+          if (downRubberDragging) {
+            // 参考画布坐标下的指数阻尼，越往下滑阻力越大；松手弹回中间
+            float maxPull = dp(180);
+            cardRoot.setTranslationY(maxPull * (1f - (float) Math.exp(-Math.max(0f, dy) / homeScale / maxPull)));
+            return true;
+          }
           if (Math.abs(dx) > touchSlop && Math.abs(dx) > Math.abs(dy)) { tapCandidate = false; return false; }
           return true;
         case MotionEvent.ACTION_UP:
+          if (downRubberDragging) {
+            downRubberDragging = false;
+            cardRoot.animate().translationY(0f).setDuration(260L)
+              .setInterpolator(new OvershootInterpolator(1.2f)).start();
+            return true;
+          }
           if (verticalDragging) {
             float totalDy = e.getRawY() - touchDownY;
             verticalDragging = false;
@@ -1078,7 +1244,8 @@ public class LauncherSmallPanels {
               int pos = holder.getAdapterPosition();
               cardRoot.animate().translationY(totalDy - dp(160)).alpha(0f).setDuration(170L)
                 .withEndAction(() -> {
-                  cardRoot.setTranslationY(0f); cardRoot.setAlpha(1f);
+                  // 保持完全透明并先隐藏，避免 notifyItemRemoved 前卡片在中间闪现一帧
+                  cardRoot.setVisibility(View.GONE); cardRoot.setAlpha(0f);
                   if (pos >= 0 && pos < recentCards.size()) dismissCardAt(pos, card);
                 }).start();
             } else {
@@ -1089,7 +1256,7 @@ public class LauncherSmallPanels {
           if (tapCandidate) { launchApp(card.pkg, card.name); return true; }
           return false;
         case MotionEvent.ACTION_CANCEL:
-          verticalDragging = false; tapCandidate = false;
+          verticalDragging = false; downRubberDragging = false; tapCandidate = false;
           cardRoot.animate().translationY(0f).setDuration(160L).start();
           break;
       }

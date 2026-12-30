@@ -4,7 +4,9 @@
   android:id="@+id/root_frame"
   android:layout_width="match_parent"
   android:layout_height="match_parent"
-  android:background="@color/ui_bg">
+  android:background="@color/ui_bg"
+  android:focusable="true"
+  android:focusableInTouchMode="true">
 
   <LinearLayout
     android:layout_width="match_parent"
@@ -16,7 +18,7 @@
       android:layout_height="0dp"
       android:layout_weight="1">
 
-      <!-- 桌面页：标题 + 搜索 + 全部远端 APP 网格 -->
+      <!-- 桌面页：标题 + 状态图标 + 搜索栏 + 功能图标 同一行 + 全部远端 APP 网格 -->
       <LinearLayout
         android:id="@+id/desktop_layer"
         android:layout_width="match_parent"
@@ -24,94 +26,102 @@
         android:background="@color/ui_bg"
         android:orientation="vertical">
 
+        <!-- 桌面页顶部：默认单行标题+状态+功能按钮（含搜索按钮）；点击搜索展开全宽搜索栏 -->
         <LinearLayout
+          android:id="@+id/launcher_header_row"
           android:layout_width="match_parent"
           android:layout_height="wrap_content"
           android:gravity="center_vertical"
           android:orientation="horizontal"
-          android:paddingStart="18dp"
-          android:paddingTop="10dp"
+          android:paddingStart="14dp"
+          android:paddingTop="8dp"
           android:paddingEnd="10dp"
-          android:paddingBottom="4dp">
+          android:paddingBottom="6dp">
+
+          <TextView
+            android:id="@+id/launcher_title"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:maxWidth="160dp"
+            android:textColor="@color/ui_text"
+            android:textSize="19sp"
+            android:textStyle="bold"
+            tools:text="设备名" />
 
           <LinearLayout
-            android:layout_width="0dp"
+            android:id="@+id/device_status_bar"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:orientation="vertical">
+            android:layout_marginStart="8dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal" />
 
-            <LinearLayout
-              android:layout_width="match_parent"
-              android:layout_height="wrap_content"
-              android:gravity="center_vertical"
-              android:orientation="horizontal">
+          <View
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
 
-              <TextView
-                android:id="@+id/launcher_title"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:maxWidth="160dp"
-                android:textColor="@color/ui_text"
-                android:textSize="19sp"
-                android:textStyle="bold"
-                tools:text="设备名" />
-
-              <LinearLayout
-                android:id="@+id/device_status_bar"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal" />
-            </LinearLayout>
-
-          </LinearLayout>
+          <ImageView
+            android:id="@+id/launcher_search_btn"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_marginEnd="2dp"
+            android:contentDescription="@string/ui_launcher_search_hint"
+            android:padding="9dp"
+            android:src="@drawable/ui_ic_search"
+            android:tint="@color/ui_primary_text" />
 
           <ImageView
             android:id="@+id/vd_manage_btn"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
             android:layout_marginEnd="2dp"
             android:contentDescription="@string/ui_vd_mgr_btn"
-            android:padding="9dp"
+            android:padding="8dp"
             android:src="@drawable/ui_ic_extend"
             android:tint="@color/ui_primary_text" />
 
           <ImageView
             android:id="@+id/refresh_apps_btn"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
             android:contentDescription="@string/ui_console_refresh_apps"
-            android:padding="10dp"
+            android:padding="9dp"
             android:src="@drawable/ui_ic_refresh" />
         </LinearLayout>
 
+        <!-- 搜索态：全宽搜索栏（默认隐藏），点击顶部搜索按钮后展开并聚焦输入 -->
         <LinearLayout
+          android:id="@+id/launcher_search_bar"
           android:layout_width="match_parent"
-          android:layout_height="44dp"
-          android:layout_marginStart="16dp"
-          android:layout_marginTop="2dp"
-          android:layout_marginEnd="16dp"
+          android:layout_height="48dp"
+          android:layout_marginStart="12dp"
+          android:layout_marginTop="6dp"
+          android:layout_marginEnd="12dp"
           android:layout_marginBottom="4dp"
           android:background="@drawable/ui_input_search_bg"
           android:gravity="center_vertical"
           android:orientation="horizontal"
-          android:paddingStart="12dp"
-          android:paddingEnd="4dp">
+          android:paddingStart="6dp"
+          android:paddingEnd="4dp"
+          android:visibility="gone">
 
           <ImageView
-            android:layout_width="18dp"
-            android:layout_height="18dp"
-            android:src="@drawable/ui_ic_search"
+            android:id="@+id/launcher_search_back"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:contentDescription="@string/ui_panel_back"
+            android:padding="8dp"
+            android:src="@drawable/ui_ic_back"
             android:tint="@color/ui_text_secondary" />
 
           <EditText
             android:id="@+id/launcher_search"
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_marginStart="8dp"
+            android:layout_marginStart="6dp"
             android:layout_weight="1"
             android:background="@null"
             android:ellipsize="end"

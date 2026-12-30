@@ -628,12 +628,7 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     // - 桌面投屏（launcherHosted）：默认桌面扩展图标 ui_ic_extend；
     // - 桌面投屏前台正在某具体 APP 内（launcherUiState == S_APP）：显示该远端 App 的真实缓存图标，回到桌面主页即恢复默认图标。
     boolean isLauncherSession = inst != null && inst.launcherHosted;
-    boolean isSingleAppSession = !isLauncherSession && !isMirror
-      && (mode == top.saymzx.easycontrol.app.entity.CastMode.APP
-          || (inst != null && inst.startApp != null && !inst.startApp.isEmpty()
-              && mode != top.saymzx.easycontrol.app.entity.CastMode.EXTEND));
     boolean desktopInApp = false;
-    boolean singleAppIconReady = false;
     android.graphics.Bitmap cardAppBmp = null;
     if (isLauncherSession && cc != null
         && cc.launcherUiState == top.saymzx.easycontrol.app.client.view.LauncherSmallPanels.S_APP) {
@@ -647,20 +642,6 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
         lastActiveIconSig.put(instanceUuid, sig);
         android.util.Log.i("Easycontrol_active_card", "icon state " + sig);
       }
-    } else if (isSingleAppSession) {
-      String appPkg = (currentApp != null && !currentApp.isEmpty()) ? currentApp
-        : (inst != null && inst.startApp != null ? inst.startApp : "");
-      cardAppBmp = top.saymzx.easycontrol.app.helper.LauncherBridge.getCachedIconSync(inst, appPkg);
-      singleAppIconReady = cardAppBmp != null && !cardAppBmp.isRecycled();
-      if (!singleAppIconReady) {
-        cardAppBmp = null;
-        top.saymzx.easycontrol.app.helper.LauncherBridge.prefetchMissingIcon(inst, appPkg);
-      }
-      String sig = instanceUuid + "|singleApp|" + appPkg + "|icon=" + singleAppIconReady;
-      if (!sig.equals(lastActiveIconSig.get(instanceUuid))) {
-        lastActiveIconSig.put(instanceUuid, sig);
-        android.util.Log.i("Easycontrol_active_card", "icon state " + sig);
-      }
     } else {
       String sig = instanceUuid + "|" + (isLauncherSession ? "launcher_home" : (isMirror ? "mirror" : "other")) + "|ui=" + (cc != null ? cc.launcherUiState : -1);
       if (!sig.equals(lastActiveIconSig.get(instanceUuid))) {
@@ -668,7 +649,7 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
         android.util.Log.i("Easycontrol_active_card", "icon state " + sig);
       }
     }
-    boolean showRealAppIcon = desktopInApp || singleAppIconReady;
+    boolean showRealAppIcon = desktopInApp;
     android.view.ViewGroup.LayoutParams iconLp = sb.sessionIcon.getLayoutParams();
     if (showRealAppIcon) {
       sb.sessionLiveTag.setVisibility(View.GONE);

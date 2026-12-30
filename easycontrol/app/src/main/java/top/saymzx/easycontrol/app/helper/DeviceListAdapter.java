@@ -283,7 +283,7 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
 
     b.getRoot().setOnClickListener(v -> {
       if (sortMode) return;
-      openDesktopCast(device); // 点卡片与「桌面投屏」按钮均进入桌面投屏模式
+      openDesktopCast(device); // 点整张卡片：恢复上次的桌面投屏会话，未创建则新建
     });
     b.getRoot().setOnLongClickListener(v -> {
       if (sortMode) return true;
@@ -327,7 +327,7 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
     b.btnExtendIcon.setColorFilter(UiTheme.textSecondary(ctx));
 
     b.btnMirror.setOnClickListener(v -> launchMode(device, CastMode.MIRROR));
-    b.btnExtend.setOnClickListener(v -> { if (!sortMode) openDesktopCast(device); });
+    b.btnExtend.setOnClickListener(v -> { if (!sortMode) openNewDesktopCast(device); });
   }
 
   /** 桌面投屏入口：进入单块共享虚拟屏的本地启动器桌面模式（RemoteLauncherActivity）。 */
@@ -371,6 +371,39 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
     d.launcherOpenInSmall = true;
     top.saymzx.easycontrol.app.client.view.SmallView.openBootstrapWindow(d, lowSdk);
     if (lowSdk) return; // 已知不支持虚拟屏：只开本地列表小窗不建虚拟屏，点 APP 时弹框提示
+    Client.startDevice(d, null, activity);
+  }
+
+  /** 首页设备卡「桌面投屏」按钮：每次都新建一个桌面投屏会话（不恢复上次的窗口/Mini/小窗）。 */
+  private void openNewDesktopCast(Device device) {
+    Device fresh = AppData.dbHelper.getByUUID(device.uuid);
+    boolean openFull = fresh != null ? fresh.changeToFullOnConnect : device.changeToFullOnConnect;
+    String newKey = top.saymzx.easycontrol.app.scrcpy.VdHolderManager.LAUNCHER_VD_KEY
+      + "_" + java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+    if (openFull) {
+      Intent intent = new Intent(activity, RemoteLauncherActivity.class);
+      intent.putExtra("uuid", device.uuid);
+      intent.putExtra("forceNewSession", true);
+      intent.putExtra("launcherVdKey", newKey);
+      activity.startActivity(intent);
+      return;
+    }
+    // 未开启默认全屏：始终新建桌面小窗会话（与卡片点整张恢复上次的逻辑区分）
+    Integer cachedSdk = LauncherBridge.getCachedRemoteSdk(device);
+    boolean lowSdk = cachedSdk != null && cachedSdk > 0 && cachedSdk < 29;
+    Device d = device.clone(UUID.randomUUID().toString());
+    d.ephemeral = true;
+    d.castMode = CastMode.EXTEND;
+    d.launcherHosted = true;
+    d.startApp = "";
+    d.showNavBarOnConnect = true;
+    d.dragResize = false;
+    d.changeToFullOnConnect = false;
+    d.changeResolutionOnRunning = false;
+    d.launcherOpenInSmall = true;
+    d.launcherVdKey = newKey;
+    top.saymzx.easycontrol.app.client.view.SmallView.openBootstrapWindow(d, lowSdk);
+    if (lowSdk) return;
     Client.startDevice(d, null, activity);
   }
 

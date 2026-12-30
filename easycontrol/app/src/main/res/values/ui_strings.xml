@@ -328,9 +328,6 @@
   <string name="ui_console_load_apps">加载应用列表</string>
   <string name="ui_console_retry">重试</string>
   <string name="ui_console_install_title">安装应用到被控端</string>
-  <string name="ui_console_cfg_indep_on">已开启独立配置</string>
-  <string name="ui_console_cfg_dev_default">当前使用设备默认配置</string>
-  <string name="ui_console_cfg_action">独立配置</string>
   <string name="ui_console_fav_action">收藏应用</string>
   <string name="ui_console_unfav_action">取消收藏</string>
   <string name="ui_console_export_desc">将 APK 保存为文件</string>
@@ -349,8 +346,6 @@
   <string name="ui_panel_group_window">窗口模式</string>
   <string name="ui_panel_group_device">画面与设备</string>
   <string name="ui_panel_group_nav">导航与应用</string>
-  <string name="ui_panel_to_app">转单应用</string>
-  <string name="ui_panel_indep_small">独立小窗</string>
   <string name="ui_panel_mini">最小化</string>
   <string name="ui_panel_small_win">切换小窗</string>
   <string name="ui_panel_full_win">全屏</string>
@@ -366,11 +361,8 @@
   <string name="ui_panel_recents">最近任务</string>
   <string name="ui_panel_quick_switch">快速切换</string>
   <string name="ui_panel_close_menu">关闭菜单</string>
-  <string name="ui_panel_auto_rotate_on">自动旋转已开启</string>
-  <string name="ui_panel_auto_rotate_off">自动旋转已关闭</string>
   <string name="ui_float_more_tip">单击悬浮按钮展开控制菜单，按住可拖动位置</string>
   <string name="ui_panel_open_menu">控制菜单</string>
-  <string name="ui_panel_auto_rotate">自动旋转</string>
 
   <!-- P4 收尾：本机 IP 页与连接加载框 -->
   <string name="ui_ip_subtitle">查看本机局域网地址，点击任意项复制</string>
@@ -421,8 +413,6 @@
   <string name="ui_multi_selected_hint">已选 %1$d 个 · 点此完成</string>
   <string name="ui_multi_batch_export_done">批量导出完成：成功 %1$d/%2$d 个\n目录：%3$s</string>
   <string name="ui_multi_batch_install_done">批量安装完成：成功 %1$d 个，失败 %2$d 个</string>
-  <string name="ui_open_indep_small_win">用独立小窗打开</string>
-  <string name="ui_open_indep_small_win_desc">新建独立连接通道，优先用 APP 独立配置</string>
   <string name="ui_mem_summary_fmt">本屏 %1$s · 已用 %2$s · 总 %3$s</string>
   <string name="ui_mem_summary_fmt_compact">%1$s · %2$s · %3$s</string>
   <string name="ui_dev_st_wifi">WiFi</string>

@@ -21,7 +21,7 @@ import top.saymzx.easycontrol.app.ui.UiSegmentedControl;
 import top.saymzx.easycontrol.app.ui.UiTheme;
 
 /**
- * 投屏内 Soft UI 分组控制面板（对齐 docs/ui-prototype 11/12）：
+ * 投屏内 Soft UI 分组控制面板：
  * - 竖屏：头部状态点+设备/模式+键盘/关闭按钮、窗口模式 4 磁贴、画面与设备磁贴、「App 外观主题」快捷行、导航与应用。
  * - 横屏：紧凑右侧抽屉，顶部三段「窗口画面 / 设备性能 / 导航操控」切换组容器显隐，两列横向磁贴避免纵向溢出被裁。
  * - 保留镜像/非镜像菜单规则（镜像：返回/主页/最近任务/隐藏导航；扩展/单应用：返回/隐藏导航/快速切换）。
@@ -32,13 +32,11 @@ public class CastControlPanel {
   private static final int STYLE_DANGER = 2;
 
   public interface Listener {
-    void onToApp();
     void onMini();
     void onWindowSwitch();
     void onCloseCast();
     void onRotate();
     void onToggleNavBar();
-    void onToggleAutoRotate();
     void onPower();
     void onToggleLight();
     void onNavBack();
@@ -59,7 +57,6 @@ public class CastControlPanel {
 
   private final Context context;
   private final LinearLayout rootView;
-  private final TileRefs appTile;
   private ImageView kbToggleBtn;
   private final Device panelDevice;
   private final boolean fullMode;
@@ -81,24 +78,15 @@ public class CastControlPanel {
 
   private final TileRefs navBarTile;
   private final TileRefs lightTile;
-  private TileRefs autoRotateTile;
   private TileRefs quickSwitchTile;
   private LinearLayout groupNavBoxRef;
   private LinearLayout groupWinBoxRef, groupDevBoxRef, rowWinRef, rowDevRef, rowNavRef;
   private boolean navGroupHidden = false;
   private top.saymzx.easycontrol.app.ui.FrostedGlassDrawable menuGlass;
-  private TileRefs indepWinTile;
-  private Runnable indepWinAction;
 
   /** 按面板实例隐藏/显示「快速切换」磁贴（GONE 不占行内空间）；默认显示不影响其它宿主面板。 */
   public void setQuickSwitchTileVisible(boolean visible) {
     if (quickSwitchTile != null) quickSwitchTile.root.setVisibility(visible ? View.VISIBLE : View.GONE);
-    refreshAdaptiveWidth();
-  }
-
-  /** 按面板实例隐藏/显示「转单应用」磁贴（默认保持原样，不影响小窗等其它面板）。 */
-  public void setToAppTileVisible(boolean visible) {
-    if (appTile != null) appTile.root.setVisibility(visible ? View.VISIBLE : View.GONE);
     refreshAdaptiveWidth();
   }
 
@@ -107,15 +95,6 @@ public class CastControlPanel {
     navGroupHidden = !visible;
     if (groupNavBoxRef != null) groupNavBoxRef.setVisibility(visible ? View.VISIBLE : View.GONE);
     refreshAdaptiveWidth();
-  }
-
-  /** 按需展示窗口模式首枚「独立小窗」磁贴（桌面投屏启用），点击回调由宿主执行。 */
-  public void setIndepWindowAction(Runnable action) {
-    this.indepWinAction = action;
-    if (indepWinTile != null) {
-      indepWinTile.root.setVisibility(action != null ? View.VISIBLE : View.GONE);
-      refreshAdaptiveWidth();
-    }
   }
 
   /** 菜单背景切换为与悬浮导航胶囊同款普通毛玻璃（默认玻璃透明度 0.72），图标文字保持全清晰。 */
@@ -193,7 +172,7 @@ public class CastControlPanel {
       ? Math.min(UiTheme.dp(context, 366f), Math.round(dm.widthPixels * 0.48f))
       : Math.min(UiTheme.dp(context, 306f), Math.round(dm.widthPixels * 0.86f));
     rootView.setLayoutParams(new LinearLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT));
-    rootView.setPadding(0, UiTheme.dp(context, 6f), 0, UiTheme.dp(context, landscape ? 8f : 10f));
+    rootView.setPadding(0, UiTheme.dp(context, 12f), 0, UiTheme.dp(context, landscape ? 8f : 10f));
     rootView.setFocusable(false);
     rootView.setClickable(true);
 
@@ -265,17 +244,10 @@ public class CastControlPanel {
     }
     LinearLayout row1 = landscape ? addGridRow(groupWinBox) : addRow(groupWinBox, context);
     rowWinRef = row1;
-    indepWinTile = addTile(context, row1, R.drawable.ui_ic_to_app,
-      context.getString(R.string.ui_panel_indep_small), STYLE_NORMAL,
-      () -> { if (indepWinAction != null) indepWinAction.run(); });
-    indepWinTile.root.setVisibility(View.GONE);
-    // 竖屏顺序：独立小窗(按需显示) / 切换小窗 / 转单应用(镜像) / 最小化 Mini / 关闭投屏
+    // 窗口模式：切换小窗/切回全屏（按当前状态互换） / 最小化 Mini / 关闭投屏；全屏与小窗按钮及数量完全一致
     addTile(context, row1, fullMode ? R.drawable.ui_ic_small_win : R.drawable.ui_ic_full_win,
       context.getString(fullMode ? R.string.ui_panel_small_win : R.string.ui_panel_full_win),
       STYLE_NORMAL, listener::onWindowSwitch);
-    appTile = addTile(context, row1, R.drawable.ui_ic_to_app, context.getString(R.string.ui_panel_to_app),
-      STYLE_ACCENT, listener::onToApp);
-    appTile.root.setVisibility(isMirror ? View.VISIBLE : View.GONE);
     addTile(context, row1, R.drawable.ui_ic_minimize, context.getString(R.string.ui_panel_mini),
       STYLE_NORMAL, listener::onMini);
     addTile(context, row1, R.drawable.ui_ic_power, context.getString(R.string.ui_panel_close_cast),
@@ -293,12 +265,7 @@ public class CastControlPanel {
     rowDevRef = row2;
     addTile(context, row2, R.drawable.ui_ic_rotate, context.getString(R.string.ui_panel_rotate),
       STYLE_NORMAL, listener::onRotate);
-    if (fullMode) {
-      autoRotateTile = addTile(context, row2, R.drawable.ui_ic_auto_rotate, context.getString(R.string.ui_panel_auto_rotate),
-        STYLE_NORMAL, listener::onToggleAutoRotate);
-    } else {
-      autoRotateTile = null;
-    }
+    // 画面与设备：全屏与小窗按钮及数量完全一致（自动旋转切换已移除）
     addTile(context, row2, R.drawable.ui_ic_power, context.getString(R.string.ui_panel_power),
       STYLE_NORMAL, listener::onPower);
     lightTile = addTile(context, row2, R.drawable.ui_ic_sun, context.getString(R.string.ui_panel_light_off),
@@ -432,13 +399,6 @@ public class CastControlPanel {
 
   public View getRootView() { return rootView; }
 
-  public void setAutoRotateState(boolean enabled, Context context) {
-    if (autoRotateTile == null) return;
-    applyTileStyle(context, autoRotateTile, enabled ? STYLE_ACCENT : STYLE_NORMAL);
-    autoRotateTile.root.setContentDescription(
-      context.getString(enabled ? R.string.ui_panel_auto_rotate_on : R.string.ui_panel_auto_rotate_off));
-  }
-
   public void setNavBarState(boolean shown, Context context) {
     if (navBarTile == null) return;
     applyTileStyle(context, navBarTile, !shown ? STYLE_ACCENT : STYLE_NORMAL);
@@ -493,7 +453,7 @@ public class CastControlPanel {
     row.setOrientation(LinearLayout.HORIZONTAL);
     row.setGravity(Gravity.TOP);
     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-    lp.setMargins(UiTheme.dp(context, 6f), UiTheme.dp(context, 3f), UiTheme.dp(context, 6f), 0);
+    lp.setMargins(UiTheme.dp(context, 6f), UiTheme.dp(context, 5f), UiTheme.dp(context, 6f), 0);
     row.setLayoutParams(lp);
     parent.addView(row);
     return row;

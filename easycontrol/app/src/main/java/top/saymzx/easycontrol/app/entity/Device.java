@@ -113,6 +113,9 @@ public class Device {
   public boolean launcherHosted = false;
   // 瞬时运行标记（不入库）：配置未开启全屏启动时，桌面投屏会话连接成功后直接进 SmallView 小窗而非全屏 Activity
   public transient boolean launcherOpenInSmall = false;
+  // 独立桌面投屏的 holder 虚拟屏标识（transient 不写库）：为空走 LAUNCHER_VD_KEY 共享桌面屏；
+  // 点设备卡「桌面投屏」按钮新建的实例各自持有唯一 key，在新建的独立虚拟屏上运行，互不冲突
+  public transient String launcherVdKey = null;
   // 设备身份 id：同一设备可有多个投屏实例，每个实例 uuid 不同，但 originUuid 相同（不写数据库）
   public String originUuid = null;
 
@@ -211,6 +214,7 @@ public class Device {
     newDevice.castMode = castMode;
     newDevice.ephemeral = ephemeral;
     newDevice.launcherHosted = launcherHosted;
+    newDevice.launcherVdKey = launcherVdKey;
     newDevice.originUuid = getOriginUuid();
     return newDevice;
   }

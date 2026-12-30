@@ -274,43 +274,21 @@ public class ScrcpyStream {
       int dpi = device.ppi > 0 ? device.ppi
         : top.saymzx.easycontrol.app.helper.PublicTools.getScreenSize().densityDpi;
       boolean residentOk = false;
-      // 单应用模式（非拖拽自适应）：默认使用「驻留虚拟屏」。
-      // 虚拟屏由独立 holder 进程长期持有且分辨率/DPI 固定，断开时只停止镜像不销毁虚拟屏，游戏不回主屏、分辨率不变、绝不重启；
-      // 重连时用 display_id 直接镜像回原屏。若 holder 启动失败则优雅回退到 new_display 虚拟屏方案。
-      if (device.appResidentMinutes != 0
-          && device.castMode == top.saymzx.easycontrol.app.entity.CastMode.APP
-          && !singleApp.isEmpty() && !device.dragResize) {
-        try {
-          int rw = (device.customResolutionOnConnect && device.customResolutionWidth > 0) ? device.customResolutionWidth : 0;
-          int rh = (device.customResolutionOnConnect && device.customResolutionHeight > 0) ? device.customResolutionHeight : 0;
-          // -1 表示一直保留（不超时）；正整数表示分钟数；0 在上面的 if 条件已排除（走原 new_display 不驻留）
-          long idleMs = device.appResidentMinutes < 0 ? -1L : (long) device.appResidentMinutes * 60000L;
-          int vdId = top.saymzx.easycontrol.app.scrcpy.VdHolderManager.ensureResidentDisplay(
-            device, singleApp, rw, rh, dpi, packPath, idleMs, device.appResidentMaxCount);
-          cmd.append("display_id=").append(vdId).append(" ");
-          residentVdDisplayId = vdId;
-          residentOk = true;
-          android.util.Log.i("Easycontrol_stream", "single-app resident mode: pkg=" + singleApp + " display_id=" + vdId);
-        } catch (InterruptedException ie) {
-          Thread.currentThread().interrupt();
-          throw ie;
-        } catch (Exception e) {
-          android.util.Log.w("Easycontrol_stream", "resident vd failed, fallback to new_display: " + e, e);
-        }
-      }
-      // 桌面投屏（launcherHosted）：同样走独立 holder 驻留虚拟屏，关闭投屏仅断开 scrcpy 镜像不销毁虚拟屏，
+      // 桌面投屏（launcherHosted）：走独立 holder 驻留虚拟屏，关闭投屏仅断开 scrcpy 镜像不销毁虚拟屏，
       // 屏上的设置/应用继续留在该虚拟屏内运行；holder 空闲满 15 分钟未被镜像才 release 虚拟屏（届时任务才退回主屏）。
       if (!residentOk && device.launcherHosted && !device.dragResize) {
         try {
           int rw = (device.customResolutionOnConnect && device.customResolutionWidth > 0) ? device.customResolutionWidth : 0;
           int rh = (device.customResolutionOnConnect && device.customResolutionHeight > 0) ? device.customResolutionHeight : 0;
           long idleMs = 15L * 60L * 1000L; // 15 分钟空闲超时
+          String holderKey = (device.launcherVdKey != null && !device.launcherVdKey.isEmpty())
+            ? device.launcherVdKey : top.saymzx.easycontrol.app.scrcpy.VdHolderManager.LAUNCHER_VD_KEY;
           int vdId = top.saymzx.easycontrol.app.scrcpy.VdHolderManager.ensureResidentDisplay(
-            device, top.saymzx.easycontrol.app.scrcpy.VdHolderManager.LAUNCHER_VD_KEY, rw, rh, dpi, packPath, idleMs, 0);
+            device, holderKey, rw, rh, dpi, packPath, idleMs, 0);
           cmd.append("display_id=").append(vdId).append(" ");
           residentVdDisplayId = vdId;
           residentOk = true;
-          android.util.Log.i("Easycontrol_stream", "launcher resident mode: display_id=" + vdId + " idleTimeoutMs=" + idleMs);
+          android.util.Log.i("Easycontrol_stream", "launcher resident mode: key=" + holderKey + " display_id=" + vdId + " idleTimeoutMs=" + idleMs);
         } catch (InterruptedException ie) {
           Thread.currentThread().interrupt();
           throw ie;

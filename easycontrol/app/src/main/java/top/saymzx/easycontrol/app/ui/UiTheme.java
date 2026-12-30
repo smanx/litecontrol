@@ -17,7 +17,7 @@ import top.saymzx.easycontrol.app.R;
 import top.saymzx.easycontrol.app.entity.AppData;
 
 /**
- * 轻控 Soft UI 主题色与 Drawable 工具（对应 docs/ui-prototype 原型 --lc-* 令牌）。
+ * 轻控 Soft UI 主题色与 Drawable 工具。
  * 支持 App 内独立主题（自动 / 浅色 / 深色），与系统深色模式解耦；纯黑 OLED 可单独开启。
  */
 public final class UiTheme {

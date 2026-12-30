@@ -134,8 +134,6 @@ public final class AppStore {
     target.setVideoCodec(cfg.getVideoCodec());
     target.videoDecodeMode = cfg.videoDecodeMode;
     target.ppi = cfg.ppi;
-    target.appResidentMinutes = cfg.appResidentMinutes;
-    target.appResidentMaxCount = cfg.appResidentMaxCount;
     target.customResolutionOnConnect = cfg.customResolutionOnConnect;
     target.customResolutionWidth = cfg.customResolutionWidth;
     target.customResolutionHeight = cfg.customResolutionHeight;

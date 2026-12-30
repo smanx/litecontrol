@@ -357,14 +357,6 @@ public final class RemoteAppAdmin {
         });
     }
 
-    // 用独立小窗打开：不复用当前会话，全新独立连接通道；优先 APP 独立配置，无则设备默认配置
-    UiMenuRows.addAction(rows, R.drawable.ui_ic_small_win, false,
-      activity.getString(R.string.ui_open_indep_small_win), activity.getString(R.string.ui_open_indep_small_win_desc),
-      false, false, () -> {
-        sheet.dismiss();
-        openInIndependentSmallWindow(activity, device, pkg, appName);
-      });
-
     UiMenuRows.addAction(rows, R.drawable.ui_ic_star, false,
       activity.getString(fav ? R.string.cast_unfavorite : R.string.cast_favorite), null, false, false, () -> {
         sheet.dismiss();
@@ -377,28 +369,6 @@ public final class RemoteAppAdmin {
         activity.getString(R.string.ui_multi_select_mode), null, false, false, () -> {
           sheet.dismiss();
           onMultiSelect.run();
-        });
-    }
-
-    UiMenuRows.addAction(rows, R.drawable.ui_ic_edit, false,
-      activity.getString(R.string.ui_console_cfg_action),
-      activity.getString(hasCfg ? R.string.ui_console_cfg_indep_on : R.string.ui_console_cfg_dev_default),
-      false, true, () -> {
-        sheet.dismiss();
-        Intent intent = new Intent(activity, DeviceDetailActivity.class);
-        intent.putExtra("uuid", storeUuid);
-        intent.putExtra("configPkg", pkg);
-        intent.putExtra("configName", appName);
-        activity.startActivity(intent);
-      });
-
-    if (hasCfg) {
-      UiMenuRows.addAction(rows, R.drawable.ui_ic_restore, false,
-        activity.getString(R.string.cast_reset_config), null, false, false, () -> {
-          sheet.dismiss();
-          AppStore.removeConfig(storeUuid, pkg);
-          Toast.makeText(activity, R.string.toast_success, Toast.LENGTH_SHORT).show();
-          if (onChanged != null) onChanged.run();
         });
     }
 
@@ -568,53 +538,6 @@ public final class RemoteAppAdmin {
       }
     }
     new Step().run(0);
-  }
-
-  private static int indepOpenSeq = 0;
-
-  public static void openInIndependentSmallWindow(Activity activity, Device device, String pkg, String appName) {
-    try {
-      String originUuid = device.getOriginUuid();
-      // 设备默认配置以数据库完整设备配置为准（不受当前会话运行时临时字段影响）
-      Device baseDev = AppData.dbHelper != null ? AppData.dbHelper.getByUUID(originUuid) : null;
-      if (baseDev == null) baseDev = device;
-      Device tempDevice = baseDev.clone(java.util.UUID.randomUUID().toString()); // 全新 uuid = 全新独立通道/实例
-
-      // 优先应用 APP 独立配置；无独立配置时 applyConfig(null) 不改写，自然使用设备默认配置
-      Device cfg = AppStore.getConfig(originUuid, pkg);
-      AppStore.applyConfig(tempDevice, cfg);
-
-      tempDevice.ephemeral = true;
-      tempDevice.launcherHosted = false; // 独立的普通单应用视频小窗（不带桌面列表覆盖层）
-      tempDevice.changeToFullOnConnect = false; // 固定以独立小窗打开，不抢全屏
-      tempDevice.castMode = CastMode.APP;
-      // 强制每次新建全新独立虚拟屏（new_display 随会话断开自动回收），不走共享驻留池 lc:<pkg>（避免复用旧屏导致卡顿黑屏或残留）
-      tempDevice.appResidentMinutes = 0;
-      tempDevice.startApp = pkg;
-      tempDevice.showNavBarOnConnect = true;
-      tempDevice.name = (appName != null && !appName.isEmpty()) ? appName : pkg;
-
-      // 错开窗口落点：每次独立打开再递增偏移并循环回绕，避免多个独立小窗完全叠在一起
-      android.util.DisplayMetrics dm = top.saymzx.easycontrol.app.helper.PublicTools.getScreenSize();
-      int step = PublicTools.dp2px(32f);
-      int shift = step * (1 + (indepOpenSeq++ % 4));
-      int approxW = Math.min(dm.widthPixels / 2, PublicTools.dp2px(280f));
-      int approxH = Math.min(dm.heightPixels / 2, PublicTools.dp2px(420f));
-      int margin = PublicTools.dp2px(12f);
-      int maxX = Math.max(margin, dm.widthPixels - approxW - margin);
-      int maxY = Math.max(margin, dm.heightPixels - approxH - margin);
-      int nx = tempDevice.smallX + shift, ny = tempDevice.smallY + shift;
-      if (nx > maxX) nx = Math.max(margin, tempDevice.smallX - shift);
-      if (ny > maxY) ny = Math.max(margin, tempDevice.smallY - shift);
-      tempDevice.smallX = Math.max(margin, Math.min(maxX, nx));
-      tempDevice.smallY = Math.max(margin, Math.min(maxY, ny));
-
-      android.app.Activity host = (activity != null && !activity.isFinishing() && !activity.isDestroyed())
-        ? activity : AppData.mainActivity;
-      Client.startDevice(tempDevice, null, host);
-    } catch (Exception e) {
-      Toast.makeText(activity, R.string.toast_virtual_display_fail, Toast.LENGTH_LONG).show();
-    }
   }
 
   private static void exportApk(Activity activity, Device device, String pkg) {

@@ -26,9 +26,8 @@ import top.saymzx.easycontrol.app.databinding.UiActionRowBinding;
 import top.saymzx.easycontrol.app.entity.AppData;
 import top.saymzx.easycontrol.app.entity.Device;
 import top.saymzx.easycontrol.app.entity.MyInterface;
-import top.saymzx.easycontrol.app.helper.AppStore;
-import top.saymzx.easycontrol.app.helper.MyBroadcastReceiver;
 import top.saymzx.easycontrol.app.helper.PublicTools;
+import top.saymzx.easycontrol.app.helper.MyBroadcastReceiver;
 import top.saymzx.easycontrol.app.helper.ViewTools;
 import top.saymzx.easycontrol.app.ui.ChoicePicker;
 import top.saymzx.easycontrol.app.ui.LanScanner;
@@ -55,9 +54,6 @@ public class DeviceDetailActivity extends top.saymzx.easycontrol.app.ui.LcActivi
   private ActivityDeviceDetailBinding b;
   private boolean isNew;
   private Device device;
-  // APP 独立配置模式：非空表示为该包名的 APP 配置（复用本界面，保存写 AppStore）
-  private String configPkg = null;
-  private String configName = null;
 
   private final List<View> pages = new ArrayList<>();
   private UiSegmentedControl segmentControl;
@@ -72,7 +68,7 @@ public class DeviceDetailActivity extends top.saymzx.easycontrol.app.ui.LcActivi
   private TextView adbKbDetailText;
   private boolean adbKbRowInstalling = false;
   private SettingInputRow widthInput, heightInput, ppiInput;
-  private SettingInputRow connectDelayInput, closeDelayInput, residentMinutesInput, residentMaxInput;
+  private SettingInputRow connectDelayInput, closeDelayInput;
   private String savedSnapshot = "";
   private boolean lastDirtyUiState = false;
   private final android.os.Handler dirtyHandler = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -110,19 +106,10 @@ public class DeviceDetailActivity extends top.saymzx.easycontrol.app.ui.LcActivi
       device = AppData.dbHelper.getByUUID(uuid);
       if (device == null) { finish(); return; }
     }
-    configPkg = getIntent().getStringExtra("configPkg");
-    configName = getIntent().getStringExtra("configName");
-    if (configPkg != null && !configPkg.isEmpty()) {
-      Device cfg = AppStore.getConfig(device.uuid, configPkg);
-      if (cfg != null) applyConfig(device, cfg);
-      device.startApp = configPkg;
-    } else {
-      configPkg = null;
-    }
 
     drawTopBarAndTabs();
     drawPages();
-    b.saveButton.setText(configPkg != null ? R.string.cast_save_config : R.string.ui_save_config);
+    b.saveButton.setText(R.string.ui_save_config);
     UiButtons.applyStyle(b.saveButton, UiButtons.PRIMARY);
     b.saveButton.setTextSize(14.5f);
     b.saveButton.setOnClickListener(v -> saveConfig());
@@ -331,7 +318,7 @@ public class DeviceDetailActivity extends top.saymzx.easycontrol.app.ui.LcActivi
       .append('|').append(device.wakeOnCloseAdb).append('|').append(device.sleepOnCloseAdb)
       .append('|').append(device.lockOnCloseAdb).append('|').append(device.unlockOnCloseAdb)
       .append('|').append(device.reconnectOnClose);
-    for (SettingInputRow r : new SettingInputRow[]{widthInput, heightInput, ppiInput, connectDelayInput, closeDelayInput, residentMinutesInput, residentMaxInput, nameInput, addressInput, portInput}) {
+    for (SettingInputRow r : new SettingInputRow[]{widthInput, heightInput, ppiInput, connectDelayInput, closeDelayInput, nameInput, addressInput, portInput}) {
       sb.append('|').append(r != null ? r.getText().trim() : "");
     }
     return sb.toString();
@@ -372,31 +359,14 @@ public class DeviceDetailActivity extends top.saymzx.easycontrol.app.ui.LcActivi
     Toast.makeText(this, R.string.ui_defaults_toast, Toast.LENGTH_SHORT).show();
   }
 
-  private boolean isAppMode() { return configPkg != null; }
-
-  private String cleanConfigName() {
-    String s = configName == null ? "" : configName;
-    int p = s.indexOf("  (");
-    if (p > 0) s = s.substring(0, p);
-    int q = s.indexOf("  [");
-    if (q > 0) s = s.substring(0, q);
-    s = s.trim();
-    return s.isEmpty() ? configPkg : s;
-  }
-
   private void drawTopBarAndTabs() {
     topBar = new UiTopBar(this);
     topBar.setBackVisible(true);
     topBar.setOnBackClickListener(v -> finish());
-    if (isAppMode()) {
-      topBar.setTitle(cleanConfigName());
-      topBar.setSubtitle(getString(R.string.ui_cfg_sub_app, configPkg));
-    } else {
-      topBar.setTitle(getString(R.string.ui_detail_title));
-      topBar.setSubtitle((isNew ? getString(R.string.ui_cfg_title_new) : device.name) + " · " + getString(R.string.ui_detail_sub_suffix));
-      if (!isNew) {
-        topBar.addTextAction(getString(R.string.ui_restore_default), false, v -> restoreDefaults());
-      }
+    topBar.setTitle(getString(R.string.ui_detail_title));
+    topBar.setSubtitle((isNew ? getString(R.string.ui_cfg_title_new) : device.name) + " · " + getString(R.string.ui_detail_sub_suffix));
+    if (!isNew) {
+      topBar.addTextAction(getString(R.string.ui_restore_default), false, v -> restoreDefaults());
     }
     b.topBarContainer.addView(topBar);
 
@@ -446,7 +416,7 @@ public class DeviceDetailActivity extends top.saymzx.easycontrol.app.ui.LcActivi
 
   // ===== Tab 0：基础与行为 =====
   private void buildBasicTab(LinearLayout page) {
-    if (!isAppMode()) {
+    {
       UiCardGroup identity = addSection(page, getString(R.string.ui_cfg_identity), R.drawable.ui_ic_settings);
       nameInput = new SettingInputRow(this)
         .setTitle(getString(R.string.device_name))
@@ -493,10 +463,8 @@ public class DeviceDetailActivity extends top.saymzx.easycontrol.app.ui.LcActivi
     // 「全屏挂起为 Mini 栏」开关已随全屏切后台自动挂起功能一并移除，保留字段兼容数据库/配置导入导出
     addSwitch(runtime, R.string.device_mini_timeout_on_running, R.string.device_mini_timeout_on_running_detail,
       device.miniTimeoutOnRunning, v -> device.miniTimeoutOnRunning = v);
-    if (!isAppMode()) {
-      addSwitch(runtime, R.string.device_connect_on_start, R.string.device_connect_on_start_detail,
-        device.connectOnStart, v -> device.connectOnStart = v);
-    }
+    addSwitch(runtime, R.string.device_connect_on_start, R.string.device_connect_on_start_detail,
+      device.connectOnStart, v -> device.connectOnStart = v);
   }
 
   // ===== Tab 1：投屏与画质 =====
@@ -724,22 +692,6 @@ public class DeviceDetailActivity extends top.saymzx.easycontrol.app.ui.LcActivi
     btnRow.addView(clearBtn);
     customRes.addRow(btnRow);
 
-    residentMinutesInput = new SettingInputRow(this)
-      .setTitle(getString(R.string.device_resident_minutes))
-      .numeric(false)
-      .setHint("15")
-      .setSuffix(getString(R.string.device_resident_minutes_unit))
-      .setHelper(getString(R.string.device_resident_minutes_hint))
-      .setText(String.valueOf(device.appResidentMinutes));
-    customRes.addRow(residentMinutesInput);
-    residentMaxInput = new SettingInputRow(this)
-      .setTitle(getString(R.string.device_resident_max))
-      .numeric(false)
-      .setHint("3")
-      .setSuffix(getString(R.string.device_resident_max_unit))
-      .setHelper(getString(R.string.device_resident_max_hint))
-      .setText(String.valueOf(device.appResidentMaxCount));
-    customRes.addRow(residentMaxInput);
   }
 
   // ===== Tab 2：电源操作（ADB，互斥组改为单选卡） =====
@@ -1041,7 +993,6 @@ public class DeviceDetailActivity extends top.saymzx.easycontrol.app.ui.LcActivi
     d.videoDecodeMode = cfg.videoDecodeMode;
     d.customResolutionOnConnect = cfg.customResolutionOnConnect;
     d.customResolutionWidth = cfg.customResolutionWidth; d.customResolutionHeight = cfg.customResolutionHeight;
-    d.appResidentMinutes = cfg.appResidentMinutes; d.appResidentMaxCount = cfg.appResidentMaxCount;
     d.isAudio = cfg.isAudio; d.listenClip = cfg.listenClip;
     d.wakeOnConnect = cfg.wakeOnConnect; d.lightOffOnConnect = cfg.lightOffOnConnect;
     d.showNavBarOnConnect = cfg.showNavBarOnConnect; d.changeToFullOnConnect = cfg.changeToFullOnConnect;
@@ -1121,33 +1072,31 @@ public class DeviceDetailActivity extends top.saymzx.easycontrol.app.ui.LcActivi
 
   private void saveConfig() {
     hideKeyboard();
-    if (!isAppMode()) {
-      String name = nameInput.getText().trim();
-      if (name.isEmpty() && isNew && addressInput != null) name = addressInput.getText().trim();
-      if (name.isEmpty() || "----".equals(name)) {
-        failOn(0, nameInput, getString(R.string.ui_err_name_required));
+    String name = nameInput.getText().trim();
+    if (name.isEmpty() && isNew && addressInput != null) name = addressInput.getText().trim();
+    if (name.isEmpty() || "----".equals(name)) {
+      failOn(0, nameInput, getString(R.string.ui_err_name_required));
+      return;
+    }
+    if (!device.isLinkDevice() && addressInput != null) {
+      String address = addressInput.getText().trim();
+      if (address.isEmpty()) {
+        failOn(0, addressInput, getString(R.string.ui_address_error));
         return;
       }
-      if (!device.isLinkDevice() && addressInput != null) {
-        String address = addressInput.getText().trim();
-        if (address.isEmpty()) {
-          failOn(0, addressInput, getString(R.string.ui_address_error));
-          return;
-        }
-        String portStr = portInput.getText().trim();
-        int port;
-        try { port = Integer.parseInt(portStr); } catch (Exception e) { port = -1; }
-        if (port < 1 || port > 65535) {
-          failOn(0, portInput, getString(R.string.ui_port_error));
-          return;
-        }
-        device.address = address;
-        device.adbPort = port;
-      } else {
-        device.address = device.uuid;
+      String portStr = portInput.getText().trim();
+      int port;
+      try { port = Integer.parseInt(portStr); } catch (Exception e) { port = -1; }
+      if (port < 1 || port > 65535) {
+        failOn(0, portInput, getString(R.string.ui_port_error));
+        return;
       }
-      device.name = name;
+      device.address = address;
+      device.adbPort = port;
+    } else {
+      device.address = device.uuid;
     }
+    device.name = name;
 
     // PPI：空=0（跟随本机 PPI），非法或负数给行内错误提示
     String ppiStr = ppiInput.getText().trim();
@@ -1177,25 +1126,6 @@ public class DeviceDetailActivity extends top.saymzx.easycontrol.app.ui.LcActivi
     device.customResolutionOnConnect = w > 0 && h > 0;
     device.connectOpDelay = parseDelay(connectDelayInput.getText().trim());
     device.closeDelay = parseDelay(closeDelayInput.getText().trim());
-
-    // 单应用驻留参数：驻留分钟允许 -1（一直保留）或 >=0 整数（0=不驻留）；最大数量允许 >=0 整数（0=不限）
-    int resMinutes;
-    try { resMinutes = Integer.parseInt(residentMinutesInput.getText().trim()); }
-    catch (Exception e) { failOn(1, residentMinutesInput, getString(R.string.toast_config)); return; }
-    if (resMinutes < -1 || resMinutes > 10080) { failOn(1, residentMinutesInput, getString(R.string.toast_config)); return; }
-    int resMax;
-    try { resMax = Integer.parseInt(residentMaxInput.getText().trim()); }
-    catch (Exception e) { failOn(1, residentMaxInput, getString(R.string.toast_config)); return; }
-    if (resMax < 0 || resMax > 100) { failOn(1, residentMaxInput, getString(R.string.toast_config)); return; }
-    device.appResidentMinutes = resMinutes;
-    device.appResidentMaxCount = resMax;
-
-    if (isAppMode()) {
-      AppStore.saveConfig(device.uuid, configPkg, device);
-      Toast.makeText(this, R.string.toast_success, Toast.LENGTH_SHORT).show();
-      finish();
-      return;
-    }
 
     if (isNew) AppData.dbHelper.insert(device);
     else AppData.dbHelper.update(device);

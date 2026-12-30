@@ -343,9 +343,8 @@ public class SmallView extends ViewOutlineProvider {
       smallView.textureViewLayout.setLayoutParams(tlp);
     }
     updateTitleBarText();
-    boolean hideNavApps = !Objects.equals(device.startApp, "") && !device.launcherHosted;
-    smallView.navHome.setVisibility(hideNavApps ? View.GONE : View.VISIBLE);
-    smallView.navRecents.setVisibility(hideNavApps ? View.GONE : View.VISIBLE);
+    smallView.navHome.setVisibility(View.VISIBLE);
+    smallView.navRecents.setVisibility(View.VISIBLE);
     // 顶部已是内嵌标题栏，不再给画面上方留外挂横条的 25dp 空白 padding
     smallView.textureViewLayout.setPadding(0, 0, 0, 0);
     smallView.barView.setVisibility(View.GONE);
@@ -643,12 +642,6 @@ public class SmallView extends ViewOutlineProvider {
 
   private void buildControlPanel() {
     controlPanel = new CastControlPanel(menuContext, device, false, new CastControlPanel.Listener() {
-      @Override public void onToApp() {
-        if (clientController == null) { hideMenu(); return; }
-        clientController.handleAction("changeToApp", null, 0);
-        hideMenu();
-      }
-
       @Override public void onMini() {
         hideMenu();
         if (clientController == null) return;
@@ -686,10 +679,6 @@ public class SmallView extends ViewOutlineProvider {
       @Override public void onToggleNavBar() {
         // 与全屏一致：菜单里的隐藏导航不影响悬浮胶囊本身，保持常驻可见
         setNavBarHide(true);
-      }
-
-      @Override public void onToggleAutoRotate() {
-        // 小窗菜单不显示自动旋转项
       }
 
       @Override public void onPower() {
@@ -1058,9 +1047,9 @@ public class SmallView extends ViewOutlineProvider {
     smallView.navBar.setVisibility(View.GONE);
     int bodyW = smallView.body.getWidth();
     int padH = UiTheme.dp(ctx, 5f);
-    // 独立应用小窗（非桌面 launcherHosted）在胶囊最右侧显示快速切换按钮；桌面小窗保持原 5 键
-    smallView.navQuickSwitch.setVisibility(device != null && !device.launcherHosted ? View.VISIBLE : View.GONE);
-    View[] btns = {smallView.navHide, smallView.navBack, smallView.navHome, smallView.navRecents, smallView.navMenu, smallView.navQuickSwitch};
+    // 镜像/单应用小窗胶囊不再显示快速切换按钮（需求移除），保持默认 GONE；桌面小窗保持原 5 键
+    smallView.navQuickSwitch.setVisibility(View.GONE);
+    View[] btns = {smallView.navHide, smallView.navBack, smallView.navHome, smallView.navRecents, smallView.navMenu};
     int visCount = 0;
     for (View b : btns) if (b.getVisibility() == View.VISIBLE) visCount++;
     visCount = Math.max(1, visCount);
@@ -1313,13 +1302,16 @@ public class SmallView extends ViewOutlineProvider {
       }
     }
 
-    // 细横线句柄水平居中悬浮在画面上方（与 body 顶边对齐）
+    // 细横线句柄水平居中悬浮在画面上方（与 body 顶边对齐）；
+    // 小窗缩到很小时 bodyW 可能小于 bar_line 默认 120dp，此时同步收缩横条宽度，避免 (bodyW-lineW)/2 变负被钳成 0 导致横条偏左不居中
     if (smallView.barLine.getVisibility() == View.VISIBLE) {
       FrameLayout.LayoutParams lineLp = (FrameLayout.LayoutParams) smallView.barLine.getLayoutParams();
-      int lineW = smallView.barLine.getWidth() > 0 ? smallView.barLine.getWidth() : UiTheme.dp(AppData.applicationContext, 120f);
-      int newLineLeft = bodyLeft + Math.max(0, (bodyW - lineW) / 2);
+      int maxLineW = UiTheme.dp(AppData.applicationContext, 120f);
+      int lineW = Math.max(1, Math.min(maxLineW, bodyW));
+      int newLineLeft = bodyLeft + (bodyW - lineW) / 2;
       int newLineTop = Math.max(0, bodyTop);
-      if (lineLp.leftMargin != newLineLeft || lineLp.topMargin != newLineTop) {
+      if (lineLp.width != lineW || lineLp.leftMargin != newLineLeft || lineLp.topMargin != newLineTop) {
+        lineLp.width = lineW;
         lineLp.leftMargin = newLineLeft;
         lineLp.topMargin = newLineTop;
         smallView.barLine.setLayoutParams(lineLp);
@@ -1559,7 +1551,7 @@ public class SmallView extends ViewOutlineProvider {
     return isShow;
   }
 
-  // 当前小窗在屏幕上的位置与尺寸（用于最小化到悬浮按钮时决定吸附/停留位置）
+  // 当前小窗在屏幕上的位置与尺寸
   public int[] getWindowRect() {
     int w = smallView.getRoot().getWidth();
     int h = smallView.getRoot().getHeight();

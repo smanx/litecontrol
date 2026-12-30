@@ -30,7 +30,6 @@ import java.util.regex.Pattern;
 import top.saymzx.easycontrol.app.R;
 import top.saymzx.easycontrol.app.client.Client;
 import top.saymzx.easycontrol.app.client.view.FullActivity;
-import top.saymzx.easycontrol.app.client.view.MiniView;
 import top.saymzx.easycontrol.app.client.view.SmallView;
 import top.saymzx.easycontrol.app.entity.AppData;
 import top.saymzx.easycontrol.app.scrcpy.VideoStats;
@@ -110,7 +109,6 @@ public class ClientController implements SurfaceHolder.Callback {
   }
 
   private SmallView smallView;
-  private MiniView miniView;
   private FullActivity fullView;
   // 远端启动器全屏宿主（launcherHosted 会话专用）：切到小窗/Mini 时只隐藏 Activity 保留会话
   private volatile top.saymzx.easycontrol.app.client.view.RemoteLauncherActivity launcherFullView;
@@ -246,9 +244,6 @@ public class ClientController implements SurfaceHolder.Callback {
           break;
         case "changeToMini":
           changeToMini(byteBuffer);
-          break;
-        case "changeToApp":
-          changeToApp();
           break;
         case "buttonPower":
           clientStream.writeToMain(ControlPacket.createPowerKeyEvent());
@@ -545,7 +540,7 @@ public class ClientController implements SurfaceHolder.Callback {
   private synchronized void changeToSmall() {
     // 先检查悬浮窗权限：无权限时不 hide() 销毁当前画面、不重建闪屏，直接弹 Soft UI 权限引导抽屉
     if (noFloatPermission()) {
-      promptFloatPermission(2);
+      promptFloatPermission();
       return;
     }
     viewMode = 2;
@@ -556,31 +551,25 @@ public class ClientController implements SurfaceHolder.Callback {
   }
 
   private synchronized void changeToMini(ByteBuffer byteBuffer) {
-    if (noFloatPermission()) {
-      promptFloatPermission(1);
-      return;
-    }
+    // 最小化不再显示任何桌面悬浮按钮，也不靠边吸附：
+    // 仅隐藏全部投屏视图、保留后台会话，统一由主页「正在投屏」卡片管理（返回画面 / 关闭）
     viewMode = 1;
-    // 从小窗最小化时记录小窗当前位置，供悬浮按钮决定吸附边缘还是停留在中间
-    int[] sourceRect = (smallView != null && smallView.isShow()) ? smallView.getWindowRect() : null;
     hide();
-    if (miniView == null) miniView = new MiniView(device.uuid);
-    AppData.uiHandler.post(() -> miniView.show(byteBuffer, sourceRect));
   }
 
   /**
    * 缺悬浮窗权限时的小窗/最小化统一流程：
    * - 当前没有存活的全屏视图（如默认小窗启动/重连）：先落全屏播放保证视频管线（Surface）正常启动；
    * - 已经在全屏中：保持当前 FullActivity 不动（不 hide、不重建、不闪屏）；
-   * - 在恢复态 Activity 上弹权限引导抽屉，授权后自动执行目标切换（changeToSmall / changeToMini）。
+   * - 在恢复态 Activity 上弹权限引导抽屉，授权后自动执行目标切换（changeToSmall）。
    */
-  private void promptFloatPermission(int targetMode) {
+  private void promptFloatPermission() {
     if (top.saymzx.easycontrol.app.ui.FloatPermissionHelper.isPromptOrAwaiting()) return;
     boolean hasAliveFull = fullView != null && !fullView.isFinishing() && !fullView.isDestroyed();
     if (!hasAliveFull) {
       changeToFull();
     }
-    final String scene = !hasAliveFull && targetMode == 2 ? "launch" : (targetMode == 1 ? "mini" : "switch");
+    final String scene = !hasAliveFull ? "launch" : "switch";
     final Runnable[] pollShow = new Runnable[1];
     final int[] attempts = {0};
     pollShow[0] = new Runnable() {
@@ -589,7 +578,7 @@ public class ClientController implements SurfaceHolder.Callback {
         android.app.Activity act = top.saymzx.easycontrol.app.ui.LcActivity.getCurrentResumedActivity();
         if (act != null && (fullView == null || fullView.isFinishing() || act == fullView || attempts[0] >= 6)) {
           top.saymzx.easycontrol.app.ui.FloatPermissionHelper.showIfNeeded(act, scene, () ->
-            handleAction(targetMode == 1 ? "changeToMini" : "changeToSmall", null, 0));
+            handleAction("changeToSmall", null, 0));
           return;
         }
         if (++attempts[0] < 14) AppData.uiHandler.postDelayed(pollShow[0], 350L);
@@ -608,106 +597,9 @@ public class ClientController implements SurfaceHolder.Callback {
     }
   }
 
-  private synchronized void changeToApp() throws Exception {
-    if (noFloatPermission()) {
-      PublicTools.logToast("controller", AppData.applicationContext.getString(R.string.toast_float_per), true);
-      return;
-    }
-    // 1. 解析被控前台应用包名：直接解析 dumpsys 文本（不用 shell 管道 grep），兼容 mCurrentFocus 与 mFocusedWindow / mFocusedApp
-    String output = "";
-    try { output = clientStream.runShell("dumpsys window"); } catch (Exception ignored) {}
-    String pkg = firstAppPkgFromMatches(output, "mCurrentFocus=Window\\{[^}]*?\\s([a-zA-Z0-9_.]+)/[^}\\s]+");
-    if (pkg == null) pkg = firstAppPkgFromMatches(output, "mFocusedWindow=Window\\{[^}]*?\\s([a-zA-Z0-9_.]+)/[^}\\s]+");
-    if (pkg == null) pkg = firstAppPkgFromMatches(output, "mFocusedApp=ActivityRecord\\{[^}]*?\\s([a-zA-Z0-9_.]+)/[^}\\s]+");
-
-    if (pkg != null) {
-      launchSingleAppSmallWindow(pkg, null);
-    } else {
-      // 前台是锁屏/通知栏(NotificationShade)/空焦点等无明确可启动包名：弹应用选择抽屉（overlayWindow=true 在全屏/小窗上均可弹出）
-      AppData.uiHandler.post(() -> {
-        try {
-          android.app.Activity act = (fullView != null && !fullView.isFinishing() && !fullView.isDestroyed())
-            ? fullView : AppData.mainActivity;
-          android.content.Context ctx = act != null ? act : top.saymzx.easycontrol.app.ui.UiTheme.wrapContext(AppData.applicationContext);
-          boolean ow = act == null;
-          top.saymzx.easycontrol.app.client.view.QuickSwitchAppDialog.show(ctx, device, ow, (selPkg, selName) -> {
-            if (selPkg != null && !selPkg.isEmpty()) {
-              AppData.uiHandler.post(() -> launchSingleAppSmallWindow(selPkg, selName));
-            }
-          });
-        } catch (Exception e) {
-          PublicTools.logToast("controller", AppData.applicationContext.getString(R.string.toast_virtual_display_fail), true);
-        }
-      });
-    }
-  }
-
-  private static String firstAppPkgFromMatches(String output, String regex) {
-    if (output == null || output.isEmpty()) return null;
-    Matcher m = Pattern.compile(regex).matcher(output);
-    while (m.find()) {
-      String cand = m.group(1);
-      // 排除锁屏/systemui 窗口包名（单应用虚拟屏直接拉 SystemUI 无意义且易失败）
-      if (cand != null && !cand.isEmpty() && !"com.android.systemui".equals(cand)) return cand;
-    }
-    return null;
-  }
-
-  /** 新开一个独立单应用实例并固定以小窗（SmallView）呈现；原镜像会话（无论全屏或小窗）对象、Surface、视图状态全部保持不变。 */
-  private void launchSingleAppSmallWindow(String pkg, String nameHint) {
-    if (closed || pkg == null || pkg.isEmpty()) return;
-    Device tempDevice = device.clone(String.valueOf(UUID.randomUUID()));
-    tempDevice.ephemeral = true;
-    tempDevice.startApp = pkg;
-    // 该 APP 有独立配置就用它，否则沿用当前设备配置（clone 已经是设备配置）
-    top.saymzx.easycontrol.app.helper.AppStore.applyConfig(tempDevice,
-      top.saymzx.easycontrol.app.helper.AppStore.getConfig(device.getOriginUuid(), pkg));
-
-    // 固定以小窗打开：不继承镜像/独立配置里的“默认全屏”，绝不启动新的 FullActivity 抢占或顶掉原全屏镜像
-    tempDevice.changeToFullOnConnect = false;
-    tempDevice.castMode = top.saymzx.easycontrol.app.entity.CastMode.APP;
-    tempDevice.startApp = pkg;
-
-    String appName = (nameHint != null && !nameHint.isEmpty()) ? nameHint : null;
-    if (appName == null) {
-      try {
-        for (top.saymzx.easycontrol.app.helper.AppStore.RecentApp r :
-            top.saymzx.easycontrol.app.helper.AppStore.getRecents(device.getOriginUuid())) {
-          if (pkg.equals(r.pkg) && r.name != null && !r.name.isEmpty()) { appName = r.name; break; }
-        }
-      } catch (Exception ignored) {}
-    }
-    if (appName == null || appName.isEmpty()) {
-      int dot = pkg.lastIndexOf('.');
-      appName = (dot >= 0 && dot < pkg.length() - 1) ? pkg.substring(dot + 1) : pkg;
-    }
-    tempDevice.name = appName;
-
-    // 小窗落点相对原设备小窗位置错开约 44dp 避免完全重合，并钳制在屏幕可视范围内
-    android.util.DisplayMetrics dm = PublicTools.getScreenSize();
-    int offset = PublicTools.dp2px(44f);
-    int margin = PublicTools.dp2px(12f);
-    int approxW = Math.min(dm.widthPixels / 2, PublicTools.dp2px(280f));
-    int approxH = Math.min(dm.heightPixels / 2, PublicTools.dp2px(420f));
-    int maxX = Math.max(margin, dm.widthPixels - approxW - margin);
-    int maxY = Math.max(margin, dm.heightPixels - approxH - margin);
-    int nx = device.smallX + offset;
-    int ny = device.smallY + offset;
-    if (nx > maxX) nx = Math.max(margin, device.smallX - offset);
-    if (ny > maxY) ny = Math.max(margin, device.smallY - offset);
-    tempDevice.smallX = nx;
-    tempDevice.smallY = ny;
-
-    // loading 弹窗宿主用当前最前台 Activity（原镜像全屏时挂在 FullActivity 上保证可见）
-    android.app.Activity host = (fullView != null && !fullView.isFinishing() && !fullView.isDestroyed())
-      ? fullView : AppData.mainActivity;
-    Client.startDevice(tempDevice, null, host);
-  }
-
   private void hideOverlaysOnly() {
     AppData.uiHandler.post(this::detachFreezeHintInternal);
     if (smallView != null) AppData.uiHandler.post(smallView::hide);
-    if (miniView != null) AppData.uiHandler.post(miniView::hide);
   }
 
   private synchronized void hide() {
@@ -720,7 +612,6 @@ public class ClientController implements SurfaceHolder.Callback {
       AppData.uiHandler.post(lfv::hideForOverlaySwitch);
     }
     if (smallView != null) AppData.uiHandler.post(smallView::hide);
-    if (miniView != null) AppData.uiHandler.post(miniView::hide);
   }
 
   public int getRemoteSdk() {

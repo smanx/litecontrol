@@ -8,8 +8,14 @@ import android.widget.ScrollView;
 public class MaxHeightScrollView extends ScrollView {
   private int maxHeightPx = 0;
 
-  public MaxHeightScrollView(Context context) { super(context); }
-  public MaxHeightScrollView(Context context, AttributeSet attrs) { super(context, attrs); }
+  public MaxHeightScrollView(Context context) {
+    super(context);
+    setVerticalFadingEdgeEnabled(false); // 菜单滚动时不做顶部/底部渐隐，避免首行按钮边框顶部被淡化截掉
+  }
+  public MaxHeightScrollView(Context context, AttributeSet attrs) {
+    super(context, attrs);
+    setVerticalFadingEdgeEnabled(false);
+  }
 
   public void setMaxHeightPx(int maxHeightPx) {
     if (this.maxHeightPx == maxHeightPx) return;

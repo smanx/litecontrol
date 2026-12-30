@@ -15,8 +15,6 @@
   <string name="cast_favorite">Add to favorites</string>
   <string name="cast_unfavorite">Remove favorite</string>
   <string name="cast_config">Configure</string>
-  <string name="cast_reset_config">Reset to default</string>
-  <string name="cast_save_config">Save</string>
   <string name="cast_edit_settings">Edit settings</string>
   <string name="cast_cfg_mark">App config</string>
   <string name="cast_dev_cfg_mark">Device config</string>
@@ -121,12 +119,6 @@
   <string name="toast_get_apps_empty">No apps found</string>
   <string name="device_ppi">PPI (pixel density)</string>
   <string name="device_ppi_hint">Empty for local PPI (currently %1$d); adjust app display size</string>
-  <string name="device_resident_minutes">Single-app background keep-alive</string>
-  <string name="device_resident_minutes_unit">min</string>
-  <string name="device_resident_minutes_hint">Idle time kept on its resident display; timeout releases the display only (app returns to main screen, not stopped). 0=off, -1=forever</string>
-  <string name="device_resident_max">Max resident single-apps</string>
-  <string name="device_resident_max_unit">apps</string>
-  <string name="device_resident_max_hint">Max resident displays at once; excess oldest displays are released without stopping apps; 0=unlimited</string>
   <string name="device_use_local_resolution">Local resolution/PPI</string>
   <string name="device_clear_resolution">Clear resolution</string>
   <string name="device_resolution_scope">Resolution and PPI apply only to empty extended display and single-app casting, not to mirroring</string>

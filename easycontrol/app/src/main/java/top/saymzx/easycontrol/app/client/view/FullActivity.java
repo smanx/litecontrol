@@ -38,7 +38,6 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
   private Device device;
   private ClientController clientController;
   private ActivityFullBinding activityFullBinding;
-  private boolean autoRotate;
   // 拖拽自适应：全屏分辨率=本机真实分辨率，记录上次已发送的尺寸避免重复 resize
   private int lastFullResizeW = 0;
   private int lastFullResizeH = 0;
@@ -443,7 +442,6 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
     clientController.setFullView(this);
     touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
     activityFullBinding.barView.setVisibility(View.GONE);
-    autoRotate = AppData.setting.getAutoRotate();
     buildControlPanel();
     setupFloatingNavBar();
     applyNavBarOrientation();
@@ -767,8 +765,6 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
   // 构建分组悬浮控制卡片（仅绑定动作，不影响解码/网络/SurfaceView 管线）
   private void buildControlPanel() {
     controlPanel = new CastControlPanel(menuContext, device, true, new CastControlPanel.Listener() {
-      @Override public void onToApp() { /* 菜单已移除转单应用入口 */ }
-
       @Override public void onMini() {
         hideMenu();
         clientController.handleAction("changeToMini", null, 0);
@@ -792,12 +788,6 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
       @Override public void onToggleNavBar() {
         // 与桌面投屏一致：菜单里的隐藏导航不影响悬浮胶囊本身，保持常驻可见
         if (controlPanel != null) controlPanel.setNavBarState(true, menuContext);
-      }
-
-      @Override public void onToggleAutoRotate() {
-        autoRotate = !autoRotate;
-        AppData.setting.setAutoRotate(autoRotate);
-        controlPanel.setAutoRotateState(autoRotate, menuContext);
       }
 
       @Override public void onPower() {
@@ -840,11 +830,9 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
         switchKeyboardMode();
       }
     });
-    controlPanel.setToAppTileVisible(false); // 镜像全屏菜单移除「转单应用」
     controlPanel.setNavGroupVisible(false); // 悬浮胶囊已含导航键，菜单隐藏「导航与应用」整行
     controlPanel.applyFrostedGlassBackground();
     controlPanel.setLightState(light, menuContext);
-    controlPanel.setAutoRotateState(autoRotate, menuContext);
     controlPanel.setStatsController(clientController);
     controlPanel.setOnThemeChangeListener(() -> {
       // 换肤时面板若正在展示（或后续常驻），原地重建为新主题，不重启 FullActivity / 投屏会话
@@ -880,12 +868,14 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
     if (activityFullBinding == null) return;
     // 与桌面投屏完全一致的胶囊外观、按钮涟漪、恢复手柄样式与透明度计时
     activityFullBinding.navMenu.setContentDescription(getString(R.string.ui_launcher_menu));
+    activityFullBinding.navQuickSwitch.setContentDescription(getString(R.string.ui_panel_quick_switch));
     activityFullBinding.navHide.setContentDescription(getString(R.string.ui_launcher_collapse_nav));
     activityFullBinding.navEdgeHandle.setContentDescription(getString(R.string.ui_launcher_restore_nav));
     activityFullBinding.navBack.setBackground(UiTheme.rippleBorderless(UiTheme.color(this, R.color.ui_ripple_neutral)));
     activityFullBinding.navHome.setBackground(UiTheme.rippleBorderless(UiTheme.color(this, R.color.ui_ripple_neutral)));
     activityFullBinding.navRecents.setBackground(UiTheme.rippleBorderless(UiTheme.color(this, R.color.ui_ripple_neutral)));
     activityFullBinding.navMenu.setBackground(UiTheme.rippleBorderless(UiTheme.color(this, R.color.ui_ripple_neutral)));
+    activityFullBinding.navQuickSwitch.setBackground(UiTheme.rippleBorderless(UiTheme.color(this, R.color.ui_ripple_neutral)));
     activityFullBinding.navHide.setBackground(UiTheme.rippleBorderless(UiTheme.color(this, R.color.ui_ripple_neutral)));
     if (fnavGlass == null) fnavGlass = new top.saymzx.easycontrol.app.ui.FrostedGlassDrawable(this, UiTheme.dp(this, 24f));
     activityFullBinding.launcherNavBar.setBackground(fnavGlass);
@@ -903,11 +893,10 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
     activityFullBinding.navHome.setOnClickListener(v -> { touchFnav(); if (clientController != null) clientController.handleAction("buttonHome", null, 0); });
     activityFullBinding.navRecents.setOnClickListener(v -> { touchFnav(); if (clientController != null) clientController.handleAction("buttonSwitch", null, 0); });
     activityFullBinding.navMenu.setOnClickListener(v -> { touchFnav(); toggleMenu(v); });
-
-    // 非空 startApp（单应用直进全屏）时保留原逻辑不显示主页/多任务按钮；镜像时五个键全显示
-    boolean singleAppStart = device != null && !Objects.equals(device.startApp, "");
-    activityFullBinding.navHome.setVisibility(singleAppStart ? View.GONE : View.VISIBLE);
-    activityFullBinding.navRecents.setVisibility(singleAppStart ? View.GONE : View.VISIBLE);
+    // 单应用模式已移除：全屏胶囊不再有快速切换按钮，主页/多任务键恒显示
+    activityFullBinding.navHome.setVisibility(View.VISIBLE);
+    activityFullBinding.navRecents.setVisibility(View.VISIBLE);
+    activityFullBinding.navQuickSwitch.setVisibility(View.GONE);
     activityFullBinding.launcherNavBar.setVisibility(View.VISIBLE);
     activityFullBinding.navEdgeHandle.setVisibility(View.GONE);
     activityFullBinding.launcherNavBar.setAlpha(1f);
@@ -923,6 +912,7 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
     activityFullBinding.navHome.setOnTouchListener(barDrag);
     activityFullBinding.navRecents.setOnTouchListener(barDrag);
     activityFullBinding.navHide.setOnTouchListener(barDrag);
+    activityFullBinding.navQuickSwitch.setOnTouchListener(barDrag);
     scheduleFnavIdleDim();
     refreshFloatingMoreVisibility();
   }
@@ -1209,7 +1199,7 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
 
   @Override
   public void onSensorChanged(SensorEvent sensorEvent) {
-    if (!autoRotate || Sensor.TYPE_ACCELEROMETER != sensorEvent.sensor.getType()) return;
+    if (Sensor.TYPE_ACCELEROMETER != sensorEvent.sensor.getType()) return;
     float[] values = sensorEvent.values;
     float x = values[0];
     float y = values[1];

@@ -443,20 +443,6 @@ public class Client {
     return client == null ? null : client.currentApp;
   }
 
-  // 查找同一被控设备上已经在单应用投屏指定包的活跃实例 uuid（避免对同一应用重复建虚拟屏互抢任务）
-  public static String findActiveSingleAppInstance(String originUuid, String pkg) {
-    if (originUuid == null || pkg == null || pkg.isEmpty()) return null;
-    for (Client c : allClient.values()) {
-      if (c == null || c.isClosed || c.device == null) continue;
-      if (c.currentCastMode != top.saymzx.easycontrol.app.entity.CastMode.APP) continue;
-      String targetApp = (c.currentApp != null && !c.currentApp.isEmpty()) ? c.currentApp : c.device.startApp;
-      if (originUuid.equals(c.device.getOriginUuid()) && pkg.equals(targetApp)) {
-        return c.device.uuid;
-      }
-    }
-    return null;
-  }
-
   // 无缝切换扩展屏上的 APP：仅发 TYPE_START_APP，不重建数据流
   public static boolean switchApp(String uuid, String pkg) {
     Client client = allClient.get(uuid);

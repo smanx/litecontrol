@@ -155,6 +155,17 @@
       android:scaleType="centerInside"
       android:src="@drawable/ui_ic_more"
       android:tint="@color/ui_primary_text" />
+
+    <ImageView
+      android:id="@+id/nav_quick_switch"
+      android:layout_width="46dp"
+      android:layout_height="46dp"
+      android:padding="11dp"
+      android:scaleType="centerInside"
+      android:src="@drawable/ui_ic_apps"
+      android:tint="@color/ui_primary_text"
+      android:contentDescription="@string/ui_panel_quick_switch"
+      android:visibility="gone" />
   </LinearLayout>
 
   <!-- 悬浮导航栏吸附到屏幕边缘后的恢复小手柄（16dp x 41dp） -->

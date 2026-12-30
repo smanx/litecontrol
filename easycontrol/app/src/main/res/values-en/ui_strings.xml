@@ -327,9 +327,6 @@
   <string name="ui_console_load_apps">Load app list</string>
   <string name="ui_console_retry">Retry</string>
   <string name="ui_console_install_title">Install app to target device</string>
-  <string name="ui_console_cfg_indep_on">Custom config enabled</string>
-  <string name="ui_console_cfg_dev_default">Using device default config</string>
-  <string name="ui_console_cfg_action">Per-app config</string>
   <string name="ui_console_fav_action">Add to favorites</string>
   <string name="ui_console_unfav_action">Remove from favorites</string>
   <string name="ui_console_export_desc">Save APK as a file</string>
@@ -347,8 +344,6 @@
   <string name="ui_panel_group_window">Window</string>
   <string name="ui_panel_group_device">Display &amp; device</string>
   <string name="ui_panel_group_nav">Navigation &amp; apps</string>
-  <string name="ui_panel_indep_small">Solo window</string>
-  <string name="ui_panel_to_app">Single app</string>
   <string name="ui_panel_mini">Minimize</string>
   <string name="ui_panel_small_win">Window</string>
   <string name="ui_panel_full_win">Full screen</string>
@@ -364,11 +359,8 @@
   <string name="ui_panel_recents">Recents</string>
   <string name="ui_panel_quick_switch">Switch app</string>
   <string name="ui_panel_close_menu">Close menu</string>
-  <string name="ui_panel_auto_rotate_on">Auto-rotate on</string>
-  <string name="ui_panel_auto_rotate_off">Auto-rotate off</string>
   <string name="ui_float_more_tip">Tap the floating button for controls, hold and drag to move it</string>
   <string name="ui_panel_open_menu">Controls</string>
-  <string name="ui_panel_auto_rotate">Auto-rotate</string>
 
   <string name="ui_ip_subtitle">View local IP addresses. Tap any item to copy.</string>
   <string name="ui_ip_v4_label">IPv4 addresses</string>
@@ -416,8 +408,6 @@
   <string name="ui_multi_selected_hint">%1$d selected · Tap to finish</string>
   <string name="ui_multi_batch_export_done">Export done: %1$d/%2$d succeeded\nFolder: %3$s</string>
   <string name="ui_multi_batch_install_done">Batch install done: %1$d succeeded, %2$d failed</string>
-  <string name="ui_open_indep_small_win">Open in separate window</string>
-  <string name="ui_open_indep_small_win_desc">New connection channel; app config first</string>
   <string name="ui_mem_summary_fmt">VD %1$s · Used %2$s · Total %3$s</string>
   <string name="ui_mem_summary_fmt_compact">%1$s · %2$s · %3$s</string>
   <string name="ui_dev_st_wifi">WiFi</string>
