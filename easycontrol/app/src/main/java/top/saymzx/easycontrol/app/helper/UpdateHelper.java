@@ -77,9 +77,11 @@ public final class UpdateHelper {
   // 热门 GitHub Release 加速前缀镜像（rawUrl 为 https://github.com/... 完整链接，镜像按前缀拼接）
   public static final Source[] SOURCES = {
     new Source("GitHub 原始链接", ""),
-    new Source("gh-proxy.com", "https://gh-proxy.com/"),
-    new Source("ghproxy.net", "https://ghproxy.net/"),
-    new Source("ghfast.top", "https://ghfast.top/")
+    new Source("极速节点 A · gh-proxy.com", "https://gh-proxy.com/"),
+    new Source("高速节点 B · ghfast.top", "https://ghfast.top/"),
+    new Source("稳定节点 C · ghproxy.net", "https://ghproxy.net/"),
+    new Source("亚太节点 D · gh.llkk.cc", "https://gh.llkk.cc/"),
+    new Source("镜像节点 E · mirror.ghproxy.com", "https://mirror.ghproxy.com/")
   };
 
   private static java.util.concurrent.ThreadFactory daemonFactory(String name) {
