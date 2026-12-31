@@ -506,6 +506,14 @@ public class LauncherSmallPanels {
     }
   }
 
+  // 进入多任务页时定位并居中到最右侧（最新/当前选中）的卡片
+  private void positionToLastSmallCard() {
+    if (recList == null || recentCards.isEmpty()) return;
+    cancelSmallRecCenter();
+    recList.scrollToPosition(recentCards.size() - 1);
+    recList.post(() -> { if (recentsRoot.getVisibility() == View.VISIBLE) centerNearestSmallCard(false); });
+  }
+
   // 小窗多任务：滑动惯性停稳后把离中线最近的卡片平滑滑到小窗正中央（与全屏 centerNearestRecentCard 一致）
   private void centerNearestSmallCard(boolean smooth) {
     if (recList == null || recentCards.isEmpty()) return;
@@ -686,6 +694,11 @@ public class LauncherSmallPanels {
     captureCurrentSnapshot(() -> { if (recentsRoot.getVisibility() == View.VISIBLE) recAdapter.notifyDataSetChanged(); });
     refreshTasks();
     updateRecentsVisibility();
+    recList.post(() -> {
+      updateSmallRecListPadding();
+      positionToLastSmallCard();
+    });
+    recList.postDelayed(() -> { if (recentsRoot.getVisibility() == View.VISIBLE) positionToLastSmallCard(); }, 140L);
     uiHandler.removeCallbacks(memLoopTask);
     refreshSmallMem();
     uiHandler.postDelayed(memLoopTask, 4000L);

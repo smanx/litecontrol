@@ -488,6 +488,16 @@ public class RemoteLauncherActivity extends LcActivity {
     }
   }
 
+  /** 打开多任务页时定位并居中到最右侧（最新/当前选中）的卡片。 */
+  private void positionToLastRecentCard() {
+    if (b == null || b.recentList == null || recentCards.isEmpty()) return;
+    cancelRecentCenterAnimator();
+    b.recentList.scrollToPosition(recentCards.size() - 1);
+    b.recentList.post(() -> {
+      if (uiState == S_RECENTS) centerNearestRecentCard(false);
+    });
+  }
+
   /** 将离屏幕正中线最近的卡片中心与列表中心对齐：smooth=true 走 260ms 缓出补间平滑过渡，false 仅初始开页立即定位。 */
   private void centerNearestRecentCard(boolean smooth) {
     if (b == null || b.recentList == null || recentCards.isEmpty()) return;
@@ -1693,8 +1703,8 @@ public class RemoteLauncherActivity extends LcActivity {
     refreshTasksFromRemoteAsync();
     b.recentList.post(() -> {
       updateRecentListPadding();
-      centerNearestRecentCard(false);
-      b.recentList.postDelayed(() -> centerNearestRecentCard(false), 120L);
+      positionToLastRecentCard();
+      b.recentList.postDelayed(() -> { if (uiState == S_RECENTS) positionToLastRecentCard(); }, 120L);
     });
     // 内存统计：先用缓存立即显示，随后后台拉新并每 4 秒低频刷新（局部更新不重排卡片居中位置）
     mainHandler.removeCallbacks(memRefreshTask);

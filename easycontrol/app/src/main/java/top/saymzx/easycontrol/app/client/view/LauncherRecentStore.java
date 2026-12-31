@@ -48,7 +48,7 @@ public final class LauncherRecentStore {
     return m;
   }
 
-  /** 与全屏 bumpRecentCard 完全一致的置顶/去重/上限逻辑（不操作任何 View）。 */
+  /** 越新打开/刚选中的应用越靠右（最右为当前应用）；超出上限时移除最左侧最早打开的卡片。 */
   public static void bump(List<RecentCard> list, String pkg, String name) {
     synchronized (list) {
       for (int i = 0; i < list.size(); i++) {
@@ -56,7 +56,7 @@ public final class LauncherRecentStore {
           RecentCard old = list.remove(i);
           old.name = name != null ? name : old.name;
           old.lastOpenAt = System.currentTimeMillis();
-          list.add(0, old);
+          list.add(old);
           return;
         }
       }
@@ -64,8 +64,8 @@ public final class LauncherRecentStore {
       c.pkg = pkg;
       c.name = name != null ? name : pkg;
       c.lastOpenAt = System.currentTimeMillis();
-      list.add(0, c);
-      while (list.size() > 30) list.remove(list.size() - 1);
+      list.add(c);
+      while (list.size() > 30) list.remove(0);
     }
   }
 
@@ -82,7 +82,10 @@ public final class LauncherRecentStore {
         Integer rid = foundId.get(c.pkg);
         if (rid != null) c.taskId = rid;
       }
-      for (LauncherBridge.TaskItem t : remoteTasks) {
+      // 远端列表为最近使用在前（MRU）。本地未打开过的任务（lastOpenAt=0）倒序插入到已按时间打开的应用左侧，
+      // 使它们同样满足左旧右新，且不会把当前/最近打开的应用从最右挤走。
+      for (int ti = remoteTasks.size() - 1; ti >= 0; ti--) {
+        LauncherBridge.TaskItem t = remoteTasks.get(ti);
         boolean exists = false;
         for (RecentCard c : list) if (c.pkg.equals(t.pkg)) { exists = true; break; }
         if (!exists) {
@@ -92,7 +95,9 @@ public final class LauncherRecentStore {
           c.name = known != null ? known : t.pkg;
           c.taskId = t.taskId;
           c.lastOpenAt = 0L;
-          list.add(c);
+          int insertAt = 0;
+          while (insertAt < list.size() && list.get(insertAt).lastOpenAt <= 0L) insertAt++;
+          list.add(insertAt, c);
         }
       }
     }
