@@ -1572,7 +1572,7 @@ public class RemoteLauncherActivity extends LcActivity {
         java.util.Set<Integer> mirroredIds = new java.util.HashSet<>();
         String pPart = LauncherTextUtils.secText(data, "__P__", null);
         for (String l : pPart.split("\\r?\\n")) {
-          if (!l.contains("com.genymobile.scrcpy.Server") || l.contains("CleanUp")) continue;
+          if (!(l.contains("com.genymobile.scrcpy.Server") || l.contains("ScrcpyLauncher")) || l.contains("CleanUp")) continue;
           java.util.regex.Matcher m = java.util.regex.Pattern.compile("display_id=(\\d+)").matcher(l);
           if (m.find()) mirroredIds.add(Integer.parseInt(m.group(1)));
         }

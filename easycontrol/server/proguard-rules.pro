@@ -32,3 +32,6 @@
 -keep class top.saymzx.easycontrol.server.helper.LauncherHostHelper {
     main(java.lang.String[]);
 }
+-keep class top.saymzx.easycontrol.server.ScrcpyLauncher {
+    main(java.lang.String[]);
+}

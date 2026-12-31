@@ -21,6 +21,9 @@ import java.nio.ByteBuffer;
 public class ScrcpyStream {
   private static final String SERVER_VERSION = "5.0.1";
   private static final String SERVER_NAME = "scrcpy_server";
+  // 通过 easycontrol_server.jar 里的轻量启动器拉起 scrcpy-server，完整参数走设备端临时文件，
+  // 避免 app_process 命令行超过 255 字节触发部分三星机型 ACodec 栈保护崩溃
+  private static final String LAUNCHER_CLASS = "top.saymzx.easycontrol.server.ScrcpyLauncher";
   // 内置 server jar 字节缓存：设备端仅首次推送持久包，后续连接本地 cp 运行副本即可
   private static volatile byte[] serverJarCache = null;
   // 每个实例唯一 scid：同一被控端多实例需不同 socket 名，避免冲突
@@ -236,8 +239,8 @@ public class ScrcpyStream {
 
     connectStage = "prepare-server-cmd";
     StringBuilder cmd = new StringBuilder();
-    cmd.append("CLASSPATH=").append(remotePath).append(" app_process / com.genymobile.scrcpy.Server ")
-       .append(SERVER_VERSION).append(" ")
+    // 这里只拼接传给 scrcpy-server 的参数（稍后写入设备端 .opt 文件），不再放进 app_process 命令行
+    cmd.append(SERVER_VERSION).append(" ")
        .append("scid=").append(scid <= 0 ? "-1" : String.format(java.util.Locale.ROOT, "%08x", scid)).append(" ")
        .append("tunnel_forward=true ");
     if (useDirect) {
@@ -295,6 +298,7 @@ public class ScrcpyStream {
        .append("send_device_meta=true ")
        .append("send_frame_meta=true ")
        .append("send_dummy_byte=false ");
+    String launcherExtraArg = "";
     if (!isMirror) {
       android.util.DisplayMetrics localDm = top.saymzx.easycontrol.app.helper.PublicTools.getScreenSize();
       int dpi = device.ppi > 0 ? device.ppi : localDm.densityDpi;
@@ -315,7 +319,8 @@ public class ScrcpyStream {
             ? device.launcherVdKey : top.saymzx.easycontrol.app.scrcpy.VdHolderManager.LAUNCHER_VD_KEY;
           int vdId = top.saymzx.easycontrol.app.scrcpy.VdHolderManager.ensureResidentDisplay(
             device, holderKey, rw, rh, dpi, packPath, idleMs, 0);
-          cmd.append("display_id=").append(vdId).append(" ");
+          // display_id 同时作为启动器命令行附加参数传给 server，供虚拟屏管理界面从 ps 识别当前被镜像的显示
+          launcherExtraArg = "display_id=" + vdId;
           residentVdDisplayId = vdId;
           residentOk = true;
           top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_stream", "launcher resident mode: key=" + holderKey + " display_id=" + vdId + " idleTimeoutMs=" + idleMs);
@@ -366,16 +371,27 @@ public class ScrcpyStream {
         imePolicyUsed = "local";
       }
     } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
-    // 用持续 shell 写入启动（保持 shell 连接打开，server 才能存活），这是本项目验证过的方式
+    // 用持续 shell 写入启动（保持 shell 连接打开，server 才能存活），这是本项目验证过的方式。
+    // 完整参数写入设备端 .opt 临时文件，app_process 命令行只保留启动器类名 + 参数文件路径 + display_id，
+    // 避免三星 ACodec 读取 /proc/<pid>/cmdline 时因超过 255 字节触发栈保护崩溃。
     connectStage = "start-server-shell";
+    String launcherJar = top.saymzx.easycontrol.app.helper.LauncherBridge.ensureScrcpyLauncherOn(adb);
     serverShell = adb.getShell();
     startServerShellLogger(serverShell);
+    String optPath = remotePath + ".opt";
+    String optContent = cmd.toString().trim();
+    String optLine = "printf '%s' '" + escapeSingleQuotes(optContent) + "' > '" + optPath + "'\n";
+    String launchLine = "CLASSPATH='" + remotePath + ":" + launcherJar + "' app_process / " + LAUNCHER_CLASS
+      + " '" + optPath + "'" + (launcherExtraArg.isEmpty() ? "" : " " + launcherExtraArg) + "\n";
+    String argvProbe = "app_process\0/\0" + LAUNCHER_CLASS + "\0" + optPath + "\0" + launcherExtraArg;
     // 毫秒级启动时间戳已在前面合并命令里随 SDK/屏幕状态一次取回，直接使用即可
-    serverShell.write(ByteBuffer.wrap((cmd.toString() + " \n").getBytes()));
+    serverShell.write(ByteBuffer.wrap((optLine + launchLine).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
     top.saymzx.easycontrol.app.helper.LogManager.i("Easycontrol_stream",
       "server launched device=" + device.address + " mode=" + (isMirror ? "mirror" : "virtual")
         + " socket=" + socketName + " directPort=" + directPort + " maxSize=" + maxSize
-        + " audio=" + withAudio + " useDirect=" + useDirect);
+        + " audio=" + withAudio + " useDirect=" + useDirect
+        + " argvBytes=" + argvProbe.getBytes(java.nio.charset.StandardCharsets.UTF_8).length
+        + " optionsBytes=" + optContent.getBytes(java.nio.charset.StandardCharsets.UTF_8).length);
 
     // 4. 等待 server 起来并接受三个连接（server 接受顺序：video, audio, control）
     // 直连 TCP：主控端直接连接被控端 IP 的 directPort，绕开 adbd/ADB 协议中转；
@@ -516,11 +532,17 @@ public class ScrcpyStream {
     for (String line : part.split("\n")) emitServerLine(line);
   }
 
+  private static String escapeSingleQuotes(String s) {
+    return s == null ? "" : s.replace("'", "'\\''");
+  }
+
   private static void emitServerLine(String raw) {
     String s = raw == null ? "" : raw.replace('\r', ' ').trim();
     if (s.isEmpty()) return;
-    // 过滤交互 shell 的命令回显与提示符噪音
-    if (s.contains("CLASSPATH=") && s.contains("app_process") && s.length() > 200) return;
+    // 过滤交互 shell 的命令回显与提示符噪音（包括新的参数文件写入行与启动器命令行）
+    if (s.contains("CLASSPATH=") && s.contains("app_process")) return;
+    if (s.contains("app_process") && s.contains(LAUNCHER_CLASS)) return;
+    if (s.contains("printf") && s.contains(".jar.opt")) return;
     if (s.matches(".*[#$] *$")) return;
     top.saymzx.easycontrol.app.helper.LogManager.i("scrcpy-server", s.length() > 600 ? s.substring(0, 600) : s);
   }

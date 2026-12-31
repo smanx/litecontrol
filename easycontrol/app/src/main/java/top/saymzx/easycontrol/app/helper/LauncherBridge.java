@@ -607,6 +607,20 @@ public final class LauncherBridge {
   }
 
   // 远端 jar 存在且大小一致则直接复用，避免每次连接重复推送整包（按远端 stat 校验，不依赖进程内静态标记）
+  // 供 scrcpy 启动器使用：路径带内容哈希，避免同版本号覆盖安装时误复用设备上旧 jar
+  public static String ensureScrcpyLauncherOn(Adb adb) throws Exception {
+    byte[] bytes = helperJarBytes();
+    String path = "/data/local/tmp/lc_scrcpy_launcher_" + BuildConfig.VERSION_CODE + "_"
+      + Integer.toHexString(java.util.Arrays.hashCode(bytes)) + ".jar";
+    String rs = adb.runAdbCmd("stat -c %s " + path + " 2>/dev/null");
+    if (rs != null && rs.trim().equals(String.valueOf(bytes.length))) return path;
+    String tmp = path + ".tmp";
+    adb.runAdbCmd("rm -f " + tmp);
+    adb.pushFile(new java.io.ByteArrayInputStream(bytes), tmp, null);
+    adb.runAdbCmd("mv -f " + tmp + " " + path);
+    return path;
+  }
+
   private static String ensureHelperJarOn(Adb adb) throws Exception {
     String path = helperJarPath();
     helperJarBytes();
