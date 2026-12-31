@@ -98,6 +98,16 @@ public class LauncherSmallPanels {
   private final LinearLayout recEmpty;
   private final android.os.Handler uiHandler = new android.os.Handler(android.os.Looper.getMainLooper());
   private int lastNonRecentsState = S_APP;
+  private boolean configCallbacksRegistered = false;
+  private final android.content.ComponentCallbacks displayConfigCallbacks = new android.content.ComponentCallbacks() {
+    @Override public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+      uiHandler.post(() -> {
+        if (homeRoot.getParent() != host && recentsRoot.getParent() != host) return;
+        syncOverlaySize();
+      });
+    }
+    @Override public void onLowMemory() {}
+  };
 
   private ImageView makeHeaderIcon(int iconRes, int descRes, View.OnClickListener click) {
     ImageView iv = new ImageView(ctx);
@@ -458,6 +468,13 @@ public class LauncherSmallPanels {
     layoutHomeScaled(w, h);
     layoutRecentsScaled(w, h);
     if (recAdapter != null) recAdapter.notifyDataSetChanged(); // 尺寸变化后强制按新宽高重绑卡片
+    if (recentsRoot.getVisibility() == View.VISIBLE && recList != null && !recentCards.isEmpty()) {
+      recList.post(() -> {
+        if (recentsRoot.getVisibility() != View.VISIBLE) return;
+        updateSmallRecListPadding();
+        centerNearestSmallCard(false);
+      });
+    }
   }
 
   // APP 列表按固定参考画布（450dp，与全屏同宽同布局比例）排布，再整体等比缩放铺满小窗，不做小窗专用重排适配
@@ -578,8 +595,15 @@ public class LauncherSmallPanels {
     int panelW = recentsRoot.getWidth() > 0 ? recentsRoot.getWidth() : ol.width;
     int panelH = recentsRoot.getHeight() > 0 ? recentsRoot.getHeight() : ol.height;
     int maxOuterW = Math.max(dp(110), panelW - dp(24));
-    android.util.Pair<Integer, Integer> vs = cc != null ? cc.getVideoSize() : null;
-    float aspect = (vs != null && vs.first > 0 && vs.second > 0) ? (float) vs.first / vs.second : 0.45f;
+    // 卡片方向与比例跟随本机当前屏幕横竖屏，而不是远端固定虚拟屏的旧宽高
+    android.util.DisplayMetrics realDm = top.saymzx.easycontrol.app.helper.PublicTools.getScreenSize();
+    float aspect;
+    if (realDm != null && realDm.widthPixels > 0 && realDm.heightPixels > 0) {
+      aspect = (float) realDm.widthPixels / realDm.heightPixels;
+    } else {
+      android.util.Pair<Integer, Integer> vs = cc != null ? cc.getVideoSize() : null;
+      aspect = (vs != null && vs.first > 0 && vs.second > 0) ? (float) vs.first / vs.second : 0.5625f;
+    }
     int headerH = dp(34), ix = dp(5), it = dp(3), ib = dp(5);
     // 以面板正中线上下对称可用空间计算最大卡高（上方让开「最近任务」顶栏，下方让开悬浮胶囊），保证居中不重叠
     View topHdr = recentsRoot.getChildCount() > 0 ? recentsRoot.getChildAt(0) : null;
@@ -626,6 +650,12 @@ public class LauncherSmallPanels {
   }
 
   public void onShow() {
+    if (!configCallbacksRegistered) {
+      try {
+        AppData.applicationContext.registerComponentCallbacks(displayConfigCallbacks);
+        configCallbacksRegistered = true;
+      } catch (Throwable ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+    }
     if (homeRoot.getParent() != host) host.addView(homeRoot, overlayLp());
     if (recentsRoot.getParent() != host) host.addView(recentsRoot, overlayLp());
     syncOverlaySize();
@@ -641,6 +671,10 @@ public class LauncherSmallPanels {
     dismissSmallSwitchCoverNow();
     stopSmallMemLoop();
     stopSmallStatusLoop();
+    if (configCallbacksRegistered) {
+      try { AppData.applicationContext.unregisterComponentCallbacks(displayConfigCallbacks); } catch (Throwable ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+      configCallbacksRegistered = false;
+    }
     if (homeRoot.getParent() == host) host.removeView(homeRoot);
     if (recentsRoot.getParent() == host) host.removeView(recentsRoot);
     homeRoot.setVisibility(View.GONE);
@@ -1316,7 +1350,7 @@ public class LauncherSmallPanels {
       @Override public void getOutline(View v, android.graphics.Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(9)); }
     });
     pf.setClipToOutline(true);
-    row.cardSnapshot.setScaleType(ImageView.ScaleType.FIT_CENTER);
+    row.cardSnapshot.setScaleType(ImageView.ScaleType.CENTER_CROP);
     row.cardPreviewFrame.setElevation(0f);
   }
 

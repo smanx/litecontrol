@@ -441,13 +441,17 @@ public class RemoteLauncherActivity extends LcActivity {
 
   private void updateRecentCardSizes() {
     android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
-    boolean land = dm.widthPixels > dm.heightPixels;
-    int screenW = b.getRoot().getWidth() > 0 ? b.getRoot().getWidth() : dm.widthPixels;
-    int screenH = b.getRoot().getHeight() > 0 ? b.getRoot().getHeight() : dm.heightPixels;
-    // 先定卡片高度预算（避开顶部标题与底部悬浮胶囊），再按视频原始比例反推预览宽高与卡片总宽，
-    // 使预览框宽高比与截图完全一致（FIT_CENTER 不裁状态栏/标题，衔接自然）
+    // 卡片方向与比例跟随本机当前屏幕横竖屏（而不是远端固定虚拟屏的旧宽高），旋转后立即切换为新的横/竖比例
+    android.util.DisplayMetrics realDm = top.saymzx.easycontrol.app.helper.PublicTools.getScreenSize();
+    boolean hasReal = realDm != null && realDm.widthPixels > 0 && realDm.heightPixels > 0;
+    int screenW = hasReal ? realDm.widthPixels : (b.getRoot().getWidth() > 0 ? b.getRoot().getWidth() : dm.widthPixels);
+    int screenH = hasReal ? realDm.heightPixels : (b.getRoot().getHeight() > 0 ? b.getRoot().getHeight() : dm.heightPixels);
+    boolean land = screenW > screenH;
+    // 先定卡片高度预算（避开顶部标题与底部悬浮胶囊），再按本机屏幕比例反推预览宽高与卡片总宽，
+    // 预览图按 CENTER_CROP 填满新方向的预览框（旋转后旧方向截图不会被压缩或留白）
     // 以投屏层竖直中线为基准计算对称可用高度（上方避开标题栏、下方避开悬浮胶囊且上下边距对称）
-    int layerH = b.recentsLayer.getHeight() > 0 ? b.recentsLayer.getHeight() : screenH;
+    // 投屏层全屏铺满，直接用本机当前屏幕高度；旋转后 recents_layer 隐藏期间 getHeight() 可能仍是旧方向缓存高度，导致首次打开卡片被算小
+    int layerH = screenH;
     int topHdrH = (b.recentsLayer.getChildCount() > 0 && b.recentsLayer.getChildAt(0).getHeight() > 0)
       ? b.recentsLayer.getChildAt(0).getHeight() : UiTheme.dp(this, 52f);
     float centerY = layerH / 2f;
@@ -456,7 +460,7 @@ public class RemoteLauncherActivity extends LcActivity {
     int maxSymmetricH = 2 * Math.max(UiTheme.dp(this, 120f), Math.min(distUp, distDown));
     int availH = Math.max(UiTheme.dp(this, 160f), screenH - UiTheme.dp(this, 112f));
     int chBudget = Math.min((int) (availH * 0.88f), maxSymmetricH);
-    float ratio = recentStreamRatio();
+    float ratio = (float) screenW / Math.max(1, screenH);
     int headerH = UiTheme.dp(this, 42f), ix = UiTheme.dp(this, 8f), it = UiTheme.dp(this, 3f), ib = UiTheme.dp(this, 8f);
     int ph = Math.max(UiTheme.dp(this, 120f), chBudget - headerH - it - ib);
     int pw = Math.round(ph * ratio);
@@ -574,7 +578,17 @@ public class RemoteLauncherActivity extends LcActivity {
     ViewTools.setFullScreen(this);
     top.saymzx.easycontrol.app.ui.NavEdgeHandleStyle.applyTheme(this, b.navEdgeHandle);
     applyGridSpan();
+    // 横竖屏切换后立即按本机新方向重算多任务卡片尺寸与比例，并在布局稳定后再校正一次
+    updateRecentCardSizes();
     b.appGrid.post(this::updateRecentCardSizes);
+    if (uiState == S_RECENTS) {
+      b.recentList.postDelayed(() -> {
+        if (closedActivity() || uiState != S_RECENTS) return;
+        updateRecentListPadding();
+        centerNearestRecentCard(false);
+      }, 140L);
+    }
+    b.appGrid.postDelayed(this::updateRecentCardSizes, 120L);
     b.appGrid.postDelayed(this::sendSurfaceMaxSize, 120L);
   }
 
@@ -1860,6 +1874,7 @@ public class RemoteLauncherActivity extends LcActivity {
     captureSnapshot(fgPkg, () -> { if (uiState == S_RECENTS) recentAdapter.notifyDataSetChanged(); });
     refreshTasksFromRemoteAsync();
     b.recentList.post(() -> {
+      updateRecentCardSizes();
       updateRecentListPadding();
       positionToLastRecentCard();
       b.recentList.postDelayed(() -> { if (uiState == S_RECENTS) positionToLastRecentCard(); }, 120L);
@@ -2774,20 +2789,7 @@ public class RemoteLauncherActivity extends LcActivity {
     });
   }
 
-  private float recentStreamRatio() {
-    android.util.Pair<Integer, Integer> vs = clientController != null ? clientController.getVideoSize() : null;
-    if (vs != null && vs.first > 0 && vs.second > 0) return (float) vs.first / vs.second;
-    for (Bitmap b : recentSnapshots().values()) {
-      if (b != null && !b.isRecycled() && b.getWidth() > 0 && b.getHeight() > 0) return (float) b.getWidth() / b.getHeight();
-    }
-    return 0.45f;
-  }
-
-  private java.util.Map<String, Bitmap> recentSnapshots() {
-    return LauncherRecentStore.snaps(device.getOriginUuid());
-  }
-
-  // 预览框统一左右等宽内缩 + 底部等距内缩 + 圆角裁切 + FIT_CENTER 完整不裁切，让预览与顶部标题衔接自然
+  // 预览框统一左右等宽内缩 + 底部等距内缩 + 圆角裁切 + CENTER_CROP 填满当前方向预览框（旧方向截图也不留白）
   private void styleRecentCardContent(ItemLauncherRecentBinding row, boolean small) {
     android.content.Context c = row.getRoot().getContext();
     int ix = small ? UiTheme.dp(c, 5f) : UiTheme.dp(c, 8f);
@@ -2811,7 +2813,7 @@ public class RemoteLauncherActivity extends LcActivity {
       @Override public void getOutline(View v, android.graphics.Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), pr); }
     });
     pf.setClipToOutline(true);
-    row.cardSnapshot.setScaleType(ImageView.ScaleType.FIT_CENTER);
+    row.cardSnapshot.setScaleType(ImageView.ScaleType.CENTER_CROP);
     row.cardPreviewFrame.setElevation(0f);
   }
 
