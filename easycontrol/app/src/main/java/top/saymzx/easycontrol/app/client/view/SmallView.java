@@ -1481,7 +1481,20 @@ public class SmallView extends ViewOutlineProvider {
   }
 
   private void updateSite(int x, int y) {
-    if (clientController == null) return;
+    if (clientController == null) {
+      // 纯列表/预显示小窗没有视频会话：直接移动悬浮窗并记录位置
+      if (device != null) {
+        if (smallView.body.getWidth() <= smallView.body.getHeight()) {
+          device.smallX = x;
+          device.smallY = y;
+        } else {
+          device.smallXLan = x;
+          device.smallYLan = y;
+        }
+      }
+      updateView(x, y);
+      return;
+    }
     ByteBuffer byteBuffer = ByteBuffer.allocate(8);
     byteBuffer.putInt(x);
     byteBuffer.putInt(y);

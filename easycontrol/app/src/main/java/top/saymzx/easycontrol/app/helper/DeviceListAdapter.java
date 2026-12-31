@@ -391,22 +391,7 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
       existingCc.handleAction("changeToSmall", null, 0);
       return;
     }
-    // 点击瞬间（0ms 不等网络查询/不等 VD 连接）直接弹出本地列表小窗；随后后台建虚拟屏会话连好原地挂画面
-    Integer cachedSdk = LauncherBridge.getCachedRemoteSdk(device);
-    boolean lowSdk = cachedSdk != null && cachedSdk > 0 && cachedSdk < 29;
-    Device d = device.clone(UUID.randomUUID().toString());
-    d.ephemeral = true;
-    d.castMode = CastMode.EXTEND;
-    d.launcherHosted = true;
-    d.startApp = "";
-    d.showNavBarOnConnect = true;
-    d.dragResize = false;
-    d.changeToFullOnConnect = false;
-    d.changeResolutionOnRunning = false;
-    d.launcherOpenInSmall = true;
-    top.saymzx.easycontrol.app.client.view.SmallView.openBootstrapWindow(d, lowSdk);
-    if (lowSdk) return; // 已知不支持虚拟屏：只开本地列表小窗不建虚拟屏，点 APP 时弹框提示
-    Client.startDevice(d, null, activity);
+    openDesktopCastInSmallWindow(device, null);
   }
 
   /** 首页设备卡「桌面投屏」按钮：每次都新建一个桌面投屏会话（不恢复上次的窗口/Mini/小窗）。 */
@@ -423,9 +408,22 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
       activity.startActivity(intent);
       return;
     }
-    // 未开启默认全屏：始终新建桌面小窗会话（与卡片点整张恢复上次的逻辑区分）
+    openDesktopCastInSmallWindow(device, newKey);
+  }
+
+  // 小窗形态桌面投屏：Android < 10（SDK < 29）不支持扩展屏输入与画面，直接进本地列表小窗且不创建虚拟屏会话。
+  // SDK 缓存未命中时先异步查一次 SDK 再决定是否建会话，避免低版本首点误入虚拟屏流程卡死。
+  private void openDesktopCastInSmallWindow(Device device, String launcherVdKey) {
     Integer cachedSdk = LauncherBridge.getCachedRemoteSdk(device);
-    boolean lowSdk = cachedSdk != null && cachedSdk > 0 && cachedSdk < 29;
+    if (cachedSdk != null) {
+      startDesktopCastSmallInternal(device, launcherVdKey, cachedSdk > 0 && cachedSdk < 29);
+      return;
+    }
+    LauncherBridge.queryRemoteSdk(device, sdk ->
+      startDesktopCastSmallInternal(device, launcherVdKey, sdk > 0 && sdk < 29));
+  }
+
+  private void startDesktopCastSmallInternal(Device device, String launcherVdKey, boolean lowSdk) {
     Device d = device.clone(UUID.randomUUID().toString());
     d.ephemeral = true;
     d.castMode = CastMode.EXTEND;
@@ -436,9 +434,9 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
     d.changeToFullOnConnect = false;
     d.changeResolutionOnRunning = false;
     d.launcherOpenInSmall = true;
-    d.launcherVdKey = newKey;
+    d.launcherVdKey = launcherVdKey;
     top.saymzx.easycontrol.app.client.view.SmallView.openBootstrapWindow(d, lowSdk);
-    if (lowSdk) return;
+    if (lowSdk) return; // 不支持虚拟屏：只开本地列表小窗不建虚拟屏，点 APP 时弹框提示
     Client.startDevice(d, null, activity);
   }
 

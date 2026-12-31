@@ -805,11 +805,30 @@ public class RemoteLauncherActivity extends LcActivity {
 
   // ===== 单块扩展屏会话托管 =====
   private void startLauncherSession() {
+    startLauncherSession(false);
+  }
+
+  private void startLauncherSession(boolean sdkChecked) {
     if (listOnlyMode) { dismissSplashCover(); return; } // 列表兜底模式不预建虚拟屏
     if (connectingSession || streamConnected || device == null) return;
     Integer cachedSdk = LauncherBridge.getCachedRemoteSdk(device);
+    if (cachedSdk == null && !sdkChecked) {
+      // SDK 缓存未命中时先查一次再决定是否建虚拟屏，避免 Android 9 首点桌面投屏误入虚拟屏卡死
+      LauncherBridge.queryRemoteSdk(device, sdk -> {
+        if (closedActivity() || listOnlyMode) return;
+        if (sdk > 0 && sdk < MIN_EXTEND_SDK) {
+          listOnlyMode = true;
+          connectingSession = false;
+          dismissSplashCover();
+          return;
+        }
+        startLauncherSession(true);
+      });
+      return;
+    }
     if (cachedSdk != null && cachedSdk > 0 && cachedSdk < MIN_EXTEND_SDK) {
       // 低版本不支持扩展屏：不预建虚拟屏，应用列表照常通过 ADB 浏览，点图标时直接弹不支持提示
+      listOnlyMode = true;
       connectingSession = false;
       dismissSplashCover();
       return;

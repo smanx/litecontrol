@@ -185,11 +185,11 @@
         tools:visibility="visible"
         tools:ignore="ContentDescription" />
 
-      <TextView
+      <top.saymzx.easycontrol.app.ui.AutoFitTextView
         android:id="@+id/res_value_text"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:ellipsize="end"
+        android:gravity="center"
         android:singleLine="true"
         android:textColor="@color/ui_text"
         android:textSize="12.5sp"
@@ -202,12 +202,11 @@
       android:layout_height="14dp"
       android:background="@color/ui_divider" />
 
-    <TextView
+    <top.saymzx.easycontrol.app.ui.AutoFitTextView
       android:id="@+id/bitrate_value_text"
       android:layout_width="0dp"
       android:layout_height="wrap_content"
       android:layout_weight="0.85"
-      android:ellipsize="end"
       android:gravity="center"
       android:singleLine="true"
       android:textColor="@color/ui_text"
@@ -220,12 +219,11 @@
       android:layout_height="14dp"
       android:background="@color/ui_divider" />
 
-    <TextView
+    <top.saymzx.easycontrol.app.ui.AutoFitTextView
       android:id="@+id/meta_text"
       android:layout_width="0dp"
       android:layout_height="wrap_content"
       android:layout_weight="1.25"
-      android:ellipsize="end"
       android:gravity="center"
       android:singleLine="true"
       android:textColor="@color/ui_text"

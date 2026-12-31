@@ -69,6 +69,7 @@ public final class LauncherDeviceStatus {
         // ColorOS 熄背光后 mWakefulness 可能仍 Awake，Display State=ON/OFF 同样可靠且开销小得多
         String cmd = "echo __B__; dumpsys battery | grep -E 'level:|scale:|status:|voltage:|AC powered:|USB powered:|Wireless powered:|Battery current'; "
           + "echo __I__; service call batteryproperties 1 i32 2 2>/dev/null; cat /sys/class/power_supply/battery/current_now 2>/dev/null; "
+          + "echo __I3__; service call batteryproperties 3 i32 2 2>/dev/null; "
           + "echo __P__; dumpsys power | grep -m 1 'mWakefulness='; "
           + "echo __D__; dumpsys display | grep -m 1 'Display State='";
         String out = adb.runAdbCmd(cmd);
@@ -81,7 +82,7 @@ public final class LauncherDeviceStatus {
       if (Long.valueOf(stamp).equals(INFLIGHT_AT.get(key))) INFLIGHT_AT.remove(key);
       if (st != null) CACHE.put(key, st);
       final Status res = st;
-      if (res != null) top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_launcher", "device status fetched ok battery=" + res.batteryPct + " awake=" + res.awake);
+      if (res != null) top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_launcher", "device status fetched ok battery=" + res.batteryPct + " awake=" + res.awake + " pw=" + res.batteryPowerW);
       AppData.uiHandler.post(() -> { if (res != null) cb.onStatus(res); });
     }, "lc-dev-status").start();
   }
@@ -89,7 +90,8 @@ public final class LauncherDeviceStatus {
   static Status parse(String out) {
     Status s = new Status();
     String bPart = section(out, "__B__", "__I__");
-    String iPart = section(out, "__I__", "__P__");
+    String iPart = section(out, "__I__", "__I3__");
+    String i3Part = section(out, "__I3__", "__P__");
     String pPart = section(out, "__P__", "__D__");
     String dPart = section(out, "__D__", null);
 
@@ -127,8 +129,14 @@ public final class LauncherDeviceStatus {
     // 电池充放电功率 = 电压(V) × 电流(A)。电流优先走系统 binder BatteryPropertiesRegistrar（绕过 ColorOS 等对 sysfs 的权限限制），
     // 不支持时回退 sysfs current_now / OPLUS Battery current。功率方向由充电状态判定，取电流绝对值避免厂商正负号约定差异。
     Long rawCurrent = parseCurrentNowRaw(iPart);
-    Long currentUa = rawCurrent != null ? normalizeCurrentUa(rawCurrent, oplusCurrentMa)
-      : (oplusCurrentMa != null ? oplusCurrentMa * 1000L : null);
+    if (rawCurrent == null || rawCurrent == 0L) {
+      // 部分 EMUI 8/9（如荣耀 Note8、nova2s）交易码 1 返回 NULL/0，交易码 3 可返回 mA 电流
+      Long tx3Current = parseCurrentNowRaw(i3Part);
+      if (tx3Current != null && tx3Current != 0L) rawCurrent = tx3Current;
+    }
+    Long currentUa = null;
+    if (rawCurrent != null) currentUa = normalizeCurrentUa(rawCurrent, oplusCurrentMa);
+    else if (oplusCurrentMa != null) currentUa = oplusCurrentMa * 1000L;
     if (currentUa != null) {
       int vmv = (voltageMv != null && voltageMv >= 2400 && voltageMv <= 10500) ? voltageMv : 3850; // 异常电压值用锂电标称 3.85V 兜底
       double w = Math.abs(currentUa) * (double) vmv / 1e9;

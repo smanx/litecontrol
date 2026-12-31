@@ -109,4 +109,63 @@ public class LauncherDeviceStatusTest {
     // 1.5A * 3.85V = 5.775W
     assertEquals(5.775f, s.batteryPowerW, 0.001f);
   }
+
+  @Test
+  public void handlesMissingCurrentWithoutNullPointer() {
+    // 华为 nova2s（Android 9）：binder 返回不支持（0），且无 sysfs current_now 与 OPLUS Battery current
+    String out = "__B__\n"
+      + "  AC powered: false\n"
+      + "  USB powered: false\n"
+      + "  Wireless powered: false\n"
+      + "  status: 3\n"
+      + "  level: 49\n"
+      + "  scale: 100\n"
+      + "  voltage: 3699\n"
+      + "__I__\n"
+      + "Result: Parcel(00000000    '....')\n"
+      + "cat: /sys/class/power_supply/battery/current_now: No such file or directory\n"
+      + "__P__\n  mWakefulness=Awake\n"
+      + "__D__\n  Display State=ON\n";
+    LauncherDeviceStatus.Status s = LauncherDeviceStatus.parse(out);
+    assertEquals(49, s.batteryPct);
+    assertEquals(-1f, s.batteryPowerW, 0.0001f);
+  }
+
+  @Test
+  public void fallsBackToTx3CurrentWhenTx1NullAndSysfsDenied() {
+    // 荣耀 Note8（EMUI 8 / SDK 26）实测：交易码 1 返回 Parcel(NULL)，sysfs 被 SELinux 拒绝；
+    // 交易码 3 返回 ffffff41 / ffffffff（-191，单位 mA），电压 4033mV
+    String out = "__B__\n"
+      + "  AC powered: false\n"
+      + "  USB powered: false\n"
+      + "  Wireless powered: false\n"
+      + "  status: 3\n"
+      + "  level: 87\n"
+      + "  scale: 100\n"
+      + "  voltage: 4033\n"
+      + "__I__\n"
+      + "Result: Parcel(NULL)\n"
+      + "cat: /sys/class/power_supply/Battery/current_now: Permission denied\n"
+      + "__I3__\n"
+      + "Result: Parcel(\n"
+      + "  0x00000000: 00000000 00000000 00000001 ffffff41 '............A...'\n"
+      + "  0x00000010: ffffffff                            '....            ')\n"
+      + "__P__\n  mWakefulness=Awake\n"
+      + "__D__\n";
+    LauncherDeviceStatus.Status s = LauncherDeviceStatus.parse(out);
+    assertEquals(87, s.batteryPct);
+    // -191 mA -> 191000 uA × 4.033 V ≈ 0.770 W
+    assertEquals(191000.0 * 4033.0 / 1e9, s.batteryPowerW, 0.001f);
+  }
+
+  @Test
+  public void prefersTx1CurrentOverTx3WhenBothPresent() {
+    // 标准设备交易码 1 已有有效非零电流时优先使用交易码 1（TX1=350000µA，TX3=2000mA）
+    String explicit = "__B__\n  AC powered: false\n  status: 3\n  level: 50\n  scale: 100\n  voltage: 4000\n"
+      + "__I__\nResult: Parcel(\n  0x00000000: 00000000 00000000 00000001 00055730 '................'\n  0x00000010: 00000000                            '....            ')\n"
+      + "__I3__\nResult: Parcel(\n  0x00000000: 00000000 00000000 00000001 000007d0 '................'\n  0x00000010: 00000000                            '....            ')\n"
+      + "__P__\n__D__\n";
+    LauncherDeviceStatus.Status st2 = LauncherDeviceStatus.parse(explicit);
+    assertEquals(350000.0 * 4000.0 / 1e9, st2.batteryPowerW, 0.001f);
+  }
 }

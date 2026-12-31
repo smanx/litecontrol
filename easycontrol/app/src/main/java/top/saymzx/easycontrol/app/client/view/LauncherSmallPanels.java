@@ -663,11 +663,11 @@ public class LauncherSmallPanels {
 
   public void showHome() {
     stopSmallMemLoop();
-    startSmallStatusLoop();
     syncOverlaySize();
     recentsRoot.setVisibility(View.GONE);
     homeRoot.setVisibility(View.VISIBLE);
     homeRoot.bringToFront();
+    startSmallStatusLoop();
     searchInput.clearFocus();
     homeRoot.requestFocus();
     if (cc != null) cc.launcherUiState = S_DESKTOP;
