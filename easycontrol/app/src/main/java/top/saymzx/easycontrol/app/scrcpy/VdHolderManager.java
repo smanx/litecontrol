@@ -211,6 +211,8 @@ public final class VdHolderManager {
               if (resizeInPlace) {
                 // 已存在的驻留屏直接原地调整：请求 holder 调用 VirtualDisplay.resize(w,h,dpi)，不销毁虚拟屏、不退回主屏。
                 adb.runAdbCmd("echo " + idleTimeoutMillis + " > " + sf + ".cfg");
+                // 清掉该显示历史上可能残留的 wm density override，否则会盖住基准密度导致 DPI/缩放调节不生效
+                try { adb.runAdbCmd("wm density reset -d " + vdId); } catch (Exception ignored) { }
                 boolean ok = (ow == reqW && oh == reqH && odpi == reqDpi);
                 if (!ok) {
                   top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_stream", "resize resident vd in place: pkg=" + pkg + " vdId=" + vdId

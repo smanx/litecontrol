@@ -111,21 +111,14 @@ jobs:
           echo "All build attempts failed"
           exit 1
 
-      - name: Sign APK with fixed keystore
+      - name: Rename signed APK
         run: |
           BUILD_TOOLS_DIR="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
           TAG="${{ steps.meta.outputs.tag }}"
-          # 输出包名包含 tag（如 Easycontrol-v2.1.13.apk / Easycontrol-manual-23.apk）
+          # 输出包名包含 tag（如 LiteControl-v2.1.13.apk / LiteControl-manual-23.apk）
           APK_NAME="LiteControl-${TAG}.apk"
-          "$BUILD_TOOLS_DIR/zipalign" -f -p 4 \
-            app/build/outputs/apk/release/app-release-unsigned.apk \
-            app/build/outputs/apk/release/app-release-aligned.apk
-          "$BUILD_TOOLS_DIR/apksigner" sign \
-            --ks ci-keystore.jks \
-            --ks-pass pass:easycontrol2026 \
-            --key-pass pass:easycontrol2026 \
-            --out "app/build/outputs/apk/release/${APK_NAME}" \
-            app/build/outputs/apk/release/app-release-aligned.apk
+          # 签名已在 Gradle signingConfigs.easycontrol 中完成（zipalign 亦由 AGP 处理）
+          cp app/build/outputs/apk/release/app-release.apk "app/build/outputs/apk/release/${APK_NAME}"
           "$BUILD_TOOLS_DIR/apksigner" verify "app/build/outputs/apk/release/${APK_NAME}"
           echo "APK_NAME=${APK_NAME}" >> "$GITHUB_ENV"
 

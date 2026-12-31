@@ -67,7 +67,6 @@ public class ConsoleActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
   private TextView toastView;
   private TextView dockHandle;
   private View emptyView;
-  private View exitFocusBtn;
   private ConsoleAddSheet addSheet;
   private boolean exitConfirmShowing = false;
   private String focusUid = null;
@@ -97,6 +96,16 @@ public class ConsoleActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     View border;
     TextView overlay;
     int paneW, paneH;
+    boolean mediaOverlay;
+  }
+
+  /** 切换窗格 SurfaceView 的媒体覆盖层子层级：仅在状态变化时调用，避免重复触发布局。 */
+  private void setSurfaceMediaOverlay(PaneHolder ph, boolean on) {
+    if (ph == null || ph.mediaOverlay == on) return;
+    ph.mediaOverlay = on;
+    if (ph.sv instanceof android.view.SurfaceView) {
+      ((android.view.SurfaceView) ph.sv).setZOrderMediaOverlay(on);
+    }
   }
 
   private static final class DragSession {
@@ -120,11 +129,23 @@ public class ConsoleActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     return Math.max(160, Math.min(4096, r));
   }
 
-  /** 按窗格短边像素计算虚拟屏密度：保持逻辑短边约 360dp，避免窄分栏沿用 320dpi 导致应用内文字/底栏/弹窗挤爆重叠。 */
-  private static int consoleDpi(int w, int h) {
+  private static final int SCALE_MIN = 50;
+  private static final int SCALE_MAX = 200;
+  private static final int SCALE_STEP = 5;
+  private static final int[] SCALE_PRESETS = {75, 100, 125, 150, 200};
+
+  private static int clampScalePct(int pct) {
+    int v = Math.round(pct / (float) SCALE_STEP) * SCALE_STEP;
+    return Math.max(SCALE_MIN, Math.min(SCALE_MAX, v));
+  }
+
+  /** 按窗格短边像素计算虚拟屏密度：保持逻辑短边约 360dp，再叠加画布显示缩放比例；缩放直接作用于投屏 PPI。 */
+  private int consoleDpi(int w, int h) {
     int shortEdge = Math.max(1, Math.min(w, h));
-    int dpi = Math.round(shortEdge * 160f / 360f / 5f) * 5;
-    return Math.max(72, Math.min(640, dpi));
+    int base = Math.round(shortEdge * 160f / 360f / 5f) * 5;
+    base = Math.max(72, Math.min(640, base));
+    int dpi = Math.round(base * mgr.scalePct / 100f / 5f) * 5;
+    return Math.max(48, Math.min(640, dpi));
   }
 
   /* ================= lifecycle ================= */
@@ -157,7 +178,6 @@ public class ConsoleActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     buildEmptyView();
     buildEdgeButton();
     buildToast();
-    buildExitFocus();
     autoRestoreLastCanvasIfNeeded();
 
     canvasLayer.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
@@ -283,14 +303,17 @@ public class ConsoleActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     ConsoleNode spec = ConsoleStore.copyTree(mgr.root);
     if (spec == null) return;
     mgr.lastExitTree = null;
-    ConsoleStore.saveLastCanvas(this, spec);
+    ConsoleStore.saveLastCanvas(this, spec, mgr.scalePct);
   }
 
   /** 进入工作台时自动重建上次退出时保存的画布（仅在当前没有画布时触发）。 */
   private void autoRestoreLastCanvasIfNeeded() {
     if (mgr.root != null) return;
     ConsoleNode spec = mgr.lastExitTree;
-    if (spec == null) spec = ConsoleStore.loadLastCanvas(this);
+    if (spec == null) {
+      spec = ConsoleStore.loadLastCanvas(this);
+      if (spec != null) mgr.scalePct = clampScalePct(ConsoleStore.loadLastCanvasScale(this));
+    }
     if (spec == null) return;
     ConsoleNode restored = instantiate(spec, new int[]{0, 0});
     mgr.lastExitTree = null;
@@ -308,7 +331,7 @@ public class ConsoleActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
       ConsoleNode spec = ConsoleStore.copyTree(mgr.root);
       if (spec == null) spec = mgr.root;
       mgr.lastExitTree = null;
-      ConsoleStore.saveLastCanvas(this, spec);
+      ConsoleStore.saveLastCanvas(this, spec, mgr.scalePct);
     } else {
       mgr.lastExitTree = null;
       ConsoleStore.clearLastCanvas(this);
@@ -321,6 +344,7 @@ public class ConsoleActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     mgr.activeUid = null;
     mgr.closedBackup = null;
     mgr.closedBackupActive = null;
+    mgr.scalePct = ConsoleStore.DEFAULT_SCALE_PCT;
     focusUid = null;
     clearDotsPress();
     clearPanes();
@@ -463,19 +487,6 @@ public class ConsoleActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     overlayLayer.addView(ghostBox, match());
   }
 
-  private void buildExitFocus() {
-    TextView b = ConsoleUi.tv(this, getString(R.string.console_exit_focus), 12f, 0xFFFFFFFF, true);
-    b.setGravity(Gravity.CENTER);
-    b.setPadding(ui(14), ui(8), ui(14), ui(8));
-    b.setBackground(UiTheme.ripple(0xCC1D4ED8, ui(999), 0x66FFFFFF));
-    b.setVisibility(View.GONE);
-    b.setOnClickListener(v -> exitFocus());
-    FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
-    lp.setMargins(0, ui(14), ui(14), 0);
-    uiLayer.addView(b, lp);
-    exitFocusBtn = b;
-  }
-
   private void buildToast() {
     toastView = ConsoleUi.tv(this, "", 12.5f, 0xFFFFFFFF, true);
     toastView.setGravity(Gravity.CENTER);
@@ -597,6 +608,12 @@ public class ConsoleActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
         sheet.dismiss();
         AppData.uiHandler.postDelayed(this::showPresetsSheet, 140);
       });
+    UiMenuRows.addAction(box, R.drawable.ui_ic_full_win, true,
+      getString(R.string.console_scale_row_fmt, mgr.scalePct),
+      getString(R.string.console_scale_row_sub), false, true, () -> {
+        sheet.dismiss();
+        AppData.uiHandler.postDelayed(this::showScaleSheet, 140);
+      });
     final int bg = aliveBackgroundCount();
     UiMenuRows.addAction(box, R.drawable.ui_ic_link, true,
       getString(R.string.console_import_bg_fmt, bg),
@@ -619,6 +636,85 @@ public class ConsoleActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
         sheet.dismiss();
         AppData.uiHandler.postDelayed(this::showExitConfirmSheet, 140);
       });
+    sheet.setContentView(box);
+    sheet.addButton(getString(R.string.console_cancel), UiBottomSheetDialog.BUTTON_SECONDARY, () -> { });
+    sheet.show();
+  }
+
+  /** 应用画布显示缩放：直接改变所有窗格的投屏 PPI，并立即同步当前可见窗格、持久化到上次画布。 */
+  private void applyConsoleScale(int newPct) {
+    int pct = clampScalePct(newPct);
+    if (pct == mgr.scalePct) return;
+    mgr.scalePct = pct;
+    syncPaneResolutions();
+    persistCurrentCanvas();
+  }
+
+  /** 显示缩放调节弹窗：预设档位 + 5% 步进微调 + 恢复 100%，调整即时生效。 */
+  private void showScaleSheet() {
+    final UiBottomSheetDialog sheet = new UiBottomSheetDialog(this, false)
+      .setTitle(getString(R.string.console_scale_title))
+      .setSubtitle(getString(R.string.console_scale_sub));
+    LinearLayout box = new LinearLayout(this);
+    box.setOrientation(LinearLayout.VERTICAL);
+    box.setPadding(ui(2), ui(4), ui(2), ui(4));
+
+    final TextView value = ConsoleUi.tv(this, "", 32f, UiTheme.primary(this), true);
+    value.setGravity(Gravity.CENTER);
+    box.addView(value, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+    final TextView note = ConsoleUi.tv(this, "", 11.5f, UiTheme.textTertiary(this), false);
+    note.setGravity(Gravity.CENTER);
+    LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    nlp.topMargin = ui(4);
+    box.addView(note, nlp);
+
+    final Runnable[] refresh = new Runnable[1];
+    LinearLayout stepper = new LinearLayout(this);
+    stepper.setOrientation(LinearLayout.HORIZONTAL);
+    TextView minus = UiButtons.create(this, getString(R.string.console_scale_dec), UiButtons.SECONDARY,
+      v -> { applyConsoleScale(mgr.scalePct - SCALE_STEP); refresh[0].run(); });
+    TextView reset = UiButtons.create(this, getString(R.string.console_scale_reset), UiButtons.SOFT,
+      v -> { applyConsoleScale(ConsoleStore.DEFAULT_SCALE_PCT); refresh[0].run(); });
+    TextView plus = UiButtons.create(this, getString(R.string.console_scale_inc), UiButtons.SECONDARY,
+      v -> { applyConsoleScale(mgr.scalePct + SCALE_STEP); refresh[0].run(); });
+    LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(0, ui(44), 1f);
+    dlp.rightMargin = ui(8);
+    stepper.addView(minus, dlp);
+    LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(0, ui(44), 1.5f);
+    rlp.rightMargin = ui(8);
+    stepper.addView(reset, rlp);
+    stepper.addView(plus, new LinearLayout.LayoutParams(0, ui(44), 1f));
+    LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    slp.topMargin = ui(14);
+    slp.bottomMargin = ui(12);
+    box.addView(stepper, slp);
+
+    LinearLayout presets = new LinearLayout(this);
+    presets.setOrientation(LinearLayout.HORIZONTAL);
+    final List<TextView> chips = new ArrayList<>();
+    for (int i = 0; i < SCALE_PRESETS.length; i++) {
+      final int pct = SCALE_PRESETS[i];
+      TextView chip = UiButtons.create(this, getString(R.string.console_scale_value_fmt, pct), UiButtons.SECONDARY,
+        v -> { applyConsoleScale(pct); refresh[0].run(); });
+      LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ui(38), 1f);
+      if (i < SCALE_PRESETS.length - 1) clp.rightMargin = ui(6);
+      presets.addView(chip, clp);
+      chips.add(chip);
+    }
+    box.addView(presets, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+    refresh[0] = () -> {
+      value.setText(getString(R.string.console_scale_value_fmt, mgr.scalePct));
+      note.setText(R.string.console_scale_tip);
+      for (int i = 0; i < chips.size(); i++) {
+        TextView chip = chips.get(i);
+        UiButtons.applyStyle(chip, SCALE_PRESETS[i] == mgr.scalePct ? UiButtons.SOFT : UiButtons.SECONDARY);
+        chip.setTextSize(12.5f);
+        chip.setMinHeight(0);
+      }
+    };
+    refresh[0].run();
     sheet.setContentView(box);
     sheet.addButton(getString(R.string.console_cancel), UiBottomSheetDialog.BUTTON_SECONDARY, () -> { });
     sheet.show();
@@ -695,7 +791,6 @@ public class ConsoleActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
         leaves.add(f);
       }
     }
-    if (exitFocusBtn != null) exitFocusBtn.setVisibility(focusUid != null ? View.VISIBLE : View.GONE);
 
     boolean empty = mgr.root == null;
     if (emptyView != null) emptyView.setVisibility(empty ? View.VISIBLE : View.GONE);
@@ -725,11 +820,13 @@ public class ConsoleActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
       PaneHolder ph = ensurePane(leaf);
       if (focusUid != null && !focusUid.equals(leaf.uid)) {
         ph.root.setVisibility(View.GONE);
+        setSurfaceMediaOverlay(ph, false);
         continue;
       }
       ConsoleLayout.Rect r = rects.get(leaf.uid);
       if (r == null) {
         ph.root.setVisibility(View.GONE);
+        setSurfaceMediaOverlay(ph, false);
         continue;
       }
       ph.root.setVisibility(View.VISIBLE);
@@ -745,6 +842,9 @@ public class ConsoleActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
 
       ensureSession(leaf);
       attach(ph, leaf);
+      // 聚焦时把该窗格的 SurfaceView 提升到媒体覆盖层（sub-layer -1，仍在窗口 UI 之下），
+      // 确保放大画面位于其它窗格 Surface 之上，不会被残留画面遮挡
+      setSurfaceMediaOverlay(ph, focusUid != null);
       if (ph.controller != null && (ph.paneW != r.w || ph.paneH != r.h)) {
         ph.paneW = r.w;
         ph.paneH = r.h;
@@ -902,6 +1002,11 @@ public class ConsoleActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     if (ph.sv != null && ph.sv.getParent() == ph.root) ph.root.removeView(ph.sv);
     if (sv.getParent() instanceof ViewGroup) ((ViewGroup) sv.getParent()).removeView(sv);
     ph.sv = sv;
+    ph.mediaOverlay = false;
+    // 新挂载的 SurfaceView 默认回到普通子层，随后由 render 按是否聚焦再决定是否提升
+    if (sv instanceof android.view.SurfaceView) {
+      ((android.view.SurfaceView) sv).setZOrderMediaOverlay(false);
+    }
     ph.controller = cc;
     int w = ph.paneW > 0 ? ph.paneW : ViewGroup.LayoutParams.MATCH_PARENT;
     int h = ph.paneH > 0 ? ph.paneH : ViewGroup.LayoutParams.MATCH_PARENT;
@@ -911,6 +1016,7 @@ public class ConsoleActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
   private void detach(PaneHolder ph) {
     if (ph.sv != null && ph.sv.getParent() == ph.root) ph.root.removeView(ph.sv);
     ph.sv = null;
+    ph.mediaOverlay = false;
     ph.controller = null;
     ph.paneW = 0;
     ph.paneH = 0;
@@ -1272,7 +1378,8 @@ public class ConsoleActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
         leaf.sessionUuid = b.sessionUuid;
         leaf.resW = b.resW;
         leaf.resH = b.resH;
-        leaf.dpi = consoleDpi(leaf.resW, leaf.resH);
+        // 接管后台会话时 dpi 置 0，交由 render 后 syncPaneResolutions 按当前缩放比例统一下发
+        leaf.dpi = 0;
         it.remove();
         break;
       }
@@ -1350,11 +1457,20 @@ public class ConsoleActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
         sheet.dismiss();
         removeLeaf(uid, false);
       });
-    UiMenuRows.addAction(box, R.drawable.ui_ic_full_win, true, getString(R.string.console_tile_focus),
-      getString(R.string.console_tile_focus_sub), false, false, () -> {
-        sheet.dismiss();
-        focusLeaf(uid);
-      });
+    if (uid.equals(focusUid)) {
+      // 已处于放大状态：同一菜单项变为“还原”，点击恢复平铺画布
+      UiMenuRows.addAction(box, R.drawable.ui_ic_shrink, true, getString(R.string.console_tile_restore),
+        getString(R.string.console_tile_restore_sub), false, false, () -> {
+          sheet.dismiss();
+          exitFocus();
+        });
+    } else {
+      UiMenuRows.addAction(box, R.drawable.ui_ic_full_win, true, getString(R.string.console_tile_focus),
+        getString(R.string.console_tile_focus_sub), false, false, () -> {
+          sheet.dismiss();
+          focusLeaf(uid);
+        });
+    }
     UiMenuRows.addAction(box, R.drawable.ui_ic_close, true, getString(R.string.console_tile_disconnect),
       getString(R.string.console_tile_disconnect_sub), true, false, () -> {
         sheet.dismiss();
@@ -1417,6 +1533,7 @@ public class ConsoleActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     if (focusUid != null && focusUid.equals(uid)) focusUid = null;
     if (mgr.root == null) {
       mgr.lastExitTree = null;
+      mgr.scalePct = ConsoleStore.DEFAULT_SCALE_PCT;
       ConsoleStore.clearLastCanvas(this);
     } else {
       persistCurrentCanvas();
@@ -1559,7 +1676,7 @@ public class ConsoleActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     String nm = name == null ? "" : name.trim();
     if (nm.isEmpty()) nm = getString(R.string.console_default_preset_name, ConsoleTree.countLeaves(mgr.root));
     String id = (!asCopy && mgr.currentPresetId != null) ? mgr.currentPresetId : null;
-    ConsoleStore.Preset p = ConsoleStore.upsert(this, id, nm, mgr.root);
+    ConsoleStore.Preset p = ConsoleStore.upsert(this, id, nm, mgr.root, mgr.scalePct);
     mgr.currentPresetId = p.id;
     mgr.currentPresetName = p.name;
     toast(getString(R.string.console_toast_saved_fmt, p.name));
@@ -1804,6 +1921,7 @@ public class ConsoleActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     clearPanes();
     focusUid = null;
     final int[] stats = {0, 0};
+    mgr.scalePct = clampScalePct(p.scalePct);
     mgr.root = instantiate(p.tree, stats);
     mgr.closedBackup = null;
     mgr.currentPresetId = p.id;

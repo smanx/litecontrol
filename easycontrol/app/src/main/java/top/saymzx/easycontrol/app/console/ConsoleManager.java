@@ -13,6 +13,8 @@ public final class ConsoleManager {
   public String closedBackupActive;
   public String currentPresetId;
   public String currentPresetName;
+  /** 画布显示缩放比例（百分比，默认 100），直接影响各窗格投屏的虚拟屏 PPI，并随画布保存。 */
+  public int scalePct = 100;
   /** 确认退出工作画布时暂存的上次画布结构（仅含结构/比例/应用与设备绑定，下一次进入控制台时自动重建）。 */
   public ConsoleNode lastExitTree;
   /** 拖动分隔棒时是否实时下发新分辨率（节流 180ms，松手补发最终值）。 */

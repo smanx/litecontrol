@@ -311,7 +311,8 @@ public class ClientStream {
               String ds = runShell("wm density -d " + vdId);
               int dpi = 240;
               if (ds != null) {
-                java.util.regex.Matcher m = java.util.regex.Pattern.compile("density:\\s*(\\d+)").matcher(ds);
+                // 只取基准(Physical)密度；Override 可能是历史残留值，会被 resize 清掉或覆盖
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("Physical density:\\s*(\\d+)").matcher(ds);
                 while (m.find()) dpi = Integer.parseInt(m.group(1));
               }
               top.saymzx.easycontrol.app.scrcpy.VdHolderManager.writeResizeRequest(adb, vdId, width, height, dpi);

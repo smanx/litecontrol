@@ -14,6 +14,8 @@ public final class ConsoleStore {
   private static final String PREF = "lc_console_presets_v1";
   private static final String KEY = "presets";
   private static final String LAST_CANVAS_KEY = "last_exit_canvas";
+  private static final String LAST_CANVAS_SCALE_KEY = "last_exit_scale";
+  public static final int DEFAULT_SCALE_PCT = 100;
 
   private ConsoleStore() {}
 
@@ -22,6 +24,7 @@ public final class ConsoleStore {
     public String name;
     public long updatedAt;
     public ConsoleNode tree;
+    public int scalePct = DEFAULT_SCALE_PCT;
   }
 
   private static SharedPreferences sp(Context c) {
@@ -39,6 +42,7 @@ public final class ConsoleStore {
         p.id = o.optString("id", "");
         p.name = o.optString("name", "");
         p.updatedAt = o.optLong("updatedAt", 0L);
+        p.scalePct = o.optInt("scalePct", DEFAULT_SCALE_PCT);
         JSONObject t = o.optJSONObject("tree");
         p.tree = t != null ? treeFromJson(t) : null;
         if (p.tree != null && !p.id.isEmpty()) out.add(p);
@@ -57,6 +61,7 @@ public final class ConsoleStore {
         o.put("id", p.id);
         o.put("name", p.name);
         o.put("updatedAt", p.updatedAt);
+        o.put("scalePct", p.scalePct);
         o.put("tree", treeToJson(p.tree));
         arr.put(o);
       } catch (Throwable ignored) {
@@ -73,7 +78,7 @@ public final class ConsoleStore {
   }
 
   /** id 非空且存在则覆盖更新；否则新建（同名自动追加序号）。返回最终保存的预设。 */
-  public static Preset upsert(Context c, String id, String name, ConsoleNode tree) {
+  public static Preset upsert(Context c, String id, String name, ConsoleNode tree, int scalePct) {
     List<Preset> list = list(c);
     Preset target = null;
     if (id != null) {
@@ -94,12 +99,14 @@ public final class ConsoleStore {
       target.name = unique;
       target.updatedAt = now;
       target.tree = tree;
+      target.scalePct = scalePct;
       list.add(0, target);
     } else {
       list.remove(target);
       target.name = name;
       target.updatedAt = now;
       target.tree = tree;
+      target.scalePct = scalePct;
       list.add(0, target);
     }
     saveAll(c, list);
@@ -141,14 +148,17 @@ public final class ConsoleStore {
     }
   }
 
-  /** 保存“上次退出工作画布”的布局，供下次进入控制台自动重建。 */
-  public static void saveLastCanvas(Context c, ConsoleNode tree) {
+  /** 保存“上次退出工作画布”的布局与显示缩放比例，供下次进入控制台自动重建。 */
+  public static void saveLastCanvas(Context c, ConsoleNode tree, int scalePct) {
     if (tree == null) {
       clearLastCanvas(c);
       return;
     }
     try {
-      sp(c).edit().putString(LAST_CANVAS_KEY, treeToJson(tree).toString()).apply();
+      sp(c).edit()
+        .putString(LAST_CANVAS_KEY, treeToJson(tree).toString())
+        .putInt(LAST_CANVAS_SCALE_KEY, scalePct)
+        .apply();
     } catch (Throwable ignored) {
       top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored);
     }
@@ -164,9 +174,17 @@ public final class ConsoleStore {
     }
   }
 
+  public static int loadLastCanvasScale(Context c) {
+    try {
+      return sp(c).getInt(LAST_CANVAS_SCALE_KEY, DEFAULT_SCALE_PCT);
+    } catch (Throwable ignored) {
+      return DEFAULT_SCALE_PCT;
+    }
+  }
+
   public static void clearLastCanvas(Context c) {
     try {
-      sp(c).edit().remove(LAST_CANVAS_KEY).apply();
+      sp(c).edit().remove(LAST_CANVAS_KEY).remove(LAST_CANVAS_SCALE_KEY).apply();
     } catch (Throwable ignored) { }
   }
 
