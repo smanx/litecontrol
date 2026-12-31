@@ -23,7 +23,8 @@ public class DbHelper extends SQLiteOpenHelper {
   // 升到 37：新增 videoDecodeMode（0=硬解优先 1=软解优先 2=只硬解 3=只软解，默认 0）
   // 升到 38：新增 videoCodec（"h264"/"h265"/"av1"，替代旧 useH265 开关，兼容保留旧列）
   // 升到 41：新增 useLocalKeyboard（优先使用本机键盘，默认 false 远端键盘）
-  private static final int version = 41;
+  // 升到 42：新增 taskSwitchAnimMs（桌面投屏多任务切换过渡动画时长，毫秒）
+  private static final int version = 42;
   private final String tableName = "DevicesDb";
 
   public DbHelper(Context context) {
@@ -88,7 +89,7 @@ public class DbHelper extends SQLiteOpenHelper {
     stringBuilder.append("miniX integer,");
     stringBuilder.append("miniY integer,");
     stringBuilder.append("sortOrder integer,");
-    stringBuilder.append("appResidentMinutes integer,appResidentMaxCount integer,adbTls integer,useLocalKeyboard integer);");
+    stringBuilder.append("appResidentMinutes integer,appResidentMaxCount integer,adbTls integer,useLocalKeyboard integer,taskSwitchAnimMs integer);");
     db.execSQL(stringBuilder.toString());
   }
 
@@ -268,6 +269,7 @@ public class DbHelper extends SQLiteOpenHelper {
     values.put("sortOrder", device.sortOrder);
     values.put("appResidentMinutes", device.appResidentMinutes);
     values.put("appResidentMaxCount", device.appResidentMaxCount);
+    values.put("taskSwitchAnimMs", device.taskSwitchAnimMs);
     return values;
   }
 
@@ -464,6 +466,10 @@ public class DbHelper extends SQLiteOpenHelper {
           device.appResidentMaxCount = cursor.isNull(i) ? 3 : cursor.getInt(i);
           break;
         }
+        case "taskSwitchAnimMs": {
+          device.taskSwitchAnimMs = cursor.isNull(i) ? 1200 : cursor.getInt(i);
+          break;
+        }
         case "smallX": {
           device.smallX = cursor.getInt(i);
           break;
@@ -580,6 +586,7 @@ public class DbHelper extends SQLiteOpenHelper {
     o.put("sortOrder", d.sortOrder);
     o.put("appResidentMinutes", d.appResidentMinutes);
     o.put("appResidentMaxCount", d.appResidentMaxCount);
+    o.put("taskSwitchAnimMs", d.taskSwitchAnimMs);
     return o;
   }
 
@@ -656,6 +663,7 @@ public class DbHelper extends SQLiteOpenHelper {
     d.sortOrder = o.optInt("sortOrder", 0);
     d.appResidentMinutes = o.optInt("appResidentMinutes", 15);
     d.appResidentMaxCount = o.optInt("appResidentMaxCount", 3);
+    d.taskSwitchAnimMs = o.optInt("taskSwitchAnimMs", 1200);
     return d;
   }
 

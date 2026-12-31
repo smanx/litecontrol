@@ -144,6 +144,9 @@
   <string name="toast_decode_mode_unavailable">当前解码模式下无可用解码器或启动失败</string>
   <string name="device_connect_on_start">软件启动时打开</string>
   <string name="device_connect_on_start_detail">软件启动时自动连接该设备，可以设置多个设备自启动</string>
+  <string name="device_task_switch_anim">多任务切换时间（秒）</string>
+  <string name="device_task_switch_anim_hint">桌面投屏切换应用时，过渡封面遮挡与本地放大动画的时长；数值越大动画越慢，可调大以盖住扩展屏内部的切换动画，默认 1.2；范围 0.1 ~ 10 秒</string>
+  <string name="ui_err_task_switch_anim">请输入 0.1 ~ 10 之间的秒数</string>
 
   <string name="device_button">保存</string>
 

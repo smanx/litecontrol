@@ -384,6 +384,27 @@ public class LauncherSmallPanels {
         rv.post(() -> { if (recentsRoot.getVisibility() == View.VISIBLE) centerNearestSmallCard(true); });
       }
     });
+    // 多任务页点击空白区域返回主页
+    recentsRoot.setOnClickListener(v -> {
+      if (recentsRoot.getVisibility() == View.VISIBLE) onNavHome();
+    });
+    final int smallRecBlankSlop = android.view.ViewConfiguration.get(ctx).getScaledTouchSlop();
+    final float[] smallRecBlankDown = new float[2];
+    recList.setOnTouchListener((v, e) -> {
+      switch (e.getActionMasked()) {
+        case MotionEvent.ACTION_DOWN:
+          smallRecBlankDown[0] = e.getX();
+          smallRecBlankDown[1] = e.getY();
+          break;
+        case MotionEvent.ACTION_UP: {
+          float dx = e.getX() - smallRecBlankDown[0];
+          float dy = e.getY() - smallRecBlankDown[1];
+          if (dx * dx + dy * dy <= smallRecBlankSlop * smallRecBlankSlop && recentsRoot.getVisibility() == View.VISIBLE) onNavHome();
+          break;
+        }
+      }
+      return false;
+    });
 
     recEmpty = new LinearLayout(ctx);
     recEmpty.setOrientation(LinearLayout.VERTICAL);
@@ -617,6 +638,7 @@ public class LauncherSmallPanels {
   }
 
   public void hide() {
+    dismissSmallSwitchCoverNow();
     stopSmallMemLoop();
     stopSmallStatusLoop();
     if (homeRoot.getParent() == host) host.removeView(homeRoot);
@@ -670,6 +692,7 @@ public class LauncherSmallPanels {
   static final java.util.concurrent.atomic.AtomicLong sTransitionFrameTime = new java.util.concurrent.atomic.AtomicLong(0L);
 
   public void showHome() {
+    dismissSmallSwitchCoverNow();
     stopSmallMemLoop();
     syncOverlaySize();
     recentsRoot.setVisibility(View.GONE);
@@ -683,6 +706,7 @@ public class LauncherSmallPanels {
   }
 
   public void showRecents() {
+    dismissSmallSwitchCoverNow();
     stopSmallStatusLoop();
     syncOverlaySize();
     int cur = cc != null ? cc.launcherUiState : S_APP;
@@ -762,15 +786,157 @@ public class LauncherSmallPanels {
     }
   }
 
-  private void launchApp(String pkg, String name) {
+  // ===== 小窗切换应用过渡封面：先用预览截图（无截图用图标名称）盖住视频并做本地放大，确认栈顶与新帧后再揭开 =====
+  private FrameLayout smallSwitchCover;
+  private FrameLayout smallSwitchContent;
+  private ImageView smallSwitchImg;
+  private LinearLayout smallSwitchFallback;
+  private TextView smallSwitchName;
+  private FrameLayout smallSwitchIconBg;
+  private ImageView smallSwitchIcon;
+  private TextView smallSwitchLetter;
+  private int smallSwitchSeq = 0;
+  private boolean smallSwitchRemoteDone = false;
+  private long smallSwitchShownAt = 0L, smallSwitchDoneAt = 0L, smallSwitchBaseFrame = 0L;
+  private long smallSwitchAnimMs = 1200L;
+  private long smallSwitchTimeoutMs = 6000L;
+
+  // 多任务切换时间（毫秒）：控制过渡封面遮挡时长与本地放大动画时长，数值越大动画越慢
+  private long smallSwitchAnimMs() {
+    int ms = device != null ? device.taskSwitchAnimMs : 1200;
+    if (ms < 100) ms = 100;
+    if (ms > 10000) ms = 10000;
+    return ms;
+  }
+
+  private final Runnable smallSwitchPollTask = new Runnable() {
+    @Override public void run() {
+      if (smallSwitchCover == null || smallSwitchCover.getVisibility() != View.VISIBLE || smallSwitchCover.getParent() != host) return;
+      long now = System.currentTimeMillis();
+      long elapsed = now - smallSwitchShownAt;
+      boolean newFrame = cc == null || cc.getLastRenderedFrameAtMs() > smallSwitchBaseFrame;
+      boolean ready = smallSwitchRemoteDone && elapsed >= smallSwitchAnimMs && (newFrame || now - smallSwitchDoneAt >= 800L);
+      if (ready || elapsed >= smallSwitchTimeoutMs) {
+        smallSwitchCover.animate().cancel();
+        smallSwitchContent.animate().cancel();
+        smallSwitchContent.setScaleX(1f);
+        smallSwitchContent.setScaleY(1f);
+        smallSwitchCover.animate().alpha(0f).setDuration(150L).withEndAction(() -> {
+          if (smallSwitchCover != null) {
+            smallSwitchCover.setVisibility(View.GONE);
+            smallSwitchImg.setImageDrawable(null);
+            smallSwitchCover.setAlpha(1f);
+          }
+        }).start();
+      } else {
+        uiHandler.postDelayed(this, 40L);
+      }
+    }
+  };
+
+  private void showSmallSwitchCover(String pkg, String name) {
+    dismissSmallSwitchCoverNow();
+    smallSwitchRemoteDone = false;
+    smallSwitchShownAt = System.currentTimeMillis();
+    smallSwitchAnimMs = smallSwitchAnimMs();
+    smallSwitchTimeoutMs = Math.max(6000L, smallSwitchAnimMs + 1500L);
+    if (smallSwitchCover == null) {
+      smallSwitchCover = new FrameLayout(ctx);
+      smallSwitchCover.setBackgroundColor(panelBg);
+      smallSwitchCover.setClickable(true);
+      smallSwitchContent = new FrameLayout(ctx);
+      smallSwitchCover.addView(smallSwitchContent, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+      smallSwitchImg = new ImageView(ctx);
+      smallSwitchImg.setScaleType(ImageView.ScaleType.FIT_CENTER);
+      smallSwitchImg.setBackgroundColor(android.graphics.Color.BLACK);
+      smallSwitchContent.addView(smallSwitchImg, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+      smallSwitchFallback = new LinearLayout(ctx);
+      smallSwitchFallback.setOrientation(LinearLayout.VERTICAL);
+      smallSwitchFallback.setGravity(Gravity.CENTER);
+      smallSwitchIconBg = new FrameLayout(ctx);
+      smallSwitchIcon = new ImageView(ctx);
+      smallSwitchIcon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+      smallSwitchIcon.setVisibility(View.GONE);
+      smallSwitchLetter = new TextView(ctx);
+      smallSwitchLetter.setGravity(Gravity.CENTER);
+      smallSwitchLetter.setTextSize(28f);
+      smallSwitchIconBg.addView(smallSwitchIcon, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+      smallSwitchIconBg.addView(smallSwitchLetter, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+      smallSwitchFallback.addView(smallSwitchIconBg, new LinearLayout.LayoutParams(dp(64), dp(64)));
+      smallSwitchName = new TextView(ctx);
+      smallSwitchName.setTextColor(textMain);
+      smallSwitchName.setTextSize(18f);
+      smallSwitchName.setTypeface(Typeface.DEFAULT_BOLD);
+      LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+      nlp.topMargin = dp(16);
+      smallSwitchFallback.addView(smallSwitchName, nlp);
+      smallSwitchContent.addView(smallSwitchFallback, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    Bitmap snap = snapshots.get(pkg);
+    if (snap != null && !snap.isRecycled()) {
+      smallSwitchImg.setImageBitmap(snap);
+      smallSwitchImg.setVisibility(View.VISIBLE);
+      smallSwitchFallback.setVisibility(View.GONE);
+    } else {
+      smallSwitchImg.setImageDrawable(null);
+      smallSwitchImg.setVisibility(View.GONE);
+      smallSwitchFallback.setVisibility(View.VISIBLE);
+      smallSwitchName.setText(name != null ? name : pkg);
+      AppLetterIcon.apply(smallSwitchIcon, smallSwitchLetter, smallSwitchIconBg, pkg, name);
+    }
+
+    if (smallSwitchCover.getParent() != host) {
+      FrameLayout.LayoutParams ol = overlayLp();
+      host.addView(smallSwitchCover, new FrameLayout.LayoutParams(ol.width, ol.height, Gravity.CENTER));
+    }
+    smallSwitchCover.bringToFront();
+    smallSwitchCover.setAlpha(1f);
+    smallSwitchCover.setVisibility(View.VISIBLE);
+    smallSwitchContent.animate().cancel();
+    smallSwitchContent.setScaleX(0.84f);
+    smallSwitchContent.setScaleY(0.84f);
+    smallSwitchContent.animate().scaleX(1f).scaleY(1f).setDuration(smallSwitchAnimMs)
+      .setInterpolator(new android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)).start();
+    uiHandler.removeCallbacks(smallSwitchPollTask);
+    uiHandler.postDelayed(smallSwitchPollTask, 60L);
+  }
+
+  private void dismissSmallSwitchCoverNow() {
+    smallSwitchSeq++;
+    uiHandler.removeCallbacks(smallSwitchPollTask);
+    if (smallSwitchCover != null) {
+      smallSwitchCover.animate().cancel();
+      smallSwitchContent.animate().cancel();
+      smallSwitchCover.setVisibility(View.GONE);
+      smallSwitchCover.setAlpha(1f);
+      smallSwitchContent.setScaleX(1f);
+      smallSwitchContent.setScaleY(1f);
+      if (smallSwitchImg != null) smallSwitchImg.setImageDrawable(null);
+    }
+  }
+
+  public void launchApp(String pkg, String name) {
     if (device == null) return;
     if (sessionUnavailable) { showSessionUnavailableDialog(); return; }
     AppStore.addRecent(device.getOriginUuid(), pkg, name);
     LauncherRecentStore.bump(recentCards, pkg, name);
     if (cc != null) cc.launcherCurrentPkg = pkg;
     recAdapter.notifyDataSetChanged();
-    showApp();
-    Client.switchAppWhenReady(device.uuid, pkg, 12000L, null);
+    homeRoot.setVisibility(View.GONE);
+    recentsRoot.setVisibility(View.GONE);
+    if (cc != null) cc.launcherUiState = S_APP;
+    showSmallSwitchCover(pkg, name);
+    final int curSeq = smallSwitchSeq;
+    Client.switchAppWhenReady(device.uuid, pkg, 12000L, null, ok -> {
+      if (curSeq != smallSwitchSeq || smallSwitchCover == null || smallSwitchCover.getVisibility() != View.VISIBLE) return;
+      smallSwitchRemoteDone = true;
+      smallSwitchDoneAt = System.currentTimeMillis();
+      smallSwitchBaseFrame = cc != null ? cc.getLastRenderedFrameAtMs() : 0L;
+      uiHandler.removeCallbacks(smallSwitchPollTask);
+      uiHandler.post(smallSwitchPollTask);
+    });
   }
 
   private boolean appsRefreshStarted = false;

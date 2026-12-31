@@ -422,12 +422,26 @@ public class Client {
     return client == null ? null : client.currentApp;
   }
 
+  private final java.util.concurrent.atomic.AtomicLong switchSeq = new java.util.concurrent.atomic.AtomicLong(0L);
+
   // 无缝切换扩展屏上的 APP：仅发 TYPE_START_APP，不重建数据流
   public static boolean switchApp(String uuid, String pkg) {
+    return switchApp(uuid, pkg, null);
+  }
+
+  // onDoneUi：切换结果回调（在 UI 线程执行，参数 true 表示目标应用已确认处于目标屏栈顶；被更新一次切换取代的旧请求不回调）
+  public static boolean switchApp(String uuid, String pkg, MyInterface.MyFunctionBoolean onDoneUi) {
     Client client = allClient.get(uuid);
-    if (client == null || client.clientController == null || client.isClosed) return false;
+    if (client == null || client.clientController == null || client.isClosed) {
+      postSwitchDone(null, 0L, onDoneUi, false);
+      return false;
+    }
     client.currentApp = pkg == null ? "" : pkg;
-    if (client.clientPlayer == null && (client.device == null || !client.device.launcherHosted)) return false;
+    final long seq = client.switchSeq.incrementAndGet();
+    if (client.clientPlayer == null && (client.device == null || !client.device.launcherHosted)) {
+      postSwitchDone(client, seq, onDoneUi, false);
+      return false;
+    }
     if (client.currentApp.isEmpty()) {
       // 空扩展屏：Android 的 HOME 键只会回到主屏、无法作用于虚拟屏；
       // 改为在被控端查默认桌面包名，用 START_APP 在虚拟屏上打开空桌面（会 force-stop 当前 APP），数据流不断
@@ -440,6 +454,7 @@ public class Client {
               top.saymzx.easycontrol.app.scrcpy.ScrcpyProtocol.startApp(out.trim()));
         } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       }, "switch-empty-display").start();
+      postSwitchDone(client, seq, onDoneUi, true);
       return true;
     }
     // 桌面投屏（launcherHosted）：优先对同一块虚拟屏上的后台存活任务调用 moveTaskToFront 整体提前台，
@@ -447,7 +462,6 @@ public class Client {
     if (client.device != null && client.device.launcherHosted) {
       final String targetPkg = client.currentApp;
       if (client.clientController != null) client.clientController.launcherCurrentPkg = targetPkg;
-      final top.saymzx.easycontrol.app.client.tools.ClientPlayer cp = client.clientPlayer;
       final top.saymzx.easycontrol.app.client.tools.ClientController cc = client.clientController;
       int vdId = -1;
       try { vdId = cc != null ? cc.getTargetImeDisplayId() : -1; } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
@@ -457,16 +471,28 @@ public class Client {
       final int finalVdId = vdId;
       top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_launcher", "launcher switchApp pkg=" + targetPkg + " targetVd=" + finalVdId);
       client.getTaskSwitchDaemon().request(targetPkg, finalVdId, moved -> {
-        if (!moved && !client.isClosed) {
+        if (client.isClosed) return;
+        if (moved) {
+          // moveTaskToFront 已执行（守护内已等过一轮栈顶确认），后台再短轮询确认一次后回调，避免占用 UI 线程
+          new Thread(() -> {
+            boolean topOk = finalVdId > 0 ? waitDaemonTop(client, targetPkg, finalVdId, 900L) : true;
+            postSwitchDone(client, seq, onDoneUi, topOk);
+          }, "lc-launcher-confirm-top").start();
+        } else {
           new Thread(() -> {
             try {
               // 直接经控制通道发 START_APP（不等首帧 clientPlayer，破除空虚拟屏无首帧导致的切换死等）
               if (client.clientStream != null) {
                 client.clientStream.writeScrcpyControl(top.saymzx.easycontrol.app.scrcpy.ScrcpyProtocol.startApp(targetPkg));
               }
-              if (finalVdId > 0) ensurePackageTaskOnVd(client, targetPkg, finalVdId);
+              if (finalVdId > 0) {
+                new Thread(() -> ensurePackageTaskOnVd(client, targetPkg, finalVdId), "lc-launcher-ensure-vd").start();
+              }
+              boolean topOk = waitDaemonTop(client, targetPkg, finalVdId, 5000L);
+              postSwitchDone(client, seq, onDoneUi, topOk);
             } catch (Exception e) {
               top.saymzx.easycontrol.app.helper.AppLog.w("Easycontrol_launcher", "launcher START_APP failed: " + e);
+              postSwitchDone(client, seq, onDoneUi, false);
             }
           }, "lc-launcher-start-on-vd").start();
         }
@@ -480,7 +506,30 @@ public class Client {
     if (client.currentCastMode != top.saymzx.easycontrol.app.entity.CastMode.MIRROR) {
       client.clientPlayer.restorePackageTaskToVirtualDisplay(client.currentApp);
     }
+    postSwitchDone(client, seq, onDoneUi, true);
     return true;
+  }
+
+  private static void postSwitchDone(Client client, long seq, MyInterface.MyFunctionBoolean cb, boolean ok) {
+    if (cb == null) return;
+    AppData.uiHandler.post(() -> {
+      if (client != null && client.switchSeq.get() != seq) return; // 已被后续切换取代，忽略过期回调
+      cb.run(ok);
+    });
+  }
+
+  // 后台线程通过常驻 TaskSwitchDaemon 的 Q 指令轮询确认栈顶包名（单次查询 ~10-30ms，不新建 ADB）
+  private static boolean waitDaemonTop(Client client, String pkg, int vdId, long timeoutMs) {
+    long deadline = System.currentTimeMillis() + timeoutMs;
+    while (System.currentTimeMillis() < deadline && !client.isClosed) {
+      final java.util.concurrent.atomic.AtomicBoolean matched = new java.util.concurrent.atomic.AtomicBoolean(false);
+      final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+      client.getTaskSwitchDaemon().queryTop(pkg, vdId, ok -> { matched.set(ok); latch.countDown(); });
+      try { latch.await(350L, java.util.concurrent.TimeUnit.MILLISECONDS); } catch (InterruptedException e) { return false; }
+      if (matched.get()) return true;
+      try { Thread.sleep(200L); } catch (InterruptedException e) { return false; }
+    }
+    return false;
   }
 
   // 若任务被 START_APP 启到了主屏或其它位置，用 am display move-stack 整体迁入目标驻留虚拟屏（保留实例不重启）
@@ -544,23 +593,36 @@ public class Client {
 
   // 远端启动器专用：launcherHosted 只需控制通道 ScrcpyStream 就绪即可发切换（不等首帧 clientPlayer）；其它模式仍等 clientPlayer
   public static void switchAppWhenReady(String uuid, String pkg, long maxWaitMs, Runnable onSentUi) {
-    if (uuid == null || pkg == null) return;
+    switchAppWhenReady(uuid, pkg, maxWaitMs, onSentUi, null);
+  }
+
+  // onDoneUi：远端栈顶确认已切到目标应用（或超时/失败回 false）时在 UI 线程回调，供切换封面决定揭开时机
+  public static void switchAppWhenReady(String uuid, String pkg, long maxWaitMs, Runnable onSentUi,
+                                        MyInterface.MyFunctionBoolean onDoneUi) {
+    if (uuid == null || pkg == null) {
+      if (onDoneUi != null) AppData.uiHandler.post(() -> onDoneUi.run(false));
+      return;
+    }
     new Thread(() -> {
       long deadline = System.currentTimeMillis() + maxWaitMs;
       while (System.currentTimeMillis() < deadline) {
         Client client = allClient.get(uuid);
-        if (client != null && client.isClosed) return;
+        if (client != null && client.isClosed) {
+          if (onDoneUi != null) AppData.uiHandler.post(() -> onDoneUi.run(false));
+          return;
+        }
         boolean streamCtlReady = client != null && client.device != null && client.device.launcherHosted
           && client.clientStream != null && client.clientStream.getScrcpyStream() != null;
         if (client != null && (client.clientPlayer != null || streamCtlReady)) {
           top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_launcher", "switchAppWhenReady -> do switchApp pkg=" + pkg);
-          switchApp(uuid, pkg);
+          switchApp(uuid, pkg, onDoneUi);
           if (onSentUi != null) AppData.uiHandler.post(onSentUi);
           return;
         }
         try { Thread.sleep(250L); } catch (InterruptedException e) { return; }
       }
       top.saymzx.easycontrol.app.helper.AppLog.w("Easycontrol_launcher", "switchAppWhenReady TIMEOUT waiting clientPlayer pkg=" + pkg);
+      if (onDoneUi != null) AppData.uiHandler.post(() -> onDoneUi.run(false));
     }, "lc-launcher-switch-ready").start();
   }
 

@@ -1107,7 +1107,8 @@ public class SmallView extends ViewOutlineProvider {
 
   private void showSwitchAppDialog() {
     QuickSwitchAppDialog.show(AppData.mainActivity, device, true, (pkg, name) -> {
-      Client.switchApp(device.uuid, pkg); // 切换当前实例，用实例 uuid
+      if (device.launcherHosted && launcherPanels != null) launcherPanels.launchApp(pkg, name);
+      else Client.switchApp(device.uuid, pkg); // 切换当前实例，用实例 uuid
       top.saymzx.easycontrol.app.helper.AppStore.addRecent(device.getOriginUuid(), pkg, name);
     });
   }

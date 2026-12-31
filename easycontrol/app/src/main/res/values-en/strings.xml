@@ -144,6 +144,9 @@
   <string name="toast_decode_mode_unavailable">No usable decoder for the selected decode mode, or decoder failed to start</string>
   <string name="device_connect_on_start">Connect on start</string>
   <string name="device_connect_on_start_detail">Auto connect when the software starts, and multiple devices can be set.</string>
+  <string name="device_task_switch_anim">Task switch animation time (s)</string>
+  <string name="device_task_switch_anim_hint">Duration of the transition cover and local zoom animation when switching apps in desktop casting; larger values make the animation slower. Increase it to cover the internal switch animation on the virtual display. Default 1.2; range 0.1–10 s</string>
+  <string name="ui_err_task_switch_anim">Enter a number of seconds between 0.1 and 10</string>
 
   <string name="device_button">Save</string>
 

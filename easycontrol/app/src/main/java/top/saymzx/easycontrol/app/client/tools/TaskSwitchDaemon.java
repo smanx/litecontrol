@@ -23,8 +23,8 @@ public final class TaskSwitchDaemon {
   public interface SwitchCallback { void onResult(boolean moved); }
 
   private static final class Req {
-    final String pkg; final int dispId; final SwitchCallback cb; final long enqueueAt;
-    Req(String p, int d, SwitchCallback c) { pkg = p; dispId = d; cb = c; enqueueAt = System.currentTimeMillis(); }
+    final String pkg; final int dispId; final SwitchCallback cb; final long enqueueAt; final boolean verifyOnly;
+    Req(String p, int d, SwitchCallback c, boolean v) { pkg = p; dispId = d; cb = c; enqueueAt = System.currentTimeMillis(); verifyOnly = v; }
   }
 
   private final Device device;
@@ -56,10 +56,18 @@ public final class TaskSwitchDaemon {
     // 同一 display 上的连续点按只保留最新目标（合并过期切换，防连点 4 个图标依次慢慢切）；
     // 不同 display 的切换互不合并。被合并掉的旧请求不回调（避免 UI 误报失败/触发 START_APP 兜底拉起被放弃的应用）。
     for (Req pending : queue) {
-      if (pending.dispId == dispId) queue.remove(pending);
+      if (!pending.verifyOnly && pending.dispId == dispId) queue.remove(pending);
     }
     if (queue.size() >= 16) { postResult(cb, false); return; }
-    queue.offer(new Req(pkg, dispId, cb));
+    queue.offer(new Req(pkg, dispId, cb, false));
+  }
+
+  // 仅查询目标 display 当前栈顶是否为 pkg，不移动任务也不挤占待执行的切换请求
+  public void queryTop(String pkg, int dispId, SwitchCallback cb) {
+    if (pkg == null || pkg.isEmpty() || stopped) { postResult(cb, false); return; }
+    ensureWorker();
+    if (queue.size() >= 16) { postResult(cb, false); return; }
+    queue.offer(new Req(pkg, dispId, cb, true));
   }
 
   private static void postResult(SwitchCallback cb, boolean ok) {
@@ -135,12 +143,15 @@ public final class TaskSwitchDaemon {
         Req r = queue.poll(2, TimeUnit.SECONDS);
         if (r == null) continue;
         long t0 = System.currentTimeMillis();
-        String line = r.pkg + " " + r.dispId + "\n";
+        String line = (r.verifyOnly ? "Q " : "") + r.pkg + " " + r.dispId + "\n";
         sh.write(ByteBuffer.wrap(line.getBytes(StandardCharsets.UTF_8)));
-        String resp = lineReader.readLine(sh, 1500L); // 非交互流纯输出，正常 10~50ms 内返回 OK / NO
+        String resp = lineReader.readLine(sh, 2500L); // 非交互流纯输出，正常 10~50ms 内返回 OK / PART / NO
         long rtt = System.currentTimeMillis() - t0;
-        boolean ok = "OK".equals(resp);
-        top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_launcher", "fast task switch " + r.pkg + " vd=" + r.dispId + " -> " + resp + " rtt=" + rtt + "ms");
+        // 移动类请求：OK 或 PART 都说明 moveTaskToFront 已执行，绝不触发 START_APP 冷启动；查询类仅 OK 为匹配
+        boolean ok = r.verifyOnly ? "OK".equals(resp) : ("OK".equals(resp) || "PART".equals(resp));
+        if (!r.verifyOnly) {
+          top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_launcher", "fast task switch " + r.pkg + " vd=" + r.dispId + " -> " + resp + " rtt=" + rtt + "ms");
+        }
         postResult(r.cb, ok);
       }
     } finally {

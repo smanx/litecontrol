@@ -367,7 +367,8 @@ public final class LauncherHostHelper {
   }
 
   // 会话级常驻任务切换守护：单次启动后复用同一 IActivityTaskManager 代理与 Method 缓存循环处理 stdin 命令。
-  // 协议：启动就绪输出 READY；之后每行读 "<pkg> <displayId>"，回复 "OK" 或 "NO" 并 flush；stdin EOF 立即退出。
+  // 协议：启动就绪输出 READY；读 "<pkg> <displayId>" 执行提前台并确认栈顶已是 pkg 后回 OK/NO；
+  // 读 "Q <pkg> <displayId>" 仅查询栈顶是否 pkg 并立即回 OK/NO；stdin EOF 立即退出。
   private static void runSwitchDaemon() throws Exception {
     Object proxy = null;
     try { proxy = activityTaskProxy(); } catch (Throwable ignored) {}
@@ -379,16 +380,54 @@ public final class LauncherHostHelper {
     while ((line = br.readLine()) != null) {
       line = line.trim();
       if (line.isEmpty()) continue;
-      boolean ok = false;
+      String resp = "NO";
       try {
         String[] parts = line.split("\\s+");
-        String pkg = parts[0];
-        int disp = parts.length >= 2 ? Integer.parseInt(parts[1]) : -1;
-        if (proxy != null && frontM != null) ok = tryMoveFront(proxy, frontM, pkg, disp);
+        if ("Q".equals(parts[0]) && parts.length >= 3) {
+          String qpkg = parts[1];
+          int qdisp = Integer.parseInt(parts[2]);
+          if (isTopPkgOnDisplay(proxy, qpkg, qdisp)) resp = "OK";
+        } else {
+          String pkg = parts[0];
+          int disp = parts.length >= 2 ? Integer.parseInt(parts[1]) : -1;
+          if (proxy != null && frontM != null && tryMoveFront(proxy, frontM, pkg, disp)) {
+            // OK=栈顶已确认；PART=moveTaskToFront 已执行成功但栈顶查询暂未匹配（调用方不得再走 START_APP 冷启动）
+            resp = waitTopPackage(proxy, pkg, disp, 700L) ? "OK" : "PART";
+          }
+        }
       } catch (Throwable ignored) {}
-      System.out.print(ok ? "OK\n" : "NO\n");
+      System.out.print(resp + "\n");
       System.out.flush();
     }
+  }
+
+  // getTasks 按最近使用在前排序：检查目标 display 第一个任务（当前栈顶）是否属于 pkg（兼容 topActivity/baseActivity）
+  private static boolean isTopPkgOnDisplay(Object proxy, String pkg, int dispId) {
+    try {
+      if (proxy == null || pkg == null) return false;
+      List<Object> tasks = getTasksRaw(proxy, 100);
+      for (Object t : tasks) {
+        if (t == null) continue;
+        int disp = intField(t, "displayId", -1);
+        if (dispId > 0 ? disp != dispId : disp == 0) continue;
+        Object comp = objField(t, "topActivity");
+        String topPkg = comp != null ? (String) comp.getClass().getMethod("getPackageName").invoke(comp) : null;
+        if (pkg.equals(topPkg)) return true;
+        Object base = objField(t, "baseActivity");
+        String basePkg = base != null ? (String) base.getClass().getMethod("getPackageName").invoke(base) : null;
+        return pkg.equals(basePkg);
+      }
+    } catch (Throwable ignored) {}
+    return false;
+  }
+
+  private static boolean waitTopPackage(Object proxy, String pkg, int dispId, long timeoutMs) {
+    long deadline = System.currentTimeMillis() + timeoutMs;
+    while (System.currentTimeMillis() < deadline) {
+      if (isTopPkgOnDisplay(proxy, pkg, dispId)) return true;
+      try { Thread.sleep(40L); } catch (InterruptedException e) { return false; }
+    }
+    return isTopPkgOnDisplay(proxy, pkg, dispId);
   }
 
   private static Method findMoveFrontMethod(Object proxy) {

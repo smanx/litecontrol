@@ -68,7 +68,7 @@ public class DeviceDetailActivity extends top.saymzx.easycontrol.app.ui.LcActivi
   private TextView adbKbDetailText;
   private boolean adbKbRowInstalling = false;
   private SettingInputRow widthInput, heightInput, ppiInput;
-  private SettingInputRow connectDelayInput, closeDelayInput;
+  private SettingInputRow connectDelayInput, closeDelayInput, taskSwitchAnimInput;
   private String savedSnapshot = "";
   private boolean lastDirtyUiState = false;
   private final android.os.Handler dirtyHandler = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -318,7 +318,7 @@ public class DeviceDetailActivity extends top.saymzx.easycontrol.app.ui.LcActivi
       .append('|').append(device.wakeOnCloseAdb).append('|').append(device.sleepOnCloseAdb)
       .append('|').append(device.lockOnCloseAdb).append('|').append(device.unlockOnCloseAdb)
       .append('|').append(device.reconnectOnClose);
-    for (SettingInputRow r : new SettingInputRow[]{widthInput, heightInput, ppiInput, connectDelayInput, closeDelayInput, nameInput, addressInput, portInput}) {
+    for (SettingInputRow r : new SettingInputRow[]{widthInput, heightInput, ppiInput, connectDelayInput, closeDelayInput, taskSwitchAnimInput, nameInput, addressInput, portInput}) {
       sb.append('|').append(r != null ? r.getText().trim() : "");
     }
     return sb.toString();
@@ -465,6 +465,14 @@ public class DeviceDetailActivity extends top.saymzx.easycontrol.app.ui.LcActivi
       device.miniTimeoutOnRunning, v -> device.miniTimeoutOnRunning = v);
     addSwitch(runtime, R.string.device_connect_on_start, R.string.device_connect_on_start_detail,
       device.connectOnStart, v -> device.connectOnStart = v);
+    taskSwitchAnimInput = new SettingInputRow(this)
+      .setTitle(getString(R.string.device_task_switch_anim))
+      .numeric(true)
+      .setHint("1.2")
+      .setSuffix(getString(R.string.ui_cfg_delay_sec))
+      .setHelper(getString(R.string.device_task_switch_anim_hint))
+      .setText(formatSwitchAnimSec(device.taskSwitchAnimMs));
+    runtime.addRow(taskSwitchAnimInput);
   }
 
   // ===== Tab 1：投屏与画质 =====
@@ -1007,6 +1015,7 @@ public class DeviceDetailActivity extends top.saymzx.easycontrol.app.ui.LcActivi
     d.lockOnCloseAdb = cfg.lockOnCloseAdb; d.unlockOnCloseAdb = cfg.unlockOnCloseAdb;
     d.reconnectOnClose = cfg.reconnectOnClose;
     d.closeDelay = cfg.closeDelay;
+    d.taskSwitchAnimMs = cfg.taskSwitchAnimMs;
   }
 
   // ===== 局域网扫描（使用线程安全的 LanScanner + 底部抽屉结果） =====
@@ -1126,6 +1135,12 @@ public class DeviceDetailActivity extends top.saymzx.easycontrol.app.ui.LcActivi
     device.customResolutionOnConnect = w > 0 && h > 0;
     device.connectOpDelay = parseDelay(connectDelayInput.getText().trim());
     device.closeDelay = parseDelay(closeDelayInput.getText().trim());
+    int switchAnimMs = parseSwitchAnimMs(taskSwitchAnimInput.getText().trim());
+    if (switchAnimMs < 0) {
+      failOn(0, taskSwitchAnimInput, getString(R.string.ui_err_task_switch_anim));
+      return;
+    }
+    device.taskSwitchAnimMs = switchAnimMs;
 
     if (isNew) AppData.dbHelper.insert(device);
     else AppData.dbHelper.update(device);
@@ -1156,5 +1171,19 @@ public class DeviceDetailActivity extends top.saymzx.easycontrol.app.ui.LcActivi
       int d = (s == null || s.isEmpty()) ? 2 : Integer.parseInt(s);
       return (d >= 0 && d <= 60) ? d : 2;
     } catch (Exception e) { return 2; }
+  }
+
+  private int parseSwitchAnimMs(String s) {
+    if (s == null || s.trim().isEmpty()) return 1200;
+    try {
+      double sec = Double.parseDouble(s.trim());
+      int ms = (int) Math.round(sec * 1000.0);
+      return (ms >= 100 && ms <= 10000) ? ms : -1;
+    } catch (Exception e) { return -1; }
+  }
+
+  private static String formatSwitchAnimSec(int ms) {
+    if (ms <= 0) ms = 1200;
+    return String.format(java.util.Locale.US, "%.1f", ms / 1000f);
   }
 }

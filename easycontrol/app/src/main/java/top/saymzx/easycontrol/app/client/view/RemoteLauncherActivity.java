@@ -344,6 +344,27 @@ public class RemoteLauncherActivity extends LcActivity {
         });
       }
     });
+    // 多任务页点击空白区域返回主页（桌面）
+    b.recentsLayer.setOnClickListener(v -> {
+      if (uiState == S_RECENTS) onNavHome();
+    });
+    final int recentBlankTouchSlop = android.view.ViewConfiguration.get(this).getScaledTouchSlop();
+    final float[] recentBlankDown = new float[2];
+    b.recentList.setOnTouchListener((v, e) -> {
+      switch (e.getActionMasked()) {
+        case MotionEvent.ACTION_DOWN:
+          recentBlankDown[0] = e.getX();
+          recentBlankDown[1] = e.getY();
+          break;
+        case MotionEvent.ACTION_UP: {
+          float dx = e.getX() - recentBlankDown[0];
+          float dy = e.getY() - recentBlankDown[1];
+          if (dx * dx + dy * dy <= recentBlankTouchSlop * recentBlankTouchSlop && uiState == S_RECENTS) onNavHome();
+          break;
+        }
+      }
+      return false;
+    });
 
     // 全屏桌面投屏多任务顶栏（左「最近任务」右「全部清除」）顶部距离在原 6dp 基础上加大一个系统状态栏高度
     int sbHeightPx = 0;
@@ -918,9 +939,9 @@ public class RemoteLauncherActivity extends LcActivity {
       String toOpen = pendingOpenPkg;
       pendingOpenPkg = null;
       if (toOpen != null && streamConnected) {
-        switchSessionAppWhenReady(toOpen);
+        switchSessionAppWhenReady(toOpen, true);
       } else if (uiState == S_APP && currentAppPkg != null && !currentAppPkg.isEmpty() && streamConnected) {
-        switchSessionAppWhenReady(currentAppPkg);
+        switchSessionAppWhenReady(currentAppPkg, false);
       } else if (!streamConnected) {
         dismissSplashCover();
         showDesktop(true);
@@ -992,17 +1013,157 @@ public class RemoteLauncherActivity extends LcActivity {
   }
 
   // ===== APP 打开 / 切换 / 桌面 =====
-  private void switchSessionAppWhenReady(String pkg) {
-    // 只有当前真的弹着「正在启动」冷启动封面时才需要定时收起；后台任务热恢复直接露画面不弹封面
-    boolean splashShowing = b != null && b.splashCover.getVisibility() == View.VISIBLE;
-    final String su = sessionUuid;
-    if (splashShowing) {
-      scheduleDismissSplash(10000L); // 安全兜底：即使异常最终也不永久停在封面
-      Client.switchAppWhenReady(su, pkg, 12000L, () -> scheduleDismissSplash(450L));
-    } else {
-      mainHandler.removeCallbacks(hideSplashTask);
-      Client.switchAppWhenReady(su, pkg, 12000L, null);
+  private int switchCoverSeq = 0;
+  private boolean switchCoverRemoteDone = false;
+  private long switchCoverShownAtMs = 0L;
+  private long switchCoverRemoteDoneAtMs = 0L;
+  private long switchCoverDoneBaseFrameAt = 0L;
+  private long switchCoverTimeoutMs = 6000L;
+  private long switchCoverAnimMs = 1200L;
+
+  // 多任务切换时间（毫秒）：控制过渡封面遮挡时长与本地放大动画时长，数值越大动画越慢
+  private long switchAnimMs() {
+    int ms = device != null ? device.taskSwitchAnimMs : 1200;
+    if (ms < 100) ms = 100;
+    if (ms > 10000) ms = 10000;
+    return ms;
+  }
+
+  private final Runnable switchCoverPollTask = new Runnable() {
+    @Override public void run() {
+      if (b == null || closedActivity() || b.switchCover.getVisibility() != View.VISIBLE) return;
+      long now = System.currentTimeMillis();
+      long elapsed = now - switchCoverShownAtMs;
+      boolean newFrameRendered = clientController == null
+        || clientController.getLastRenderedFrameAtMs() > switchCoverDoneBaseFrameAt;
+      boolean ready = switchCoverRemoteDone && elapsed >= switchCoverAnimMs
+        && (newFrameRendered || now - switchCoverRemoteDoneAtMs >= 800L);
+      if (ready || elapsed >= switchCoverTimeoutMs) {
+        revealSwitchCover();
+      } else {
+        mainHandler.postDelayed(this, 40L);
+      }
     }
+  };
+
+  private void switchSessionAppWhenReady(String pkg, boolean coldStart) {
+    if (b == null) return;
+    String name = pkg;
+    LauncherBridge.AppItem item = appByPkg.get(pkg);
+    if (item != null && item.name != null) name = item.name;
+    else {
+      synchronized (recentCards) {
+        for (RecentCard c : recentCards) if (pkg.equals(c.pkg) && c.name != null) { name = c.name; break; }
+      }
+    }
+    showSwitchCoverFor(pkg, name, coldStart);
+    showAppLayerForSwitch();
+    final int seq = switchCoverSeq;
+    final String su = sessionUuid;
+    Client.switchAppWhenReady(su, pkg, 12000L, null, ok -> {
+      if (b == null || closedActivity() || seq != switchCoverSeq) return;
+      switchCoverRemoteDone = true;
+      switchCoverRemoteDoneAtMs = System.currentTimeMillis();
+      // 以「远端已确认切到目标应用」时刻的解码帧为基准，等待其后出现的新帧再揭开，避免旧应用仍在渲染的帧误触发
+      switchCoverDoneBaseFrameAt = clientController != null ? clientController.getLastRenderedFrameAtMs() : 0L;
+      mainHandler.removeCallbacks(switchCoverPollTask);
+      mainHandler.post(switchCoverPollTask);
+    });
+  }
+
+  // 切换封面外层全程 alpha=1 不透明盖住扩展屏（SurfaceView 不受普通 View alpha 混合保护，封面半透明会透出旧画面），
+  // 放大动画只作用在内层内容容器上，缩放边缘露出的是纯色底而非旧应用画面。
+  private void showSwitchCoverFor(String pkg, String name, boolean coldStart) {
+    mainHandler.removeCallbacks(hideSplashTask);
+    mainHandler.removeCallbacks(switchCoverPollTask);
+    switchCoverSeq++;
+    switchCoverRemoteDone = false;
+    switchCoverRemoteDoneAtMs = 0L;
+    switchCoverDoneBaseFrameAt = 0L;
+    switchCoverShownAtMs = System.currentTimeMillis();
+    switchCoverAnimMs = switchAnimMs();
+    switchCoverTimeoutMs = Math.max(coldStart ? 10000L : 6000L, switchCoverAnimMs + 1500L);
+
+    b.splashCover.animate().cancel();
+    b.splashCover.setVisibility(View.GONE);
+
+    Bitmap snap = snapshots.get(pkg);
+    if (snap != null && !snap.isRecycled()) {
+      b.switchCoverImg.setImageBitmap(snap);
+      b.switchCoverImg.setVisibility(View.VISIBLE);
+      b.switchCoverFallback.setVisibility(View.GONE);
+    } else {
+      b.switchCoverImg.setImageDrawable(null);
+      b.switchCoverImg.setVisibility(View.GONE);
+      b.switchCoverFallback.setVisibility(View.VISIBLE);
+      b.switchCoverName.setText(name != null ? name : pkg);
+      bindIcon(b.switchCoverIcon, b.switchCoverLetter, b.switchCoverIconBg, pkg, name);
+    }
+
+    b.switchCover.animate().cancel();
+    b.switchCoverContent.animate().cancel();
+    b.switchCover.setAlpha(1f);
+    b.switchCover.setVisibility(View.VISIBLE);
+    b.switchCover.bringToFront();
+    b.switchCoverContent.setScaleX(0.82f);
+    b.switchCoverContent.setScaleY(0.82f);
+    b.switchCoverContent.animate().scaleX(1f).scaleY(1f).setDuration(switchCoverAnimMs)
+      .setInterpolator(new PathInterpolator(0.2f, 0f, 0f, 1f)).start();
+    top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_launcher",
+      "switch cover shown pkg=" + pkg + " snap=" + (snap != null) + " cold=" + coldStart + " anim=" + switchCoverAnimMs + "ms");
+    mainHandler.postDelayed(switchCoverPollTask, 60L);
+  }
+
+  private void showAppLayerForSwitch() {
+    if (b == null) return;
+    uiState = S_APP;
+    syncStatusTimer();
+    if (clientController != null) clientController.launcherUiState = S_APP;
+    mainHandler.removeCallbacks(desktopResetTask);
+    b.appLayer.animate().cancel();
+    b.appLayer.setVisibility(View.VISIBLE);
+    b.appLayer.setAlpha(1f);
+    b.appLayer.setScaleX(1f);
+    b.appLayer.setScaleY(1f);
+    b.appLayer.bringToFront();
+    b.recentsLayer.animate().cancel();
+    b.recentsLayer.setVisibility(View.GONE);
+    b.desktopLayer.animate().cancel();
+    b.desktopLayer.setVisibility(View.GONE);
+    b.desktopLayer.setAlpha(1f);
+    b.desktopLayer.setScaleX(1f);
+    b.desktopLayer.setScaleY(1f);
+  }
+
+  private void revealSwitchCover() {
+    mainHandler.removeCallbacks(switchCoverPollTask);
+    if (b == null) return;
+    top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_launcher",
+      "switch cover reveal remoteDone=" + switchCoverRemoteDone + " elapsed=" + (System.currentTimeMillis() - switchCoverShownAtMs) + "ms");
+    b.switchCover.animate().cancel();
+    b.switchCoverContent.animate().cancel();
+    b.switchCoverContent.setScaleX(1f);
+    b.switchCoverContent.setScaleY(1f);
+    b.switchCover.animate().alpha(0f).setDuration(160L).withEndAction(() -> {
+      if (b != null) {
+        b.switchCover.setVisibility(View.GONE);
+        b.switchCoverImg.setImageDrawable(null);
+        b.switchCover.setAlpha(1f);
+      }
+    }).start();
+  }
+
+  private void dismissSwitchCoverNow() {
+    switchCoverSeq++;
+    mainHandler.removeCallbacks(switchCoverPollTask);
+    if (b == null) return;
+    b.switchCover.animate().cancel();
+    b.switchCoverContent.animate().cancel();
+    b.switchCover.setVisibility(View.GONE);
+    b.switchCover.setAlpha(1f);
+    b.switchCoverContent.setScaleX(1f);
+    b.switchCoverContent.setScaleY(1f);
+    b.switchCoverImg.setImageDrawable(null);
   }
 
   private boolean isTaskInSessionRecents(String pkg) {
@@ -1080,23 +1241,19 @@ public class RemoteLauncherActivity extends LcActivity {
     bumpRecentCard(pkg, name);
 
     boolean sessionAlive = sessionUuid != null && Client.getDevice(sessionUuid) != null;
-    // 先决定封面显隐（在 switchSessionAppWhenReady 之前完成，后者据此决定是否需定时收起封面）
-    if (!warmResume || !streamConnected || !sessionAlive) {
-      showSplashFor(pkg, name); // 仅真正冷启动的新应用显示启动封面
-    } else {
-      dismissSplashCover(); // 已在后台运行的应用直接露出画面
-    }
     if (streamConnected && sessionAlive) {
-      switchSessionAppWhenReady(pkg);
+      // switchSessionAppWhenReady 内部先用预览图/图标封面盖住扩展屏并播放本地放大动画，切换确认后再揭开
+      switchSessionAppWhenReady(pkg, !warmResume);
     } else {
+      if (!warmResume || !streamConnected || !sessionAlive) showSplashFor(pkg, name);
       pendingOpenPkg = pkg;
       if (!connectingSession) {
         streamConnected = false;
         sessionUuid = null;
         startLauncherSession();
       }
+      showAppLayer(true);
     }
-    showAppLayer(true);
   }
 
   private void switchToTaskFromRecents(RecentCard card) {
@@ -1104,15 +1261,14 @@ public class RemoteLauncherActivity extends LcActivity {
     currentAppPkg = card.pkg;
     if (clientController != null) clientController.launcherCurrentPkg = card.pkg;
     bumpRecentCard(card.pkg, card.name);
-    // 多任务切换默认都是后台已运行任务：不弹「正在启动」封面，直接展示原应用画面（先收起可能残留的封面）
-    dismissSplashCover();
     if (streamConnected && sessionUuid != null && Client.getDevice(sessionUuid) != null) {
-      switchSessionAppWhenReady(card.pkg);
+      switchSessionAppWhenReady(card.pkg, false);
     } else {
       pendingOpenPkg = card.pkg;
+      showSplashFor(card.pkg, card.name);
+      showAppLayer(true);
       startLauncherSession();
     }
-    showAppLayer(true);
   }
 
   private void bumpRecentCard(String pkg, String name) {
@@ -1185,6 +1341,7 @@ public class RemoteLauncherActivity extends LcActivity {
 
   private void showDesktop(boolean animate) {
     if (b == null) return;
+    dismissSwitchCoverNow();
     rebuildFilteredApps(); // 回到桌面时同步最新收藏与最近运行
     final String leavingPkg = currentAppPkg;
     uiState = S_DESKTOP;
@@ -1679,6 +1836,7 @@ public class RemoteLauncherActivity extends LcActivity {
 
   private void openRecents(boolean animate) {
     if (b == null || uiState == S_RECENTS) return;
+    dismissSwitchCoverNow();
     beforeRecents = uiState == S_APP ? S_APP : S_DESKTOP;
     uiState = S_RECENTS;
     syncStatusTimer();
@@ -2326,6 +2484,7 @@ public class RemoteLauncherActivity extends LcActivity {
 
   // 切到小窗或 Mini 悬浮图标：只移交 Surface 并关闭本 Activity 界面，虚拟屏会话保持存活
   public void hideForOverlaySwitch() {
+    dismissSwitchCoverNow();
     if (b == null) { keepSessionOnDestroy = true; finish(); return; }
     keepSessionOnDestroy = true;
     if (device != null) Client.unregisterLauncherCallback(device.getOriginUuid());
@@ -2342,6 +2501,7 @@ public class RemoteLauncherActivity extends LcActivity {
 
   @Override
   protected void onDestroy() {
+    dismissSwitchCoverNow();
     if (refreshBtnAnimator != null) { try { refreshBtnAnimator.cancel(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); } refreshBtnAnimator = null; }
     appsRefreshing = false;
     if (perfHud != null) {
