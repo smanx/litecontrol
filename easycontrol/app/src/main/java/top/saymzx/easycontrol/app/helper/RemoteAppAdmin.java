@@ -6,6 +6,7 @@ import android.content.ClipDescription;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.text.Editable;
@@ -256,6 +257,7 @@ public final class RemoteAppAdmin {
     wrapper.addView(rv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiTheme.dp(activity, 340f)));
 
     final List<String> filtered = new ArrayList<>(packages);
+    final java.util.Map<String, Drawable> iconOfPkg = new java.util.HashMap<>();
     final RecyclerView.Adapter<SimpleRowVH> adapter = new RecyclerView.Adapter<SimpleRowVH>() {
       @NonNull @Override public SimpleRowVH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
         ItemCastAppBinding row = ItemCastAppBinding.inflate(android.view.LayoutInflater.from(parent.getContext()), parent, false);
@@ -271,7 +273,7 @@ public final class RemoteAppAdmin {
         String label = labelOfPkg.get(pkg);
         holder.row.appName.setText(label);
         holder.row.appPackage.setText(pkg);
-        AppLetterIcon.apply(holder.row.appIcon, holder.row.appIconLetter, holder.row.appIconBg, pkg, label);
+        bindLocalAppIcon(activity, holder.row, pm, pkg, label, iconOfPkg);
         holder.row.getRoot().setOnClickListener(v -> {
           String apkPath = pathOfPkg.get(pkg);
           sheet.dismiss();
@@ -302,6 +304,41 @@ public final class RemoteAppAdmin {
 
     sheet.setContentView(wrapper);
     sheet.show();
+  }
+
+  // 本地应用选择行显示真实应用图标；取不到图标时才退回首字母占位
+  private static void bindLocalAppIcon(Activity activity, ItemCastAppBinding row, PackageManager pm,
+                                       String pkg, String label, java.util.Map<String, Drawable> iconCache) {
+    Drawable icon = iconCache.get(pkg);
+    if (icon == null) {
+      try { icon = pm.getApplicationIcon(pkg); } catch (Throwable ignored) {}
+      if (icon != null) iconCache.put(pkg, icon);
+    }
+    if (icon != null) {
+      int iconPx = UiTheme.dp(activity, 38f);
+      ViewGroup.LayoutParams ilp = row.appIcon.getLayoutParams();
+      if (ilp != null && (ilp.width != iconPx || ilp.height != iconPx)) {
+        ilp.width = iconPx;
+        ilp.height = iconPx;
+        row.appIcon.setLayoutParams(ilp);
+      }
+      row.appIcon.setImageTintList(null);
+      row.appIcon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+      row.appIcon.setImageDrawable(icon);
+      row.appIcon.setVisibility(View.VISIBLE);
+      row.appIconLetter.setVisibility(View.GONE);
+      row.appIconBg.setPadding(0, 0, 0, 0);
+      row.appIconBg.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+    } else {
+      int iconPx = UiTheme.dp(activity, 22f);
+      ViewGroup.LayoutParams ilp = row.appIcon.getLayoutParams();
+      if (ilp != null && (ilp.width != iconPx || ilp.height != iconPx)) {
+        ilp.width = iconPx;
+        ilp.height = iconPx;
+        row.appIcon.setLayoutParams(ilp);
+      }
+      AppLetterIcon.apply(row.appIcon, row.appIconLetter, row.appIconBg, pkg, label);
+    }
   }
 
   private static final class SimpleRowVH extends RecyclerView.ViewHolder {
@@ -379,14 +416,14 @@ public final class RemoteAppAdmin {
         Toast.makeText(activity, R.string.toast_copy, Toast.LENGTH_SHORT).show();
       });
 
-    UiMenuRows.addAction(rows, R.drawable.ui_ic_download, false,
+    UiMenuRows.addAction(rows, R.drawable.ui_ic_export_local, false,
       activity.getString(R.string.cast_export_apk), activity.getString(R.string.ui_console_export_desc),
       false, false, () -> {
         sheet.dismiss();
         exportApk(activity, device, pkg);
       });
 
-    UiMenuRows.addAction(rows, R.drawable.ui_ic_download, false,
+    UiMenuRows.addAction(rows, R.drawable.ui_ic_install_local, false,
       activity.getString(R.string.cast_install_local), activity.getString(R.string.ui_console_install_local_desc),
       false, false, () -> {
         sheet.dismiss();
@@ -430,7 +467,7 @@ public final class RemoteAppAdmin {
         if (onChanged != null) onChanged.run();
       });
 
-    UiMenuRows.addAction(rows, R.drawable.ui_ic_download, false,
+    UiMenuRows.addAction(rows, R.drawable.ui_ic_export_local, false,
       activity.getString(R.string.cast_export_apk), activity.getString(R.string.ui_multi_export_all_desc),
       false, false, () -> {
         sheet.dismiss();

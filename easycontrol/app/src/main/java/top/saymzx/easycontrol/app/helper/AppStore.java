@@ -48,6 +48,28 @@ public final class AppStore {
     setFavorites(uuid, set);
   }
 
+  /** 设备列表备份导入时批量写入各设备收藏：overwrite=true 先清空全部设备收藏；否则仅覆盖传入设备的收藏。 */
+  public static void applyImportedFavorites(java.util.Map<String, Set<String>> favorites, boolean overwrite) {
+    SharedPreferences sp = sp();
+    SharedPreferences.Editor ed = sp.edit();
+    if (overwrite) {
+      for (String key : sp.getAll().keySet()) {
+        if (key != null && key.startsWith("fav_")) ed.remove(key);
+      }
+    }
+    if (favorites != null) {
+      for (java.util.Map.Entry<String, Set<String>> en : favorites.entrySet()) {
+        String uuid = en.getKey();
+        if (uuid == null || uuid.isEmpty()) continue;
+        JSONArray arr = new JSONArray();
+        Set<String> pkgs = en.getValue();
+        if (pkgs != null) for (String p : pkgs) if (p != null && !p.isEmpty()) arr.put(p);
+        ed.putString("fav_" + uuid, arr.toString());
+      }
+    }
+    ed.apply();
+  }
+
   // ===== 最近运行（按时间倒序，最多 20 条）=====
   public static final class RecentApp {
     public final String pkg;

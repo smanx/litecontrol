@@ -523,8 +523,8 @@ public class DbHelper extends SQLiteOpenHelper {
     }
   }
 
-  // ===== 设备列表导入导出（JSON，带版本号）=====
-  private static final int EXPORT_VERSION = 1;
+  // ===== 设备列表导入导出（JSON，带版本号；v2 起随设备附带收藏的应用包名）=====
+  private static final int EXPORT_VERSION = 2;
 
   // 把单个设备显式序列化为 JSONObject（不用反射，避免 R8 混淆字段名）
   public static org.json.JSONObject deviceToJson(Device d) throws org.json.JSONException {
@@ -667,27 +667,45 @@ public class DbHelper extends SQLiteOpenHelper {
     return d;
   }
 
-  // 导出全部设备为 JSON 字符串（含版本号）
+  // 导出全部设备为 JSON 字符串（含版本号与各设备收藏的应用）
   public String exportDevicesJson() throws org.json.JSONException {
     org.json.JSONObject root = new org.json.JSONObject();
     root.put("version", EXPORT_VERSION);
     org.json.JSONArray arr = new org.json.JSONArray();
-    for (Device d : getAll()) arr.put(deviceToJson(d));
+    for (Device d : getAll()) {
+      org.json.JSONObject dj = deviceToJson(d);
+      org.json.JSONArray favs = new org.json.JSONArray();
+      for (String pkg : AppStore.getFavorites(d.getOriginUuid())) favs.put(pkg);
+      dj.put("favorites", favs);
+      arr.put(dj);
+    }
     root.put("devices", arr);
     return root.toString(2);
   }
 
-  // 导入设备。overwrite=true 覆盖现有；false 按 uuid 去重合并。返回导入条数。
+  private static void readDeviceFavorites(org.json.JSONObject deviceJson, java.util.Set<String> out) {
+    org.json.JSONArray favArr = deviceJson.optJSONArray("favorites");
+    if (favArr == null) return;
+    for (int i = 0; i < favArr.length(); i++) {
+      String pkg = favArr.optString(i, "");
+      if (pkg != null && !pkg.isEmpty()) out.add(pkg);
+    }
+  }
+
+  // 导入设备（v2 起附带各设备收藏应用）。overwrite=true 覆盖现有；false 按 uuid 去重并合并收藏。返回导入条数。
   public int importDevicesJson(String json, boolean overwrite) throws org.json.JSONException {
     org.json.JSONObject root = new org.json.JSONObject(json);
     org.json.JSONArray arr = root.getJSONArray("devices");
+    boolean favoritesSupported = root.optInt("version", 1) >= 2;
+    java.util.Map<String, java.util.Set<String>> importedFavorites = new java.util.LinkedHashMap<>();
     SQLiteDatabase db = getWritableDatabase();
+    int count = 0;
     db.beginTransaction();
     try {
       if (overwrite) db.delete(tableName, null, null);
-      int count = 0;
       for (int i = 0; i < arr.length(); i++) {
-        Device d = jsonToDevice(arr.getJSONObject(i));
+        org.json.JSONObject obj = arr.getJSONObject(i);
+        Device d = jsonToDevice(obj);
         if (overwrite) {
           db.insert(tableName, null, getValues(d));
           count++;
@@ -700,11 +718,32 @@ public class DbHelper extends SQLiteOpenHelper {
             }
           }
         }
+        if (favoritesSupported) {
+          String favUuid = d.getOriginUuid();
+          if (overwrite) {
+            java.util.LinkedHashSet<String> favs = new java.util.LinkedHashSet<>();
+            readDeviceFavorites(obj, favs);
+            if (!favs.isEmpty()) importedFavorites.put(favUuid, favs);
+          } else {
+            java.util.LinkedHashSet<String> incoming = new java.util.LinkedHashSet<>();
+            readDeviceFavorites(obj, incoming);
+            if (!incoming.isEmpty()) {
+              java.util.Set<String> merged = importedFavorites.get(favUuid);
+              merged = merged == null ? new java.util.LinkedHashSet<>(AppStore.getFavorites(favUuid)) : new java.util.LinkedHashSet<>(merged);
+              merged.addAll(incoming);
+              importedFavorites.put(favUuid, merged);
+            }
+          }
+        }
       }
       db.setTransactionSuccessful();
-      return count;
     } finally {
       db.endTransaction();
     }
+    if (favoritesSupported) {
+      try { AppStore.applyImportedFavorites(importedFavorites, overwrite); }
+      catch (Throwable ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+    }
+    return count;
   }
 }
