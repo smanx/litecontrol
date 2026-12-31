@@ -35,6 +35,9 @@
   <string name="ui_launcher_menu">Menu</string>
   <string name="ui_launcher_collapse_nav">Dock to screen edge</string>
   <string name="ui_launcher_restore_nav">Expand floating navigation</string>
+  <string name="ui_launcher_exit_cast_title">Exit casting?</string>
+  <string name="ui_launcher_exit_cast_sub">Exit the current desktop cast?</string>
+  <string name="ui_launcher_exit_cast_confirm">Exit</string>
   <string name="ui_resident_apps_manage">Resident background apps</string>
   <string name="ui_resident_apps_empty">No apps running on resident virtual displays</string>
   <string name="ui_resident_stop_hint">Tap to release the background display (app keeps running)</string>

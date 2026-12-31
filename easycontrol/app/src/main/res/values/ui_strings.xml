@@ -36,6 +36,9 @@
   <string name="ui_launcher_menu">菜单</string>
   <string name="ui_launcher_collapse_nav">吸附到屏幕边缘</string>
   <string name="ui_launcher_restore_nav">展开悬浮导航栏</string>
+  <string name="ui_launcher_exit_cast_title">退出投屏？</string>
+  <string name="ui_launcher_exit_cast_sub">确定退出当前桌面投屏吗？</string>
+  <string name="ui_launcher_exit_cast_confirm">确认退出</string>
   <string name="ui_resident_apps_manage">后台驻留应用</string>
   <string name="ui_resident_apps_empty">当前没有驻留虚拟屏后台应用</string>
   <string name="ui_resident_stop_hint">点击释放后台扩展屏（只收回屏幕，不结束应用）</string>

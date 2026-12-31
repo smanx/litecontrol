@@ -92,6 +92,7 @@ public class RemoteLauncherActivity extends LcActivity {
   private top.saymzx.easycontrol.app.client.view.BatteryNumView batteryStatusIcon;
   private android.widget.ImageView screenStatusIcon;
   private top.saymzx.easycontrol.app.ui.UiBottomSheetDialog vdDialog;
+  private top.saymzx.easycontrol.app.ui.UiBottomSheetDialog exitCastDialog;
   private LinearLayout vdListContainer;
   private TextView vdListStatusTv;
   private boolean statusLoopStarted = false;
@@ -2420,10 +2421,27 @@ public class RemoteLauncherActivity extends LcActivity {
     } else if (uiState == S_APP) {
       if (sessionUuid != null && streamConnected) Client.sendAction(sessionUuid, "buttonBack", null, 0);
     } else {
-      // 桌面 APP 列表主页按返回不退出投屏：与主页键一致只给图标轻晃反馈，不做其它操作
-      top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_launcher", "back on desktop home -> icon jiggle only, session kept");
-      playHomeAlreadyFeedback();
+      // 在「全部应用」列表按返回：弹框确认是否退出投屏（取消则留在当前画布）
+      showExitCastConfirm();
     }
+  }
+
+  /** 桌面投屏「全部应用」列表按返回：弹框确认退出投屏，确认后关闭当前投屏会话并退出。 */
+  private void showExitCastConfirm() {
+    if (closedActivity()) return;
+    if (exitCastDialog != null && exitCastDialog.isShowing()) return;
+    final top.saymzx.easycontrol.app.ui.UiBottomSheetDialog cf =
+      new top.saymzx.easycontrol.app.ui.UiBottomSheetDialog(this, false)
+        .setTitle(getString(R.string.ui_launcher_exit_cast_title))
+        .setSubtitle(getString(R.string.ui_launcher_exit_cast_sub))
+        .setCloseVisible(true);
+    exitCastDialog = cf;
+    cf.addButton(getString(R.string.config_conflict_cancel), top.saymzx.easycontrol.app.ui.UiBottomSheetDialog.BUTTON_SECONDARY, (Runnable) null);
+    cf.addButton(getString(R.string.ui_launcher_exit_cast_confirm), top.saymzx.easycontrol.app.ui.UiBottomSheetDialog.BUTTON_DANGER, () -> {
+      try { cf.dismiss(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+      finish();
+    });
+    cf.show();
   }
 
   private void onNavHome() {
