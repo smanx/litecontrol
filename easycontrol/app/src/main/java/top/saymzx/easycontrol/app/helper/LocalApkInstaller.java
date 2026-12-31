@@ -1,9 +1,12 @@
 package top.saymzx.easycontrol.app.helper;
 
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInstaller;
 import android.net.Uri;
+import android.os.Build;
+import android.provider.Settings;
 
 import androidx.core.content.FileProvider;
 
@@ -15,8 +18,37 @@ import java.io.File;
  */
 public final class LocalApkInstaller {
   public static final int REQUEST_INSTALL_LOCAL = 1004;
+  public static final int REQUEST_ALLOW_INSTALL = 1005;
 
   private LocalApkInstaller() {}
+
+  /** Android 8+ 需要用户允许本应用「安装未知应用」，否则无法调起系统安装器完成安装。 */
+  public static boolean canRequestPackageInstalls(Context context) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true;
+    try {
+      return context.getPackageManager().canRequestPackageInstalls();
+    } catch (Exception e) {
+      return true;
+    }
+  }
+
+  /** 跳转到本应用的「安装未知应用」授权页；返回 false 表示无法跳转。 */
+  public static boolean requestInstallPermission(Activity activity, int requestCode) {
+    if (activity == null) return false;
+    try {
+      Intent intent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+        Uri.parse("package:" + activity.getPackageName()));
+      activity.startActivityForResult(intent, requestCode);
+      return true;
+    } catch (Exception e) {
+      try {
+        activity.startActivityForResult(new Intent(Settings.ACTION_SECURITY_SETTINGS), requestCode);
+        return true;
+      } catch (Exception ignored) {
+        return false;
+      }
+    }
+  }
 
   // 调起系统安装界面；返回 false 表示无法发起安装
   public static boolean install(Activity activity, File apkFile) {

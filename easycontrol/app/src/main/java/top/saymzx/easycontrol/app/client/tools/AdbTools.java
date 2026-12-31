@@ -276,8 +276,8 @@ public class AdbTools {
         adb.pushFile(apk, remote, totalBytes, handleProgress);
         if (onTransferDone != null) onTransferDone.run();
         adb.runAdbCmd("chmod 644 " + remote);
-        // -r 覆盖安装，-t 允许测试包
-        String result = adb.runAdbCmd("pm install -r -t " + remote);
+        // -r 覆盖安装，-d 允许降级安装，-t 允许测试包
+        String result = adb.runAdbCmd("pm install -r -d -t " + remote);
         boolean ok = result != null && result.toLowerCase().contains("success");
         if (!ok) {
           String msg = result == null ? "" : result.trim();

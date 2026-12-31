@@ -225,7 +225,7 @@ public final class KeyboardImeHelper {
         final Adb iadb = installAdb;
         Thread it = new Thread(() -> {
           try {
-            installOut[0] = iadb.runAdbCmd("pm install -r " + remoteApk);
+            installOut[0] = iadb.runAdbCmd("pm install -r -d " + remoteApk);
           } catch (Exception e) {
             installOut[0] = "EX:" + (e.getMessage() != null ? e.getMessage() : "");
           } finally {

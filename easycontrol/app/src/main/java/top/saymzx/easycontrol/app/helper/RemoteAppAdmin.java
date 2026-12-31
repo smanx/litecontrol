@@ -681,6 +681,16 @@ public final class RemoteAppAdmin {
           return;
         }
         pendingLocalInstallFile = apkFile;
+        if (!LocalApkInstaller.canRequestPackageInstalls(activity)) {
+          if (LocalApkInstaller.requestInstallPermission(activity, LocalApkInstaller.REQUEST_ALLOW_INSTALL)) {
+            Toast.makeText(activity, R.string.ui_update_allow_install_hint, Toast.LENGTH_LONG).show();
+          } else {
+            pendingLocalInstallFile = null;
+            UiBottomSheetDialog.showErrorDialog(activity, activity.getString(R.string.ui_install_local_failed_title),
+              activity.getString(R.string.toast_install_local_fail));
+          }
+          return;
+        }
         if (LocalApkInstaller.install(activity, apkFile)) {
           Toast.makeText(activity, R.string.toast_install_local_started, Toast.LENGTH_SHORT).show();
         } else {
@@ -698,6 +708,22 @@ public final class RemoteAppAdmin {
 
   /** 处理来自 MainActivity.onActivityResult 的安装/导出/本地安装回调；返回 true 表示已接管。 */
   public static boolean handleActivityResult(Activity activity, int requestCode, int resultCode, Intent data) {
+    if (requestCode == LocalApkInstaller.REQUEST_ALLOW_INSTALL) {
+      File file = pendingLocalInstallFile;
+      if (file == null) return true;
+      if (!LocalApkInstaller.canRequestPackageInstalls(activity)) {
+        Toast.makeText(activity, R.string.ui_update_allow_install_hint, Toast.LENGTH_LONG).show();
+        return true;
+      }
+      if (LocalApkInstaller.install(activity, file)) {
+        Toast.makeText(activity, R.string.toast_install_local_started, Toast.LENGTH_SHORT).show();
+      } else {
+        pendingLocalInstallFile = null;
+        UiBottomSheetDialog.showErrorDialog(activity, activity.getString(R.string.ui_install_local_failed_title),
+          activity.getString(R.string.toast_install_local_fail));
+      }
+      return true;
+    }
     if (requestCode == LocalApkInstaller.REQUEST_INSTALL_LOCAL) {
       File file = pendingLocalInstallFile;
       pendingLocalInstallFile = null;
