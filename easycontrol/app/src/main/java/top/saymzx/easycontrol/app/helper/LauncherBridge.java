@@ -42,6 +42,23 @@ public final class LauncherBridge {
   // 每台设备各自一条常驻 helper 守护（按 originUuid 隔离），不再用全局静态 pushedJarPath（多设备时会误判已推送）
   private static final java.util.concurrent.ConcurrentHashMap<String, HelperDaemon> HELPER_DAEMONS =
     new java.util.concurrent.ConcurrentHashMap<>();
+  private static final long HELPER_IDLE_TTL_MS = 120_000L;
+  private static final java.util.concurrent.ScheduledExecutorService HELPER_REAPER =
+    java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+      Thread t = new Thread(r, "lc-helper-reaper");
+      t.setDaemon(true);
+      return t;
+    });
+  static {
+    HELPER_REAPER.scheduleAtFixedRate(() -> {
+      long now = System.currentTimeMillis();
+      try {
+        for (Map.Entry<String, HelperDaemon> e : HELPER_DAEMONS.entrySet()) {
+          if (e.getValue().closeIfIdle(now, HELPER_IDLE_TTL_MS)) HELPER_DAEMONS.remove(e.getKey(), e.getValue());
+        }
+      } catch (Throwable ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+    }, 60L, 60L, java.util.concurrent.TimeUnit.SECONDS);
+  }
   private static byte[] helperJarBytes;
   private static int helperJarSize = -1;
 
@@ -95,9 +112,8 @@ public final class LauncherBridge {
         adb = openFreshAdb(device);
         String s = adb.runAdbCmd("getprop ro.build.version.sdk");
         if (s != null) sdk = Integer.parseInt(s.trim());
-      } catch (Throwable ignored) {
-      } finally {
-        if (adb != null) try { adb.close(); } catch (Exception ignored) {}
+      } catch (Throwable ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); } finally {
+        if (adb != null) try { adb.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       }
       if (sdk > 0) SDK_MEM.put(device.getOriginUuid(), sdk);
       final int res = sdk;
@@ -115,7 +131,7 @@ public final class LauncherBridge {
       org.json.JSONObject obj = new org.json.JSONObject();
       for (AppItem a : apps) if (a != null && a.pkg != null && a.name != null) obj.put(a.pkg, a.name);
       namePrefs().edit().putString("names_" + originUuid, obj.toString()).apply();
-    } catch (Throwable ignored) {}
+    } catch (Throwable ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
   }
 
   public static Map<String, String> getCachedAppNames(Device device) {
@@ -131,7 +147,7 @@ public final class LauncherBridge {
           out.put(k, obj.optString(k, k));
         }
       }
-    } catch (Throwable ignored) {}
+    } catch (Throwable ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     List<AppItem> mem = APPS_MEM.get(device.getOriginUuid());
     if (mem != null) for (AppItem a : mem) if (a != null && a.pkg != null && a.name != null) out.put(a.pkg, a.name);
     return out;
@@ -154,9 +170,17 @@ public final class LauncherBridge {
     File f = new File(dir, pkg + ".png");
     if (!f.exists() || f.length() <= 0) { ICON_DISK_MISS.add(key); return null; }
     Bitmap b = BitmapFactory.decodeFile(f.getAbsolutePath());
-    if (b != null) { ICONS_MEM.put(key, b); return b; }
+    if (b != null) { ICONS_MEM.put(key, b); ICON_DISK_MISS.remove(key); return b; }
     ICON_DISK_MISS.add(key);
     return null;
+  }
+
+  private static void clearIconMissForOrigin(String originUuid) {
+    if (originUuid == null) return;
+    String prefix = originUuid + "|";
+    for (java.util.Iterator<String> it = ICON_DISK_MISS.iterator(); it.hasNext(); ) {
+      if (it.next().startsWith(prefix)) it.remove();
+    }
   }
 
   public static List<AppItem> getCachedApps(String originUuid) {
@@ -198,7 +222,7 @@ public final class LauncherBridge {
         String ver = o.optString("v", "");
         out.add(new AppItem(pkg, nm.isEmpty() ? pkg : nm, ver));
       }
-    } catch (Throwable ignored) {}
+    } catch (Throwable ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     return out;
   }
 
@@ -213,7 +237,8 @@ public final class LauncherBridge {
         arr.put(o);
       }
       appListPrefs().edit().putString("list_" + originUuid, arr.toString()).apply();
-    } catch (Throwable ignored) {}
+      clearIconMissForOrigin(originUuid);
+    } catch (Throwable ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
   }
 
   private static List<AppItem> parseAndSortFresh(String output) {
@@ -372,7 +397,7 @@ public final class LauncherBridge {
       for (File f : siblings) {
         if (f.isDirectory() && !f.getName().equals(currentDir.getName())) deleteRecursive(f);
       }
-    } catch (Throwable ignored) {}
+    } catch (Throwable ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
   }
 
   public static void fetchIcons(Device device, List<String> pkgs, File cacheDir, IconsCallback cb) {
@@ -389,9 +414,15 @@ public final class LauncherBridge {
           File f = new File(cacheDir, pkg + ".png");
           if (f.exists() && f.length() > 0) {
             Bitmap b = BitmapFactory.decodeFile(f.getAbsolutePath());
-            if (b != null) { map.put(pkg, b); ICONS_MEM.put(memPrefix + pkg, b); }
-            else missing.add(pkg);
-          } else missing.add(pkg);
+            if (b != null) {
+              map.put(pkg, b);
+              ICONS_MEM.put(memPrefix + pkg, b);
+              ICON_DISK_MISS.remove(memPrefix + pkg);
+            } else missing.add(pkg);
+          } else {
+            ICON_DISK_MISS.add(memPrefix + pkg);
+            missing.add(pkg);
+          }
         }
         if (!missing.isEmpty()) {
           // 只导出缺失包（服务端按包过滤），不再为几个缺失图标导出全量图标
@@ -411,11 +442,12 @@ public final class LauncherBridge {
                 try (FileOutputStream fos = new FileOutputStream(f)) { fos.write(png); }
                 map.put(parts[1], bmp);
                 ICONS_MEM.put(memPrefix + parts[1], bmp);
+                ICON_DISK_MISS.remove(memPrefix + parts[1]);
               }
-            } catch (Throwable ignored) {}
+            } catch (Throwable ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
           }
         }
-      } catch (Throwable ignored) {}
+      } catch (Throwable ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       final Map<String, Bitmap> result = map;
       AppData.uiHandler.post(() -> cb.onResult(result));
     }, "lc-launcher-icons").start();
@@ -446,13 +478,13 @@ public final class LauncherBridge {
           if (log != null) {
             java.util.regex.Matcher m = NEW_DISPLAY_PATTERN.matcher(log);
             while (m.find()) {
-              try { found = Integer.parseInt(m.group(1)); } catch (Exception ignored) {}
+              try { found = Integer.parseInt(m.group(1)); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
             }
           }
         } finally {
-          try { adb.close(); } catch (Exception ignored) {}
+          try { adb.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
         }
-      } catch (Throwable ignored) {}
+      } catch (Throwable ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       final int res = found;
       AppData.uiHandler.post(() -> cb.onResult(res));
     }, "lc-resolve-own-vd").start();
@@ -471,7 +503,7 @@ public final class LauncherBridge {
           String pkg = parts[2].trim();
           if (id > 0 && !pkg.isEmpty()) list.add(new TaskItem(id, pkg));
         }
-      } catch (Throwable ignored) {}
+      } catch (Throwable ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       final List<TaskItem> result = list;
       android.util.Log.i("Easycontrol_launcher", "listTasks vd=" + displayId + " count=" + result.size());
       AppData.uiHandler.post(() -> cb.onResult(result));
@@ -495,7 +527,7 @@ public final class LauncherBridge {
         if (lst == null) { lst = new ArrayList<>(); map.put(disp, lst); }
         if (!lst.contains(pkg)) lst.add(pkg);
       }
-    } catch (Throwable ignored) {}
+    } catch (Throwable ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     return map;
   }
 
@@ -517,8 +549,7 @@ public final class LauncherBridge {
           List<String> res = requestRemove(device, args.toString());
           android.util.Log.i("Easycontrol_launcher", "remove tokens=" + args.length() + " result=" + res.size());
         }
-      } catch (Throwable ignored) {
-      }
+      } catch (Throwable ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       if (onDone != null) AppData.uiHandler.post(onDone);
     }, "lc-launcher-rm-tasks").start();
   }
@@ -598,13 +629,23 @@ public final class LauncherBridge {
 
   private static List<String> helperRequest(Device device, String cmd, long timeoutMs) throws Exception {
     String key = device.getOriginUuid();
-    HelperDaemon d = HELPER_DAEMONS.get(key);
-    if (d == null) {
-      d = new HelperDaemon(device);
-      HelperDaemon prev = HELPER_DAEMONS.putIfAbsent(key, d);
-      if (prev != null) d = prev;
+    while (true) {
+      HelperDaemon d = HELPER_DAEMONS.get(key);
+      if (d == null) {
+        d = new HelperDaemon(device);
+        HelperDaemon prev = HELPER_DAEMONS.putIfAbsent(key, d);
+        if (prev != null) d = prev;
+      }
+      try {
+        return d.request(cmd, timeoutMs);
+      } catch (DaemonRetiredException e) {
+        // 刚好被空闲回收：剔除旧实例后重建
+        HELPER_DAEMONS.remove(key, d);
+      }
     }
-    return d.request(cmd, timeoutMs);
+  }
+
+  private static final class DaemonRetiredException extends Exception {
   }
 
   // 兜底：daemon 不可用时仍用单条复合 shell 命令完成一次调用（冷启 JVM 一次，不再 4 次 shell 往返）
@@ -626,32 +667,53 @@ public final class LauncherBridge {
       }
       return lines;
     } finally {
-      try { adb.close(); } catch (Exception ignored) {}
+      try { adb.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     }
   }
 
   // 每设备一条常驻 helper daemon：单次 app_process 启动后复用 JVM 与上下文，经 stdin/stdout 收发指令，
   // 消除每次冷启动 JVM 的 1 秒级开销；请求与响应在锁内串行，断线自动重连并重试一次。
   private static final class HelperDaemon {
+    private static final int MAX_PENDING_BYTES = 512 * 1024;
     private final Device device;
     private final Object lock = new Object();
     private Adb adb;
     private BufferStream shell;
-    private final ByteArrayOutputStream pending = new ByteArrayOutputStream();
+    private byte[] pendingBuf = new byte[4096];
+    private int pendingLen = 0;
+    private volatile long lastUsedAt = System.currentTimeMillis();
+    private boolean retired = false;
     private final byte[] readBuf = new byte[8192];
 
     HelperDaemon(Device device) { this.device = device; }
 
     List<String> request(String cmd, long timeoutMs) throws Exception {
       synchronized (lock) {
+        if (retired) throw new DaemonRetiredException();
+        lastUsedAt = System.currentTimeMillis();
         try {
-          ensureStarted();
-          return exchange(cmd, timeoutMs);
-        } catch (Exception first) {
-          closeQuietly();
-          ensureStarted();
-          return exchange(cmd, timeoutMs);
+          try {
+            ensureStarted();
+            return exchange(cmd, timeoutMs);
+          } catch (Exception first) {
+            closeQuietly();
+            ensureStarted();
+            return exchange(cmd, timeoutMs);
+          }
+        } finally {
+          lastUsedAt = System.currentTimeMillis();
         }
+      }
+    }
+
+    // 空闲回收：只在没有请求占用时关闭连接，避免常驻 ADB 连接与远端 JVM 永久存活
+    boolean closeIfIdle(long now, long ttlMs) {
+      synchronized (lock) {
+        if (retired) return true;
+        if (now - lastUsedAt < ttlMs) return false;
+        retired = true;
+        closeQuietly();
+        return true;
       }
     }
 
@@ -668,13 +730,13 @@ public final class LauncherBridge {
         adb = a;
         shell = sh;
       } catch (Exception e) {
-        try { a.close(); } catch (Exception ignored) {}
+        try { a.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
         throw e;
       }
     }
 
     private List<String> exchange(String cmd, long timeoutMs) throws Exception {
-      pending.reset();
+      pendingLen = 0;
       shell.write(ByteBuffer.wrap((cmd + "\n").getBytes(StandardCharsets.UTF_8)));
       List<String> lines = new ArrayList<>();
       long deadline = System.currentTimeMillis() + timeoutMs;
@@ -688,19 +750,29 @@ public final class LauncherBridge {
       return lines;
     }
 
-    // 批量从流中读取并按行切分（保留跨次调用的半行数据），避免大行逐字节分配
+    private void appendPending(byte[] src, int len) throws Exception {
+      if (pendingLen + len > MAX_PENDING_BYTES) throw new Exception("launcher helper line too long");
+      int need = pendingLen + len;
+      if (need > pendingBuf.length) {
+        int cap = pendingBuf.length;
+        while (cap < need) cap = Math.min(MAX_PENDING_BYTES, cap * 2);
+        if (cap < need) cap = need;
+        pendingBuf = java.util.Arrays.copyOf(pendingBuf, cap);
+      }
+      System.arraycopy(src, 0, pendingBuf, pendingLen, len);
+      pendingLen = need;
+    }
+
+    // 直接从内部数组按行切分，避免每轮 toByteArray() 全量复制；保留跨次调用的半行数据
     private String readLineFrom(BufferStream sh, long timeoutMs) throws Exception {
       long deadline = System.currentTimeMillis() + timeoutMs;
       while (true) {
-        byte[] arr = pending.toByteArray();
-        // 检查 pending 中是否已有完整行（从末尾向前找换行符更省，但长度有限直接扫描）
-        for (int i = 0; i < arr.length; i++) {
-          if (arr[i] == '\n') {
-            String line = new String(arr, 0, i, StandardCharsets.UTF_8).trim();
-            ByteArrayOutputStream rest = new ByteArrayOutputStream();
-            rest.write(arr, i + 1, arr.length - i - 1);
-            pending.reset();
-            pending.write(rest.toByteArray(), 0, rest.size());
+        for (int i = 0; i < pendingLen; i++) {
+          if (pendingBuf[i] == '\n') {
+            String line = new String(pendingBuf, 0, i, StandardCharsets.UTF_8).trim();
+            int rest = pendingLen - i - 1;
+            if (rest > 0) System.arraycopy(pendingBuf, i + 1, pendingBuf, 0, rest);
+            pendingLen = rest;
             return line;
           }
         }
@@ -710,10 +782,9 @@ public final class LauncherBridge {
         if (avail > 0) {
           int n = Math.min(avail, readBuf.length);
           sh.readInto(readBuf, 0, n);
-          pending.write(readBuf, 0, n);
-          if (pending.size() > 512 * 1024) throw new Exception("launcher helper line too long");
+          appendPending(readBuf, n);
         } else {
-          Thread.sleep(3L);
+          Thread.sleep(2L);
         }
       }
     }
@@ -721,9 +792,9 @@ public final class LauncherBridge {
     private void closeQuietly() {
       BufferStream s = shell; Adb a = adb;
       shell = null; adb = null;
-      if (s != null) try { s.close(); } catch (Exception ignored) {}
-      if (a != null) try { a.close(); } catch (Exception ignored) {}
-      pending.reset();
+      if (s != null) try { s.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+      if (a != null) try { a.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+      pendingLen = 0;
     }
   }
 }

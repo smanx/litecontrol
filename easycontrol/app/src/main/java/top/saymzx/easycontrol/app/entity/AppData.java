@@ -36,8 +36,12 @@ public class AppData {
   // 设置值
   public static Setting setting;
 
+  private static boolean coreInitialized = false;
+
   public static void init(MainActivity m) {
     mainActivity = m;
+    if (coreInitialized) return;
+    coreInitialized = true;
     applicationContext = m.getApplicationContext();
     uiHandler = new android.os.Handler(m.getMainLooper());
     dbHelper = new DbHelper(applicationContext);
@@ -49,6 +53,18 @@ public class AppData {
     setting = new Setting(applicationContext.getSharedPreferences("setting", Context.MODE_PRIVATE));
     // 读取密钥
     keyPair = PublicTools.readAdbKeyPair();
+    // 兜底未捕获异常：记录完整上下文后交还系统默认处理器，避免静默崩溃无迹可查
+    final Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
+    Thread.setDefaultUncaughtExceptionHandler((thread, throwable) -> {
+      try {
+        android.util.Log.e("Easycontrol", "uncaught exception in " + thread.getName(), throwable);
+      } catch (Throwable ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+      if (previous != null) previous.uncaughtException(thread, throwable);
+    });
+  }
+
+  public static void clearMainActivity(MainActivity m) {
+    if (mainActivity == m) mainActivity = null;
   }
 
 }

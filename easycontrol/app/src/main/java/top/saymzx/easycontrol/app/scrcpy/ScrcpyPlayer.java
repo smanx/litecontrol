@@ -556,8 +556,7 @@ public class ScrcpyPlayer {
     Thread t = new Thread(() -> {
       try {
         Process.setThreadPriority(audio ? Process.THREAD_PRIORITY_URGENT_AUDIO : Process.THREAD_PRIORITY_URGENT_DISPLAY);
-      } catch (Throwable ignored) {
-      }
+      } catch (Throwable ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       r.run();
     }, name);
     t.setPriority(Thread.MAX_PRIORITY);
@@ -616,10 +615,12 @@ public class ScrcpyPlayer {
         double outFps = elapsed > 0 ? outFrames * 1000.0 / elapsed : 0;
         long avDiffUs = videoStats.getLastAvDiffUs();
         double avDiffMs = avDiffUs == Long.MIN_VALUE ? Double.NaN : avDiffUs / 1000.0;
-        android.util.Log.i("Easycontrol_perf", String.format(java.util.Locale.ROOT,
-          "inFps=%.1f outFps=%.1f mbps=%.2f decodeMs=%d q=%d decQ=%s dropped=%d avDiff=%.1fms",
-          inFps, outFps, lastMbps, videoStats.getDecodeLatencyMs(), stream.videoStream != null ? stream.videoStream.getSize() : -1,
-          videoStats.takeQueueLatencyStats(), videoStats.getDroppedFrames(), avDiffMs));
+        if (top.saymzx.easycontrol.app.BuildConfig.ENABLE_DEBUG_FEATURE) {
+          android.util.Log.i("Easycontrol_perf", String.format(java.util.Locale.ROOT,
+            "inFps=%.1f outFps=%.1f mbps=%.2f decodeMs=%d q=%d decQ=%s dropped=%d avDiff=%.1fms",
+            inFps, outFps, lastMbps, videoStats.getDecodeLatencyMs(), stream.videoStream != null ? stream.videoStream.getSize() : -1,
+            videoStats.takeQueueLatencyStats(), videoStats.getDroppedFrames(), avDiffMs));
+        }
         final double mbps = lastMbps;
         AppData.uiHandler.post(() -> {
           ClientController cc = Client.getClientController(uuid);
@@ -627,8 +628,7 @@ public class ScrcpyPlayer {
         });
       }
     } catch (InterruptedException ignored) {
-    } catch (Exception ignored) {
-    }
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
   }
 
   public void close() {

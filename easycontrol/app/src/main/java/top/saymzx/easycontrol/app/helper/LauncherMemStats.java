@@ -106,9 +106,8 @@ public final class LauncherMemStats {
           long usedKb = Math.max(0L, totalKb - availKb);
           snap = new Snapshot(totalKb, usedKb, vdAppsKb, rssMap);
         }
-      } catch (Throwable ignored) {
-      } finally {
-        if (adb != null) try { adb.close(); } catch (Exception ignored) {}
+      } catch (Throwable ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); } finally {
+        if (adb != null) try { adb.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       }
       INFLIGHT.remove(key);
       if (snap != null) CACHE.put(key, snap);

@@ -44,7 +44,7 @@ public final class AdbMdns {
         lock.setReferenceCounted(true);
         lock.acquire(); // 部分国产 ROM 需持有组播锁才能收到 mDNS 广播
       }
-    } catch (Exception ignored) {}
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     this.multicastLock = lock;
     this.windowMs = windowMs;
     this.callback = callback;
@@ -59,10 +59,10 @@ public final class AdbMdns {
     pairListener = createDiscoveryListener(false);
     try {
       nsdManager.discoverServices("_adb-tls-connect._tcp", NsdManager.PROTOCOL_DNS_SD, connectListener);
-    } catch (Exception ignored) {}
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     try {
       nsdManager.discoverServices("_adb-tls-pairing._tcp", NsdManager.PROTOCOL_DNS_SD, pairListener);
-    } catch (Exception ignored) {}
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     mainHandler.postDelayed(this::finish, windowMs);
   }
 
@@ -123,10 +123,10 @@ public final class AdbMdns {
                   }
                   callback.onFound(ci, cp, pi, pp);
                 });
-              } catch (Exception ignored) {}
+              } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
             }
           });
-        } catch (Exception ignored) {}
+        } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       }
 
       @Override
@@ -137,10 +137,10 @@ public final class AdbMdns {
   private void finish() {
     if (finished) return;
     finished = true;
-    try { if (multicastLock != null && multicastLock.isHeld()) multicastLock.release(); } catch (Exception ignored) {}
+    try { if (multicastLock != null && multicastLock.isHeld()) multicastLock.release(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     if (nsdManager != null) {
-      try { if (connectListener != null) nsdManager.stopServiceDiscovery(connectListener); } catch (Exception ignored) {}
-      try { if (pairListener != null) nsdManager.stopServiceDiscovery(pairListener); } catch (Exception ignored) {}
+      try { if (connectListener != null) nsdManager.stopServiceDiscovery(connectListener); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+      try { if (pairListener != null) nsdManager.stopServiceDiscovery(pairListener); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     }
     boolean any;
     synchronized (this) { any = connectPort != null || pairPort != null; }

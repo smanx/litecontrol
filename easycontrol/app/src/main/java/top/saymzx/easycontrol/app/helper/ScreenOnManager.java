@@ -54,8 +54,7 @@ public final class ScreenOnManager {
       wakeLock.setReferenceCounted(false);
       if (keep) wakeLock.acquire();
       else wakeLock.acquire(Math.max(10, timeoutSec) * 1000L);
-    } catch (Exception ignored) {
-    }
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
   }
 
   // 视图退出时调用
@@ -63,8 +62,7 @@ public final class ScreenOnManager {
     synchronized (lock) {
       try {
         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
-      } catch (Exception ignored) {
-      }
+      } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       wakeLock = null;
       currentMode = -1;
     }

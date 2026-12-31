@@ -36,7 +36,7 @@ public final class LanScanner {
         ConcurrentLinkedQueue<Host> found = new ConcurrentLinkedQueue<>();
         Set<String> seen = Collections.synchronizedSet(new HashSet<>());
         ArrayList<String> ipv4List = PublicTools.getLocalIp().first;
-        ExecutorService pool = Executors.newFixedThreadPool(64);
+        ExecutorService pool = Executors.newFixedThreadPool(32);
         if (ipv4List != null) {
           for (String localIp : ipv4List) {
             Matcher m = Pattern.compile("(\\d+\\.\\d+\\.\\d+)\\.\\d+").matcher(localIp);
@@ -49,8 +49,7 @@ public final class LanScanner {
                 try (Socket socket = new Socket()) {
                   socket.connect(new InetSocketAddress(host, 5555), 600);
                   if (seen.add(host)) found.offer(new Host(host, host.equals(selfIp)));
-                } catch (Exception ignored) {
-                }
+                } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
               });
             }
           }
@@ -60,8 +59,7 @@ public final class LanScanner {
         catch (InterruptedException ignored) { pool.shutdownNow(); }
         result.addAll(found);
         Collections.sort(result, (a, b) -> Integer.compare(lastOctet(a.ip), lastOctet(b.ip)));
-      } catch (Exception ignored) {
-      }
+      } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       AppData.uiHandler.post(() -> callback.onResult(result));
     }, "lan-adb-scan").start();
   }

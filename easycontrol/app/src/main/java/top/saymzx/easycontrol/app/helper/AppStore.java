@@ -32,8 +32,7 @@ public final class AppStore {
       String s = sp().getString("fav_" + uuid, "");
       JSONArray arr = new JSONArray(s);
       for (int i = 0; i < arr.length(); i++) set.add(arr.getString(i));
-    } catch (Exception ignored) {
-    }
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     return set;
   }
 
@@ -67,8 +66,7 @@ public final class AppStore {
         JSONObject o = arr.getJSONObject(i);
         list.add(new RecentApp(o.optString("pkg", ""), o.optString("name", ""), o.optLong("ts", 0)));
       }
-    } catch (Exception ignored) {
-    }
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     return list;
   }
 
@@ -83,8 +81,7 @@ public final class AppStore {
       JSONObject o = new JSONObject();
       try {
         o.put("pkg", r.pkg); o.put("name", r.name); o.put("ts", r.ts);
-      } catch (Exception ignored) {
-      }
+      } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       arr.put(o);
     }
     sp().edit().putString("recent_" + uuid, arr.toString()).apply();
@@ -102,8 +99,7 @@ public final class AppStore {
   public static void saveConfig(String uuid, String pkg, Device device) {
     try {
       sp().edit().putString(cfgKey(uuid, pkg), DbHelper.deviceToJson(device).toString()).apply();
-    } catch (Exception ignored) {
-    }
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
   }
 
   // 把 APP 独立配置覆盖到目标设备（投屏相关的连接参数），供投屏入口统一复用

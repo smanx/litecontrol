@@ -500,7 +500,7 @@ public class RemoteLauncherActivity extends LcActivity {
   private void cancelRecentCenterAnimator() {
     recentsAutoSnapping = false;
     if (recentCenterAnimator != null) {
-      try { recentCenterAnimator.cancel(); } catch (Exception ignored) {}
+      try { recentCenterAnimator.cancel(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       recentCenterAnimator = null;
     }
   }
@@ -598,7 +598,7 @@ public class RemoteLauncherActivity extends LcActivity {
       anim.setRepeatCount(android.animation.ValueAnimator.INFINITE);
       anim.start();
       refreshBtnAnimator = anim;
-    } catch (Exception ignored) {}
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     mainHandler.removeCallbacks(stopRefreshSpinTimeoutTask);
     mainHandler.postDelayed(stopRefreshSpinTimeoutTask, 10000L);
   }
@@ -609,7 +609,7 @@ public class RemoteLauncherActivity extends LcActivity {
     if (appsRefreshing) android.util.Log.i("Easycontrol_launcher", "refresh spin STOP enabled=true elapsed=" + (System.currentTimeMillis() - refreshSpinStartAtMs) + "ms");
     mainHandler.removeCallbacks(stopRefreshSpinTimeoutTask);
     if (refreshBtnAnimator != null) {
-      try { refreshBtnAnimator.cancel(); } catch (Exception ignored) {}
+      try { refreshBtnAnimator.cancel(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       refreshBtnAnimator = null;
     }
     appsRefreshing = false;
@@ -723,6 +723,13 @@ public class RemoteLauncherActivity extends LcActivity {
             sTransitionFrameAtMs = System.currentTimeMillis();
             LauncherSmallPanels.sTransitionFrameRef.set(raw);
             LauncherSmallPanels.sTransitionFrameTime.set(sTransitionFrameAtMs);
+            // 静态过渡帧只服务跨窗口切换动画（4 秒过期），超时后主动释放引用，避免整屏 Bitmap 长期滞留
+            uiStaticHandler.postDelayed(() -> {
+              if (sTransitionFrame == raw) sTransitionFrame = null;
+              if (LauncherSmallPanels.sTransitionFrameRef.compareAndSet(raw, null)) {
+                LauncherSmallPanels.sTransitionFrameTime.set(0L);
+              }
+            }, 5000L);
           } else if (!raw.isRecycled()) {
             raw.recycle();
           }
@@ -753,14 +760,14 @@ public class RemoteLauncherActivity extends LcActivity {
     final Runnable[] poll = new Runnable[1];
     poll[0] = () -> {
       if (box.getParent() == null || closedActivity()) {
-        try { box.removeView(cover); } catch (Exception ignored) {}
+        try { box.removeView(cover); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
         return;
       }
       boolean newFrame = clientController.getLastRenderedFrameAtMs() > baseFrameAt;
       boolean timeout = System.currentTimeMillis() - startAt > 1100L;
       if (newFrame || timeout) {
         cover.animate().alpha(0f).setDuration(130L).withEndAction(() -> {
-          try { if (cover.getParent() instanceof ViewGroup) ((ViewGroup) cover.getParent()).removeView(cover); } catch (Exception ignored) {}
+          try { if (cover.getParent() instanceof ViewGroup) ((ViewGroup) cover.getParent()).removeView(cover); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
         }).start();
       } else {
         uiStaticHandler.postDelayed(poll[0], 45L);
@@ -962,7 +969,7 @@ public class RemoteLauncherActivity extends LcActivity {
           return;
         }
       }
-    } catch (Exception ignored) {}
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     LauncherBridge.resolveNewestSessionVd(device, id -> {
       if (id > 0 && sessionVdDisplayId <= 0) {
         sessionVdDisplayId = id;
@@ -1423,9 +1430,8 @@ public class RemoteLauncherActivity extends LcActivity {
           + "echo __SCR__; wm size; wm density; dumpsys power | grep -m 1 'mWakefulness='; dumpsys display | grep -m 1 'mBaseDisplayInfo'; "
           + "echo __MEM__; cat /proc/meminfo | head -n 4; df -k /data | tail -n 1; cat /proc/uptime";
         out = adb.runAdbCmd(cmd);
-      } catch (Exception ignored) {
-      } finally {
-        if (adb != null) try { adb.close(); } catch (Exception ignored) {}
+      } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); } finally {
+        if (adb != null) try { adb.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       }
       final String data = out;
       runOnUiThread(() -> {
@@ -1715,9 +1721,8 @@ public class RemoteLauncherActivity extends LcActivity {
       try {
         adb = top.saymzx.easycontrol.app.client.tools.AdbTools.newAdb(dev);
         out = adb.runAdbCmd("echo __D__; dumpsys display; echo __P__; ps -A -o PID,ARGS");
-      } catch (Exception ignored) {
-      } finally {
-        if (adb != null) try { adb.close(); } catch (Exception ignored) {}
+      } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); } finally {
+        if (adb != null) try { adb.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       }
       final java.util.List<VdItem> items = new ArrayList<>();
       final String data = out;
@@ -1753,7 +1758,7 @@ public class RemoteLauncherActivity extends LcActivity {
             if (it == null) { it = new VdItem(); it.id = id; byId.put(id, it); }
             it.name = name; it.w = w; it.h = h; it.dpi = dpi; it.state = st;
             if (name != null && name.startsWith("lc:") && name.length() > 3) it.holderPkg = name.substring(3);
-          } catch (Exception ignored) {}
+          } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
         }
         // 2. 哪些 display_id 正被 scrcpy 进程镜像
         java.util.Set<Integer> mirroredIds = new java.util.HashSet<>();
@@ -1803,7 +1808,7 @@ public class RemoteLauncherActivity extends LcActivity {
 
   private int currentSessionVdId() {
     int id = -1;
-    try { if (clientController != null) id = clientController.getTargetImeDisplayId(); } catch (Exception ignored) {}
+    try { if (clientController != null) id = clientController.getTargetImeDisplayId(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     if (id <= 0) id = sessionVdDisplayId;
     return id;
   }
@@ -1921,10 +1926,10 @@ public class RemoteLauncherActivity extends LcActivity {
       final String pkg = it.holderPkg;
       final int vid = it.id;
       final boolean closingCurrent = (vid == currentSessionVdId());
-      try { cf.dismiss(); } catch (Exception ignored) {}
+      try { cf.dismiss(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       if (closingCurrent) {
         // 当前屏正被本会话投屏：先干净关闭会话并退出桌面页，禁止自动重连重建，再强制销毁 holder 与虚拟屏
-        try { if (vdDialog != null) vdDialog.dismiss(); } catch (Exception ignored) {}
+        try { if (vdDialog != null) vdDialog.dismiss(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
         keepSessionOnDestroy = false;
         finish();
       }
@@ -1995,7 +2000,7 @@ public class RemoteLauncherActivity extends LcActivity {
     lastMemSnap = snap;
     renderMemSummary();
     if (recentAdapter != null && recentCards.size() > 0) {
-      try { recentAdapter.notifyItemRangeChanged(0, recentCards.size(), top.saymzx.easycontrol.app.helper.LauncherMemStats.PAYLOAD); } catch (Exception ignored) {}
+      try { recentAdapter.notifyItemRangeChanged(0, recentCards.size(), top.saymzx.easycontrol.app.helper.LauncherMemStats.PAYLOAD); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     }
   }
 
@@ -2664,7 +2669,7 @@ public class RemoteLauncherActivity extends LcActivity {
       mainHandler.postDelayed(statusFallbackTask, 3000L);
     }
     if (b != null) { rebuildFilteredApps(); touchBarKeepAwake(); }
-    try { ScreenOnManager.start(ScreenOnManager.MODE_FULL); } catch (Exception ignored) {}
+    try { ScreenOnManager.start(ScreenOnManager.MODE_FULL); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
   }
 
   @Override
@@ -2672,7 +2677,7 @@ public class RemoteLauncherActivity extends LcActivity {
     activityResumed = false;
     mainHandler.removeCallbacks(deviceStatusTask);
     mainHandler.removeCallbacks(barIdleDimTask);
-    try { ScreenOnManager.release(); } catch (Exception ignored) {}
+    try { ScreenOnManager.release(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     super.onPause();
   }
 
@@ -2693,7 +2698,7 @@ public class RemoteLauncherActivity extends LcActivity {
       try {
         SurfaceView sv = clientController.getTextureView();
         if (b != null && sv.getParent() == b.surfaceBox) b.surfaceBox.removeView(sv);
-      } catch (Exception ignored) {}
+      } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       clientController.clearLauncherFullView(this);
     }
     finish();
@@ -2701,11 +2706,11 @@ public class RemoteLauncherActivity extends LcActivity {
 
   @Override
   protected void onDestroy() {
-    if (refreshBtnAnimator != null) { try { refreshBtnAnimator.cancel(); } catch (Exception ignored) {} refreshBtnAnimator = null; }
+    if (refreshBtnAnimator != null) { try { refreshBtnAnimator.cancel(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); } refreshBtnAnimator = null; }
     appsRefreshing = false;
     if (perfHud != null) {
       if (clientController != null) clientController.unregisterPerfHud(perfHud);
-      try { perfHud.detach(); } catch (Exception ignored) {}
+      try { perfHud.detach(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       perfHud = null;
     }
     activityResumed = false;
@@ -2715,7 +2720,7 @@ public class RemoteLauncherActivity extends LcActivity {
     cancelRecentCenterAnimator();
     dismissMenuPopup();
     mainHandler.removeCallbacksAndMessages(null);
-    try { if (vdDialog != null) vdDialog.dismiss(); } catch (Exception ignored) {}
+    try { if (vdDialog != null) vdDialog.dismiss(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     if (clientController != null) clientController.clearLauncherFullView(this);
     if (!keepSessionOnDestroy) {
       if (device != null) Client.unregisterLauncherCallback(device.getOriginUuid());
@@ -2729,7 +2734,7 @@ public class RemoteLauncherActivity extends LcActivity {
         SurfaceView sv = clientController.getTextureView();
         // 只允许清理仍挂在本 Activity 容器里的画面；若已移交 SmallView/Mini 等新宿主绝不能拔走
         if (sv.getParent() == b.surfaceBox) b.surfaceBox.removeView(sv);
-      } catch (Exception ignored) {}
+      } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     }
     super.onDestroy();
   }

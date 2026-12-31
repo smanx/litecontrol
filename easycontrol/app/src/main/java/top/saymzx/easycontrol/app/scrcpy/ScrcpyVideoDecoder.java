@@ -349,8 +349,7 @@ public class ScrcpyVideoDecoder {
     try {
       out.decoder = buildConfiguredDecoder(codecName, mime, createLowLatencyFormat(mime, csd0, csd1, false));
       return out;
-    } catch (Throwable ignored) {
-    }
+    } catch (Throwable ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     // 3) 最基础格式兜底
     try {
       out.decoder = buildConfiguredDecoder(codecName, mime, createFormat(mime, csd0, csd1));
@@ -404,8 +403,8 @@ public class ScrcpyVideoDecoder {
         lock.notifyAll();
       }
       if (!started) {
-        try { built.decoder.stop(); } catch (Throwable ignored) { }
-        try { built.decoder.release(); } catch (Throwable ignored) { }
+        try { built.decoder.stop(); } catch (Throwable ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+        try { built.decoder.release(); } catch (Throwable ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
         continue;
       }
       stats.setDecoder(actualName == null || actualName.isEmpty() ? mime : actualName,
@@ -503,8 +502,8 @@ public class ScrcpyVideoDecoder {
       decoder.configure(format, surface, null, 0);
       return decoder;
     } catch (Throwable e) {
-      try { decoder.stop(); } catch (Throwable ignored) { }
-      try { decoder.release(); } catch (Throwable ignored) { }
+      try { decoder.stop(); } catch (Throwable ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+      try { decoder.release(); } catch (Throwable ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       throw e instanceof Exception ? (Exception) e : new RuntimeException(e);
     }
   }
@@ -526,14 +525,13 @@ public class ScrcpyVideoDecoder {
         trackDecodeTime = false;
         resetInFlightFramesLocked();
       }
-      try { if (old != null) { old.stop(); old.release(); } } catch (Exception ignored) { }
+      try { if (old != null) { old.stop(); old.release(); } } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       this.width = newWidth;
       this.height = newHeight;
       this.csd0Copy = copyBuffer(csd0);
       this.csd1Copy = copyBuffer(csd1);
       createDecoder(this.csd0Copy, this.csd1Copy);
-    } catch (Exception ignored) {
-    }
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
   }
 
   // SurfaceView 切换/重建时更换输出 Surface：优先 setOutputSurface，失败则重建解码器
@@ -549,8 +547,7 @@ public class ScrcpyVideoDecoder {
         try {
           codec.setOutputSurface(newSurface);
           return false;
-        } catch (Exception ignored) {
-        }
+        } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       }
       MediaCodec old;
       synchronized (lock) {
@@ -562,7 +559,7 @@ public class ScrcpyVideoDecoder {
         lastQueueInputNs = 0;
         resetInFlightFramesLocked();
       }
-      try { if (old != null) { old.stop(); old.release(); } } catch (Exception ignored) { }
+      try { if (old != null) { old.stop(); old.release(); } } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     }
     try {
       createDecoder(csd0Copy, csd1Copy);
@@ -587,7 +584,7 @@ public class ScrcpyVideoDecoder {
       lastQueueInputNs = 0;
       resetInFlightFramesLocked();
     }
-    try { if (old != null) { old.stop(); old.release(); } } catch (Exception ignored) { }
+    try { if (old != null) { old.stop(); old.release(); } } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
   }
 
   // 返回值：true 表示该压缩包已成功送入 MediaCodec 输入缓冲；false 表示未送入（重建中/输入槽超时/异常）。
@@ -676,6 +673,6 @@ public class ScrcpyVideoDecoder {
       trackDecodeTime = false;
       resetInFlightFramesLocked();
     }
-    try { if (old != null) { old.stop(); old.release(); } } catch (Exception ignored) { }
+    try { if (old != null) { old.stop(); old.release(); } } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
   }
 }

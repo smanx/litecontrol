@@ -460,9 +460,9 @@ public class PermissionsActivity extends LcActivity {
   private void safeStart(Intent intent, Intent fallback) {
     try {
       if (intent != null && (intent.resolveActivity(getPackageManager()) != null || intent.getComponent() != null)) {
-        try { startActivity(intent); return; } catch (Exception ignored) {}
+        try { startActivity(intent); return; } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       }
-    } catch (Exception ignored) {}
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     try {
       if (fallback != null) startActivity(fallback);
     } catch (Exception e) {
@@ -538,7 +538,7 @@ public class PermissionsActivity extends LcActivity {
           startActivity(it);
           return;
         }
-      } catch (Exception ignored) {}
+      } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     }
     // 兜底：若 OEM 页面被隐藏但可直接 Component 启动再试一次，否则应用详情/电池白名单设置
     for (ComponentName cn : comps) {
@@ -548,7 +548,7 @@ public class PermissionsActivity extends LcActivity {
         it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         startActivity(it);
         return;
-      } catch (Exception ignored) {}
+      } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     }
     openAppDetailsSettings();
   }

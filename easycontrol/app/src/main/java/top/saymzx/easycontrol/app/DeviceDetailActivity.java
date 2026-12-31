@@ -1135,7 +1135,9 @@ public class DeviceDetailActivity extends top.saymzx.easycontrol.app.ui.LcActivi
         break;
       }
     }
-    sendBroadcast(new Intent(MyBroadcastReceiver.ACTION_UPDATE_DEVICE_LIST));
+    Intent updateIntent = new Intent(MyBroadcastReceiver.ACTION_UPDATE_DEVICE_LIST);
+    updateIntent.setPackage(getPackageName());
+    sendBroadcast(updateIntent);
     Toast.makeText(this, R.string.toast_success, Toast.LENGTH_SHORT).show();
     finish();
   }

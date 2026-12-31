@@ -24,16 +24,14 @@ public final class SocketByteStream implements ByteStream {
     if (receiveBufferSize > 0) {
       try {
         s.setReceiveBufferSize(receiveBufferSize);
-      } catch (Exception ignored) {
-      }
+      } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     }
     s.connect(new InetSocketAddress(host, port), connectTimeoutMs);
     s.setTcpNoDelay(true);
     // 握手阶段先设读超时，避免误连到非 scrcpy 服务时无限阻塞；读完流头后由调用方清除
     try {
       s.setSoTimeout(4000);
-    } catch (Exception ignored) {
-    }
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     socket = s;
     in = s.getInputStream();
     out = s.getOutputStream();
@@ -89,8 +87,7 @@ public final class SocketByteStream implements ByteStream {
   public void setReadTimeout(int timeoutMs) {
     try {
       socket.setSoTimeout(timeoutMs);
-    } catch (Exception ignored) {
-    }
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
   }
 
   @Override
@@ -113,7 +110,6 @@ public final class SocketByteStream implements ByteStream {
     closed = true;
     try {
       socket.close();
-    } catch (Exception ignored) {
-    }
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
   }
 }

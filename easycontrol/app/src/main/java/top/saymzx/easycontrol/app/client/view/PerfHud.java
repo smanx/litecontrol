@@ -388,8 +388,7 @@ public class PerfHud {
       attached = true;
       // 首次挂载待测量完成后立即做一次屏幕内钳制
       parent.post(this::relayoutAfterBoundsChanged);
-    } catch (Exception ignored) {
-    }
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
   }
 
   private void doDetach() {
@@ -402,8 +401,7 @@ public class PerfHud {
       } else if (parent != null) {
         parent.removeView(panelView);
       }
-    } catch (Exception ignored) {
-    }
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     attached = false;
   }
 

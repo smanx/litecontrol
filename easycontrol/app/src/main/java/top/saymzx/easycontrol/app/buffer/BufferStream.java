@@ -182,8 +182,7 @@ public class BufferStream implements ByteStream {
     sink.close();
     try {
       underlySocketFunction.close(this);
-    } catch (Exception ignored) {
-    }
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
   }
 
   public interface UnderlySocketFunction {

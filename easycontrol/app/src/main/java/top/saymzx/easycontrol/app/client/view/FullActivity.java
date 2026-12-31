@@ -445,8 +445,7 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
     perfHud = new PerfHud(this);
     perfHud.attach((android.view.ViewGroup) activityFullBinding.getRoot(), false, null);
     clientController.registerPerfHud(perfHud);
-    // 页面自动旋转
-    AppData.sensorManager.registerListener(this, AppData.sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER), SensorManager.SENSOR_DELAY_NORMAL);
+    // 页面自动旋转监听在 onResume/onPause 成对注册注销，避免返回前台后失效
     // 悬浮按钮空闲自动淡化计时
     wakeMore();
     // 本机屏幕常亮策略（全屏模式）
@@ -480,7 +479,7 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
           activityFullBinding.getRoot().postDelayed(updateMaxSizeOnce, 60L);
         }
       });
-    } catch (Exception ignored) {}
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
   }
 
   private final Runnable updateMaxSizeOnce = () -> { if (activityFullBinding != null) updateMaxSize(); };
@@ -504,7 +503,7 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
       } else {
         ViewTools.setFullScreen(this);
       }
-    } catch (Exception ignored) {}
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
   }
 
   private void applyLocalKeyboardMode() {
@@ -526,7 +525,7 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
         dbDev.useLocalKeyboard = target;
         AppData.dbHelper.update(dbDev);
       }
-    } catch (Exception ignored) {}
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     hideMenu();
     if (target) {
       top.saymzx.easycontrol.app.client.tools.KeyboardImeHelper.maybePromptAdbKeyboardOnSwitch(device, this, false, clientController);
@@ -640,9 +639,15 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
   protected void onResume() {
     super.onResume();
     if (clientController != null) clientController.attachFreezeHint((android.view.ViewGroup) activityFullBinding.getRoot());
+    if (clientController != null && device != null) {
+      try {
+        AppData.sensorManager.registerListener(this,
+          AppData.sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER), SensorManager.SENSOR_DELAY_NORMAL);
+      } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+    }
     try {
       top.saymzx.easycontrol.app.helper.ScreenOnManager.start(top.saymzx.easycontrol.app.helper.ScreenOnManager.MODE_FULL);
-    } catch (Exception ignored) {}
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
   }
 
   @Override
@@ -732,8 +737,7 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
       }
       activityFullBinding.textureViewLayout.removeView(clientController.getTextureView());
       finish();
-    } catch (Exception ignored) {
-    }
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
   }
 
   // 构建分组悬浮控制卡片（仅绑定动作，不影响解码/网络/SurfaceView 管线）

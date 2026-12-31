@@ -192,13 +192,11 @@ public class SmallView extends ViewOutlineProvider {
     if (activeOverlays.size() < 2) return;
     try {
       AppData.windowManager.removeView(root);
-    } catch (Exception ignored) {
-    }
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     try {
       AppData.windowManager.addView(root, params);
       topOverlay = new java.lang.ref.WeakReference<>(root);
-    } catch (Exception ignored) {
-    }
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
   }
 
   // 注册/注销显示中的投屏悬浮窗（SmallView 与 MiniView 共用）
@@ -405,17 +403,14 @@ public class SmallView extends ViewOutlineProvider {
           clientController.unregisterPerfHud(perfHud);
           perfHud.detach();
         }
-      } catch (Exception ignored) {
-      }
+      } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       try {
         smallView.textureViewLayout.removeView(clientController.getTextureView());
-      } catch (Exception ignored) {
-      }
+      } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     }
     try {
       AppData.windowManager.removeView(smallView.getRoot());
-    } catch (Exception ignored) {
-    }
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     unregisterOverlay(smallView.getRoot());
     clearTopOverlay(smallView.getRoot());
     isShow = false;
@@ -495,7 +490,7 @@ public class SmallView extends ViewOutlineProvider {
       smallView.getRoot().getViewTreeObserver().addOnGlobalLayoutListener(() -> {
         if (smallView != null) applySmallKeyboardAvoidance(computeKbHeightByVisibleFrame());
       });
-    } catch (Exception ignored) {}
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
   }
 
   private int computeKbHeightByVisibleFrame() {
@@ -539,7 +534,7 @@ public class SmallView extends ViewOutlineProvider {
         smallViewParams.y = kbSavedY;
         AppData.windowManager.updateViewLayout(smallView.getRoot(), smallViewParams);
       }
-    } catch (Exception ignored) {}
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
   }
 
   private void switchKeyboardMode() {
@@ -551,7 +546,7 @@ public class SmallView extends ViewOutlineProvider {
         dbDev.useLocalKeyboard = target;
         AppData.dbHelper.update(dbDev);
       }
-    } catch (Exception ignored) {}
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     hideMenu();
     if (target) {
       top.saymzx.easycontrol.app.client.tools.KeyboardImeHelper.maybePromptAdbKeyboardOnSwitch(device, AppData.mainActivity, true, clientController);
@@ -662,7 +657,7 @@ public class SmallView extends ViewOutlineProvider {
             it.putExtra("launcherVdFailed", true);
             AppData.applicationContext.startActivity(it);
             hide();
-          } catch (Exception ignored) {}
+          } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
         }
       }
 

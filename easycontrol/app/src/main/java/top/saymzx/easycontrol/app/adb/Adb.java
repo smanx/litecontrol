@@ -45,14 +45,28 @@ public class Adb {
   public Adb(String address, int port, AdbKeyPair keyPair, int maxData, int socketBufferSize, int readTimeoutMs) throws Exception {
     this.requestedMaxData = maxData;
     channel = new TcpChannel(address, port, socketBufferSize, readTimeoutMs);
-    connect(keyPair);
+    try {
+      connect(keyPair);
+    } catch (Exception e) {
+      closeChannelQuietly();
+      throw e;
+    }
   }
 
   public Adb(UsbDevice usbDevice, AdbKeyPair keyPair) throws Exception {
     if (usbDevice == null) throw new IOException("no usb connect");
     this.requestedMaxData = 0;
     channel = new UsbChannel(usbDevice);
-    connect(keyPair);
+    try {
+      connect(keyPair);
+    } catch (Exception e) {
+      closeChannelQuietly();
+      throw e;
+    }
+  }
+
+  private void closeChannelQuietly() {
+    try { channel.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
   }
 
   // Android 11+ 原生无线调试随机端口（ADB over TLS）：先发明文 CNXN，收到 STLS 后回 STLS 并在同一 Socket 上握手 TLS 1.3，
@@ -62,9 +76,24 @@ public class Adb {
     this.requestedMaxData = maxData;
     channel = new TcpChannel(address, port, socketBufferSize, readTimeoutMs);
     if (!wirelessTls) {
-      connect(keyPair);
+      try {
+        connect(keyPair);
+      } catch (Exception e) {
+        closeChannelQuietly();
+        throw e;
+      }
       return;
     }
+    try {
+      connectWirelessTls(address, port, keyPair, tlsCert, maxData, readTimeoutMs);
+    } catch (Exception e) {
+      if (!isClosed) closeChannelQuietly();
+      throw e;
+    }
+  }
+
+  private void connectWirelessTls(String address, int port, AdbKeyPair keyPair, java.security.cert.X509Certificate tlsCert,
+                                  int maxData, int readTimeoutMs) throws Exception {
     int defaultMaxData = AdbProtocol.CONNECT_MAXDATA_TCP;
     int localMaxData = maxData > 0 ? Math.min(maxData, defaultMaxData) : defaultMaxData;
     channel.write(AdbProtocol.generateConnect(localMaxData));
@@ -407,17 +436,23 @@ public class Adb {
   public void markUsbShared() { this.usbSharedMode = true; }
 
   public void closeSharedNow() {
-    closeGuard.set(false);
-    close();
+    closeInternal(true);
   }
 
   public void close() {
-    if (usbSharedMode) return;
+    closeInternal(false);
+  }
+
+  private void closeInternal(boolean force) {
+    if (!force && usbSharedMode) return;
     if (!closeGuard.compareAndSet(false, true)) return;
+    usbSharedMode = false;
     isClosed = true;
     handleInThread.interrupt();
     for (Object bufferStream : connectionStreams.values().toArray()) ((BufferStream) bufferStream).close();
-    channel.close();
+    try {
+      channel.close();
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     synchronized (this) {
       notifyAll();
     }

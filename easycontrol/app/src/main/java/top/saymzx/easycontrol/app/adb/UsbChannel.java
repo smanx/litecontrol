@@ -44,25 +44,39 @@ public class UsbChannel implements AdbChannel {
       }
     }
     if (usbInterface == null) {
-      try { usbConnection.close(); } catch (Exception ignored) {}
+      try { usbConnection.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       throw new IOException("未找到 USB ADB 接口：请在被控手机下拉通知栏把 USB 用途改为「传输文件(MTP)」，关闭「USB 网络共享」，并开启「USB 调试」");
     }
     // 宣告独占接口
-    if (usbConnection.claimInterface(usbInterface, true)) {
-      // 查找输入输出端点
-      for (int i = 0; i < usbInterface.getEndpointCount(); i++) {
-        UsbEndpoint endpoint = usbInterface.getEndpoint(i);
-        if (endpoint.getType() == UsbConstants.USB_ENDPOINT_XFER_BULK) {
-          if (endpoint.getDirection() == UsbConstants.USB_DIR_OUT) endpointOut = endpoint;
-          else if (endpoint.getDirection() == UsbConstants.USB_DIR_IN) endpointIn = endpoint;
-          if (endpointIn != null && endpointOut != null) {
-            readBackgroundThread.setDaemon(true);
-            readBackgroundThread.start();
-            return;
+    boolean claimed = false;
+    try {
+      claimed = usbConnection.claimInterface(usbInterface, true);
+      if (claimed) {
+        // 查找输入输出端点
+        for (int i = 0; i < usbInterface.getEndpointCount(); i++) {
+          UsbEndpoint endpoint = usbInterface.getEndpoint(i);
+          if (endpoint.getType() == UsbConstants.USB_ENDPOINT_XFER_BULK) {
+            if (endpoint.getDirection() == UsbConstants.USB_DIR_OUT) endpointOut = endpoint;
+            else if (endpoint.getDirection() == UsbConstants.USB_DIR_IN) endpointIn = endpoint;
+            if (endpointIn != null && endpointOut != null) {
+              readBackgroundThread.setDaemon(true);
+              readBackgroundThread.start();
+              return;
+            }
           }
         }
       }
+    } catch (Exception e) {
+      if (claimed) {
+        try { usbConnection.releaseInterface(usbInterface); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+      }
+      try { usbConnection.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+      throw new IOException("USB 接口独占失败：接口被占用或缺少批量读写端点", e);
     }
+    if (claimed) {
+      try { usbConnection.releaseInterface(usbInterface); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+    }
+    try { usbConnection.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     throw new IOException("USB 接口独占失败：接口被占用或缺少批量读写端点");
   }
 
@@ -151,15 +165,13 @@ public class UsbChannel implements AdbChannel {
     if (!closeGuard.compareAndSet(false, true)) return;
     readBackgroundThread.interrupt();
     // 立即关闭读缓冲唤醒阻塞消费者；切勿向 USB OUT 端点写垃圾包（会冲垮被控 adbd 的 USB 包流导致整机 USB 重枚举）
-    try { sourceBuffer.close(); } catch (Exception ignored) {}
+    try { sourceBuffer.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     try {
       usbConnection.close(); // close connection 同时会取消 pending UsbRequest，使 requestWait 退出
-    } catch (Exception ignored) {
-    }
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     try {
       usbConnection.releaseInterface(usbInterface);
-    } catch (Exception ignored) {
-    }
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
   }
 
 }

@@ -145,7 +145,9 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
       activeSectionAnim = null;
     }
     AppData.uiHandler.removeCallbacks(sessionPollRunnable);
-    try { myBroadcastReceiver.unRegister(this); } catch (Exception ignored) {}
+    AppData.clearMainActivity(this);
+    myBroadcastReceiver.onUsbListChangedListener = null;
+    try { myBroadcastReceiver.unRegister(this); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     super.onDestroy();
   }
 
@@ -382,6 +384,7 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
   private final java.util.Map<String, String> lastActiveIconSig = new java.util.HashMap<>();
   private String activeCardsKey = "";
   private boolean activeCardsLand = false;
+  private boolean activeTotalRateStyled = false;
   private android.animation.ValueAnimator activeSectionAnim = null;
   private boolean activeSectionAnimatingIn = false;
   private boolean activeSectionExpandedState = false;
@@ -410,18 +413,24 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     boolean needExpand = !activeSectionExpandedState;
     activeSectionExpandedState = true;
 
-    // 标题与实时码率始终原地更新
-    binding.activeSectionTitle.setText(getString(R.string.ui_active_sessions));
-    binding.activeSectionMeta.setText(getString(R.string.ui_active_sessions_meta_fmt, ids.size()));
+    // 标题与实时码率原地更新：固定文案与背景只在变化/首次时设置，避免每秒重复分配 Drawable
+    String titleText = getString(R.string.ui_active_sessions);
+    if (!titleText.contentEquals(binding.activeSectionTitle.getText())) binding.activeSectionTitle.setText(titleText);
+    String metaText = getString(R.string.ui_active_sessions_meta_fmt, ids.size());
+    if (!metaText.contentEquals(binding.activeSectionMeta.getText())) binding.activeSectionMeta.setText(metaText);
     double totalMbps = 0.0;
     for (String id : ids) {
       top.saymzx.easycontrol.app.client.tools.ClientController cc = Client.getClientController(id);
       if (cc != null) totalMbps += Math.max(0.0, cc.getLiveBitrateMbps());
     }
-    binding.activeTotalRate.setText(getString(R.string.ui_total_bitrate_fmt,
-      String.format(java.util.Locale.US, "%.1f Mbps", totalMbps)));
-    binding.activeTotalRate.setTextColor(UiTheme.primaryText(this));
-    binding.activeTotalRate.setBackground(UiTheme.round(UiTheme.primarySoft(this), UiTheme.dp(this, 9f)));
+    String rateText = getString(R.string.ui_total_bitrate_fmt,
+      String.format(java.util.Locale.US, "%.1f Mbps", totalMbps));
+    if (!rateText.contentEquals(binding.activeTotalRate.getText())) binding.activeTotalRate.setText(rateText);
+    if (!activeTotalRateStyled) {
+      activeTotalRateStyled = true;
+      binding.activeTotalRate.setTextColor(UiTheme.primaryText(this));
+      binding.activeTotalRate.setBackground(UiTheme.round(UiTheme.primarySoft(this), UiTheme.dp(this, 9f)));
+    }
 
     // 会话集合或横竖屏变化才重建卡片结构（收起动画播放中若未结束仍复用已有卡片）
     boolean rebuild = activeCardsRow == null || !key.equals(activeCardsKey)
@@ -664,13 +673,15 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
       String sig = instanceUuid + "|launcher|" + cc.launcherUiState + "|" + fgPkg + "|icon=" + desktopInApp;
       if (!sig.equals(lastActiveIconSig.get(instanceUuid))) {
         lastActiveIconSig.put(instanceUuid, sig);
-        android.util.Log.i("Easycontrol_active_card", "icon state " + sig);
+        if (top.saymzx.easycontrol.app.BuildConfig.ENABLE_DEBUG_FEATURE)
+          android.util.Log.i("Easycontrol_active_card", "icon state " + sig);
       }
     } else {
       String sig = instanceUuid + "|" + (isLauncherSession ? "launcher_home" : (isMirror ? "mirror" : "other")) + "|ui=" + (cc != null ? cc.launcherUiState : -1);
       if (!sig.equals(lastActiveIconSig.get(instanceUuid))) {
         lastActiveIconSig.put(instanceUuid, sig);
-        android.util.Log.i("Easycontrol_active_card", "icon state " + sig);
+        if (top.saymzx.easycontrol.app.BuildConfig.ENABLE_DEBUG_FEATURE)
+          android.util.Log.i("Easycontrol_active_card", "icon state " + sig);
       }
     }
     boolean showRealAppIcon = desktopInApp;
@@ -744,8 +755,7 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
       android.content.pm.ApplicationInfo info = getPackageManager().getApplicationInfo(pkg, 0);
       CharSequence cs = getPackageManager().getApplicationLabel(info);
       if (cs != null && cs.length() > 0) label = cs.toString();
-    } catch (Exception ignored) {
-    }
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     appLabelCache.put(pkg, label);
     return label;
   }
@@ -1107,7 +1117,7 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
           final UsbDevice finalUsb = usbDevice;
           String serial = null;
           try { if (AppData.usbManager.hasPermission(usbDevice)) serial = usbDevice.getSerialNumber(); }
-          catch (Exception ignored) {}
+          catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
           if (serial == null || serial.isEmpty()) serial = "USB-" + usbDevice.getDeviceId();
           final String devSerial = serial;
           String label = usbDevice.getProductName() == null || usbDevice.getProductName().isEmpty()
@@ -1207,6 +1217,7 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     myBroadcastReceiver.onUsbListChangedListener = () -> {
       if (sheet.isShowing() && segments.getSelectedIndex() == 2) refreshUsbList.run();
     };
+    sheet.setOnDismissListener(d -> myBroadcastReceiver.onUsbListChangedListener = null);
 
     root.addView(wifiBox);
     root.addView(pairBox);
@@ -1311,7 +1322,7 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
           port = p;
           portInput.setText(String.valueOf(port));
         }
-      } catch (Exception ignored) {}
+      } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     }
 
     if (raw.isEmpty() || raw.contains(" ")) {
@@ -1349,7 +1360,7 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     String[] parts = targetRaw.contains(":") ? targetRaw.split(":", 2) : targetRaw.split("\\s+", 2);
     if (parts.length == 2) {
       host = parts[0].trim();
-      try { pairPort = Integer.parseInt(parts[1].trim()); } catch (Exception ignored) {}
+      try { pairPort = Integer.parseInt(parts[1].trim()); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     }
     if (host == null || host.isEmpty() || pairPort < 1 || pairPort > 65535) {
       pairTargetInput.setError(getString(R.string.ui_err_pair_target));
@@ -1414,7 +1425,7 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
           int verifiedPort = -1;
           long deadline = System.currentTimeMillis() + 25000L;
           java.util.Set<Integer> triedPorts = new java.util.HashSet<>();
-          java.util.concurrent.ExecutorService scanPool = java.util.concurrent.Executors.newFixedThreadPool(128, r -> {
+          java.util.concurrent.ExecutorService scanPool = java.util.concurrent.Executors.newFixedThreadPool(64, r -> {
             Thread t = new Thread(r, "AdbTlsPortProbe");
             t.setDaemon(true);
             return t;
@@ -1447,9 +1458,8 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
                   adb = AdbTools.newAdb(probeDev, 0, 2 * 1024 * 1024, 2500);
                   adb.runAdbCmd("echo ok");
                   verifiedPort = p;
-                } catch (Exception ignored) {
-                } finally {
-                  if (adb != null) try { adb.close(); } catch (Exception ignored) {}
+                } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); } finally {
+                  if (adb != null) try { adb.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
                 }
                 if (verifiedPort > 0) break;
               }
@@ -1494,7 +1504,7 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
       AppData.uiHandler.post(() -> {
         pairInProgress = false;
         if (fErr == null) {
-          sendBroadcast(new Intent(MyBroadcastReceiver.ACTION_UPDATE_DEVICE_LIST));
+          sendInternalDeviceListBroadcast();
           if (deviceListAdapter != null) deviceListAdapter.update();
           Toast.makeText(MainActivity.this, R.string.ui_device_added, Toast.LENGTH_SHORT).show();
           sheet.dismiss();
@@ -1523,7 +1533,7 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
         } catch (Exception e) {
           return -1;
         } finally {
-          try { s.close(); } catch (Exception ignored) {}
+          try { s.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
         }
       });
       submitted++;
@@ -1537,20 +1547,26 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
         if (f == null) break;
         Integer r = f.get();
         if (r != null && r > 0) open.add(r);
-      } catch (Exception ignored) {}
+      } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     }
     return open;
   }
 
+  private void sendInternalDeviceListBroadcast() {
+    Intent intent = new Intent(MyBroadcastReceiver.ACTION_UPDATE_DEVICE_LIST);
+    intent.setPackage(getPackageName());
+    sendBroadcast(intent);
+  }
+
   private void updateDeviceListAfterUsb5555(UiBottomSheetDialog sheet) {
-    sendBroadcast(new Intent(MyBroadcastReceiver.ACTION_UPDATE_DEVICE_LIST));
+    sendInternalDeviceListBroadcast();
     if (deviceListAdapter != null) deviceListAdapter.update();
     sheet.dismiss(); // 开启成功关闭抽屉回到首页，方便立即看到新增的端口直连卡片
   }
 
   private void saveNewDevice(Device d) {
     AppData.dbHelper.insert(d);
-    sendBroadcast(new Intent(MyBroadcastReceiver.ACTION_UPDATE_DEVICE_LIST));
+    sendInternalDeviceListBroadcast();
     if (deviceListAdapter != null) deviceListAdapter.update();
   }
 
@@ -1563,7 +1579,7 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
       AppData.dbHelper.insert(d);
     }
     AdbTools.usbDevicesList.put(serial, usbDevice);
-    sendBroadcast(new Intent(MyBroadcastReceiver.ACTION_UPDATE_DEVICE_LIST));
+    sendInternalDeviceListBroadcast();
     if (deviceListAdapter != null) deviceListAdapter.update();
     Toast.makeText(this, R.string.ui_device_added, Toast.LENGTH_SHORT).show();
   }

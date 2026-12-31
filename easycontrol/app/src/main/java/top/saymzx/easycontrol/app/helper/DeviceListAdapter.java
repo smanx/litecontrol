@@ -74,6 +74,13 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
   private final Map<String, Long> rttCache = new ConcurrentHashMap<>();
   private volatile long lastProbeStamp = 0L;
   private volatile boolean probing = false;
+  // 复用全局探测线程池，避免每 12 秒探测都新建/销毁一组线程
+  private static final java.util.concurrent.ExecutorService PROBE_POOL =
+    java.util.concurrent.Executors.newFixedThreadPool(6, r -> {
+      Thread th = new Thread(r, "lc-dev-ping");
+      th.setDaemon(true);
+      return th;
+    });
 
   public static class ViewHolder extends RecyclerView.ViewHolder {
     final ItemDevicesItemBinding binding;
@@ -149,15 +156,10 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
     final List<Device> snapshot = new ArrayList<>(AdbTools.devicesList);
     Thread t = new Thread(() -> {
       final Map<String, Long> result = new ConcurrentHashMap<>();
-      java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(Math.min(6, Math.max(1, snapshot.size())), r -> {
-        Thread th = new Thread(r, "lc-dev-ping");
-        th.setDaemon(true);
-        return th;
-      });
       java.util.List<java.util.concurrent.Future<?>> futures = new ArrayList<>();
       for (Device d : snapshot) {
         if (!d.isNetworkDevice()) continue;
-        futures.add(pool.submit(() -> {
+        futures.add(PROBE_POOL.submit(() -> {
           String key = d.address + ":" + d.adbPort;
           long t0 = System.currentTimeMillis();
           try (Socket s = new Socket()) {
@@ -169,11 +171,13 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
         }));
       }
       for (java.util.concurrent.Future<?> f : futures) {
-        try { f.get(1200, java.util.concurrent.TimeUnit.MILLISECONDS); } catch (Exception ignored) {}
+        try { f.get(1200, java.util.concurrent.TimeUnit.MILLISECONDS); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       }
-      pool.shutdownNow();
+      Map<String, Long> before = new java.util.HashMap<>(rttCache);
       rttCache.putAll(result);
+      boolean changed = !rttCache.equals(before);
       probing = false;
+      if (!changed) return;
       AppData.uiHandler.post(() -> {
         notifyDataSetChanged();
         if (onReachabilityChangedListener != null) onReachabilityChangedListener.run();
@@ -190,7 +194,7 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
         Device inst = Client.getDevice(id);
         if (inst != null && inst.getOriginUuid().equals(d.getOriginUuid())) n++;
       }
-    } catch (Exception ignored) {}
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     return n;
   }
 
@@ -601,7 +605,7 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
         int nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
         if (nameIndex >= 0 && cursor.getString(nameIndex) != null) fileName = cursor.getString(nameIndex);
       }
-    } catch (Exception ignored) {}
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     try {
       InputStream is = activity.getContentResolver().openInputStream(uri);
       pushFile(is, fileName);

@@ -229,7 +229,7 @@ public class UiBottomSheetDialog {
           android.graphics.Rect bounds = wm.getCurrentWindowMetrics().getBounds();
           if (bounds.height() > 0) usableH = bounds.height();
         }
-      } catch (Exception ignored) {}
+      } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     }
     int bottomMargin = UiTheme.dp(context, 16f);
     int cap = Math.min(usableH - bottomMargin, (int) (usableH * 0.92f));
@@ -429,7 +429,7 @@ public class UiBottomSheetDialog {
   private void dismissAnimated() {
     if (closingAnimated) return;
     if (!dialog.isShowing()) {
-      try { dialog.dismissNow(); } catch (Exception ignored) {}
+      try { dialog.dismissNow(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       return;
     }
     closingAnimated = true;
@@ -462,7 +462,7 @@ public class UiBottomSheetDialog {
         if (closeAnimator == animation) closeAnimator = null;
         try {
           dialog.dismissNow(); // 真正关闭并触发外部 OnDismissListener（只触发一次）
-        } catch (Exception ignored) {}
+        } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       }
     });
     closeAnimator.start();

@@ -112,9 +112,9 @@ public final class AdbWirelessPair {
       byte[] plainPeer = dec.doFinal(peerResp.data); // tag 校验失败抛 AEADBadTagException
       if (plainPeer.length != 8192) throw new Exception("Invalid peer info length");
 
-      try { ssl.close(); } catch (Exception ignored) {}
+      try { ssl.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     } finally {
-      try { raw.close(); } catch (Exception ignored) {}
+      try { raw.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     }
   }
 

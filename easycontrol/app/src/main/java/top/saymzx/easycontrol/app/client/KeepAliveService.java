@@ -7,6 +7,7 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ServiceInfo;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.IBinder;
@@ -27,9 +28,9 @@ import top.saymzx.easycontrol.app.R;
  */
 public class KeepAliveService extends Service {
   private static final String ACTION_START = "start";
-  private static final String ACTION_STOP = "stop";
   private static final String CHANNEL_ID = "easycontrol_keepalive";
   private static final int NOTIFICATION_ID = 1001;
+  private static final Object COUNT_LOCK = new Object();
 
   private static int refCount = 0;
   private PowerManager.WakeLock wakeLock = null;
@@ -37,25 +38,38 @@ public class KeepAliveService extends Service {
 
   // 供 Client 调用：增加保活引用（有多个投屏时只启一次服务）
   public static void acquire(Context context) {
-    refCount++;
-    start(context, ACTION_START);
+    synchronized (COUNT_LOCK) {
+      refCount++;
+      start(context);
+    }
   }
 
-  // 供 Client 调用：减少保活引用，归零时停止服务
+  // 供 Client 调用：减少保活引用，归零时直接停止服务，避免后台 startForegroundService 被系统拦截
   public static void release(Context context) {
-    if (refCount > 0) refCount--;
-    if (refCount == 0) start(context, ACTION_STOP);
+    synchronized (COUNT_LOCK) {
+      if (refCount > 0) refCount--;
+      if (refCount == 0) stop(context);
+    }
   }
 
-  private static void start(Context context, String action) {
+  private static void start(Context context) {
     Intent intent = new Intent(context, KeepAliveService.class);
-    intent.putExtra("action", action);
+    intent.putExtra("action", ACTION_START);
     try {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
         context.startForegroundService(intent);
       else
         context.startService(intent);
-    } catch (Exception ignored) {
+    } catch (Exception e) {
+      android.util.Log.w("Easycontrol_keepalive", "start service failed", e);
+    }
+  }
+
+  private static void stop(Context context) {
+    try {
+      context.stopService(new Intent(context, KeepAliveService.class));
+    } catch (Exception e) {
+      android.util.Log.w("Easycontrol_keepalive", "stop service failed", e);
     }
   }
 
@@ -68,13 +82,16 @@ public class KeepAliveService extends Service {
   @Override
   public int onStartCommand(Intent intent, int flags, int startId) {
     // 前台服务必须在启动后尽快调用 startForeground（API 26+ 5 秒内），否则系统杀进程
-    startForeground(NOTIFICATION_ID, buildNotification());
-    String action = intent == null ? null : intent.getStringExtra("action");
-    if (ACTION_STOP.equals(action)) {
-      if (refCount <= 0) {
-        stopSelf();
-      }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      startForeground(NOTIFICATION_ID, buildNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+    } else {
+      startForeground(NOTIFICATION_ID, buildNotification());
     }
+    boolean shouldStop;
+    synchronized (COUNT_LOCK) {
+      shouldStop = refCount <= 0;
+    }
+    if (shouldStop) stopSelf();
     // 被系统杀死后不自动重建（连接已经没了，重建无意义）
     return START_NOT_STICKY;
   }
@@ -87,7 +104,8 @@ public class KeepAliveService extends Service {
         wakeLock.setReferenceCounted(false);
         wakeLock.acquire();
       }
-    } catch (Exception ignored) {
+    } catch (Exception e) {
+      android.util.Log.w("Easycontrol_keepalive", "acquire wake lock failed", e);
     }
     try {
       WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
@@ -98,13 +116,14 @@ public class KeepAliveService extends Service {
         wifiLock.setReferenceCounted(false);
         wifiLock.acquire();
       }
-    } catch (Exception ignored) {
+    } catch (Exception e) {
+      android.util.Log.w("Easycontrol_keepalive", "acquire wifi lock failed", e);
     }
   }
 
   private void releaseLocks() {
-    try { if (wakeLock != null && wakeLock.isHeld()) wakeLock.release(); } catch (Exception ignored) { }
-    try { if (wifiLock != null && wifiLock.isHeld()) wifiLock.release(); } catch (Exception ignored) { }
+    try { if (wakeLock != null && wakeLock.isHeld()) wakeLock.release(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+    try { if (wifiLock != null && wifiLock.isHeld()) wifiLock.release(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     wakeLock = null;
     wifiLock = null;
   }

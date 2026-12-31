@@ -132,7 +132,7 @@ public class Device {
         this.customResolutionHeight = dm.heightPixels;
         if (dm.densityDpi > 0) this.ppi = dm.densityDpi;
       }
-    } catch (Throwable ignored) {}
+    } catch (Throwable ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
   }
 
   // 设备身份 id：clone 出来的实例返回原始设备 uuid，否则返回自身 uuid

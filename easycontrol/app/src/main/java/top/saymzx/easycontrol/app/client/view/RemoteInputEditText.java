@@ -47,7 +47,7 @@ public class RemoteInputEditText extends EditText {
     try {
       setInputType(on ? android.text.InputType.TYPE_CLASS_TEXT : android.text.InputType.TYPE_NULL);
       if (!on) hideSoftKeyboard();
-    } catch (Exception ignored) {}
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
   }
 
   public void showSoftKeyboard() {
@@ -56,14 +56,14 @@ public class RemoteInputEditText extends EditText {
       InputMethodManager imm = (InputMethodManager) AppData.applicationContext.getSystemService(Context.INPUT_METHOD_SERVICE);
       if (!isFocused()) requestFocus();
       if (imm != null) imm.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT);
-    } catch (Exception ignored) {}
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
   }
 
   public void hideSoftKeyboard() {
     try {
       InputMethodManager imm = (InputMethodManager) AppData.applicationContext.getSystemService(Context.INPUT_METHOD_SERVICE);
       if (imm != null) imm.hideSoftInputFromWindow(getWindowToken(), 0);
-    } catch (Exception ignored) {}
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
   }
 
   @Override
@@ -76,7 +76,7 @@ public class RemoteInputEditText extends EditText {
       @Override
       public boolean commitText(CharSequence text, int newCursorPosition) {
         String s = text == null ? "" : text.toString();
-        try { super.setComposingText("", 1); } catch (Exception ignored) {}
+        try { super.setComposingText("", 1); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
         if (!s.isEmpty() && listener != null) listener.onCommitText(s);
         return true;
       }

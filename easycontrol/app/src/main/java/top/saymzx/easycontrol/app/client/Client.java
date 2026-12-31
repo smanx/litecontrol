@@ -190,7 +190,7 @@ public class Client {
                   it.putExtra("launcherListOnly", true);
                   it.putExtra("launcherVdFailed", true);
                   AppData.applicationContext.startActivity(it);
-                } catch (Exception ignored) {}
+                } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
               }
             });
           } else {
@@ -282,8 +282,7 @@ public class Client {
         try {
           earlyLoading[0] = createConnectLoading(dialogHost, device);
           if (earlyLoading[0] != null) earlyLoading[0].show();
-        } catch (Exception ignored) {
-        }
+        } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       });
     }
     new Thread(() -> {
@@ -304,8 +303,7 @@ public class Client {
           try {
             top.saymzx.easycontrol.app.adb.Adb adb = AdbTools.connectADB(device);
             remote = parseWmSize(adb.runAdbCmd("wm size"));
-          } catch (Exception ignored) {
-          }
+          } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
           targetW = remote[0];
           targetH = remote[1];
           // 配置了“最大大小”时先按长边等比缩放，再与解码能力比较
@@ -335,8 +333,7 @@ public class Client {
               android.widget.Toast.makeText(AppData.applicationContext,
                 AppData.applicationContext.getString(R.string.reduce_toast, shownMax),
                 android.widget.Toast.LENGTH_LONG).show();
-            } catch (Exception ignored) {
-            }
+            } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
           });
         }
       } catch (Exception ignored) {
@@ -436,8 +433,7 @@ public class Client {
           if (out != null && !out.trim().isEmpty())
             client.clientPlayer.sendControl(
               top.saymzx.easycontrol.app.scrcpy.ScrcpyProtocol.startApp(out.trim()));
-        } catch (Exception ignored) {
-        }
+        } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       }, "switch-empty-display").start();
       return true;
     }
@@ -449,9 +445,9 @@ public class Client {
       final top.saymzx.easycontrol.app.client.tools.ClientPlayer cp = client.clientPlayer;
       final top.saymzx.easycontrol.app.client.tools.ClientController cc = client.clientController;
       int vdId = -1;
-      try { vdId = cc != null ? cc.getTargetImeDisplayId() : -1; } catch (Exception ignored) {}
+      try { vdId = cc != null ? cc.getTargetImeDisplayId() : -1; } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       if (vdId <= 0 && client.clientStream != null && client.clientStream.getScrcpyStream() != null) {
-        try { vdId = client.clientStream.getScrcpyStream().residentVdDisplayId; } catch (Exception ignored) {}
+        try { vdId = client.clientStream.getScrcpyStream().residentVdDisplayId; } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       }
       final int finalVdId = vdId;
       android.util.Log.i("Easycontrol_launcher", "launcher switchApp pkg=" + targetPkg + " targetVd=" + finalVdId);
@@ -537,7 +533,7 @@ public class Client {
     } catch (Exception e) {
       android.util.Log.w("Easycontrol_launcher", "ensurePackageTaskOnVd err: " + e);
     } finally {
-      if (adb != null) try { adb.close(); } catch (Exception ignored) {}
+      if (adb != null) try { adb.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     }
   }
 

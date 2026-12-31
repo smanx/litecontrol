@@ -104,7 +104,7 @@ public final class TaskSwitchDaemon {
     Adb a = AdbTools.newAdb(device, AdbTools.CAST_ADB_MAX_DATA, AdbTools.CAST_TCP_BUFFER);
     BufferStream sh = null;
     try {
-      if (stopped) { try { a.close(); } catch (Exception ignored) {} return; }
+      if (stopped) { try { a.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); } return; }
       String path = "/data/local/tmp/lc_task_switch_" + BuildConfig.VERSION_CODE + ".jar";
       serverBytes();
       String rs = a.runAdbCmd("stat -c %s " + path + " 2>/dev/null");
@@ -114,7 +114,7 @@ public final class TaskSwitchDaemon {
         a.pushFile(new java.io.ByteArrayInputStream(serverBytesCache), tmp, null);
         a.runAdbCmd("mv -f " + tmp + " " + path);
       }
-      if (stopped) { try { a.close(); } catch (Exception ignored) {} return; }
+      if (stopped) { try { a.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); } return; }
 
       String cmd = "CLASSPATH=" + path + " exec app_process / top.saymzx.easycontrol.server.helper.LauncherHostHelper switch_daemon";
       sh = a.execShell(cmd); // 非交互 shell 流：无提示符无回显，stdout 即 Java 进程输出
@@ -138,8 +138,8 @@ public final class TaskSwitchDaemon {
         postResult(r.cb, ok);
       }
     } finally {
-      if (sh != null) { try { sh.close(); } catch (Exception ignored) {} }
-      try { a.close(); } catch (Exception ignored) {}
+      if (sh != null) { try { sh.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); } }
+      try { a.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       synchronized (lock) { if (shell == sh) { shell = null; adb = null; } }
     }
   }
@@ -177,7 +177,7 @@ public final class TaskSwitchDaemon {
   private void closeShellQuietly() {
     BufferStream s = shell; Adb a = adb;
     shell = null; adb = null;
-    if (s != null) { try { s.close(); } catch (Exception ignored) {} }
-    if (a != null) { try { a.close(); } catch (Exception ignored) {} }
+    if (s != null) { try { s.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); } }
+    if (a != null) { try { a.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); } }
   }
 }

@@ -82,6 +82,22 @@ public final class UpdateHelper {
     new Source("ghfast.top", "https://ghfast.top/")
   };
 
+  private static java.util.concurrent.ThreadFactory daemonFactory(String name) {
+    return r -> {
+      Thread t = new Thread(r, name);
+      t.setDaemon(true);
+      return t;
+    };
+  }
+
+  // 共享线程池：更新检查/测速复用固定源数量线程，下载单独串行，避免每次操作新建线程
+  private static final java.util.concurrent.ExecutorService TASK_POOL =
+    java.util.concurrent.Executors.newCachedThreadPool(daemonFactory("lc-update-task"));
+  private static final java.util.concurrent.ExecutorService FETCH_POOL =
+    java.util.concurrent.Executors.newFixedThreadPool(Math.max(2, SOURCES.length), daemonFactory("lc-update-fetch"));
+  private static final java.util.concurrent.ExecutorService DOWNLOAD_POOL =
+    java.util.concurrent.Executors.newSingleThreadExecutor(daemonFactory("lc-update-download"));
+
   public static final class ReleaseInfo {
     public String tag;
     public String version;
@@ -149,7 +165,7 @@ public final class UpdateHelper {
   }
 
   private static void fetchLatestRelease(FetchCallback cb) {
-    new Thread(() -> {
+    TASK_POOL.execute(() -> {
       final int n = SOURCES.length;
       final AtomicReferenceArray<ReleaseInfo> results = new AtomicReferenceArray<>(n);
       final CountDownLatch githubDone = new CountDownLatch(1);
@@ -157,17 +173,14 @@ public final class UpdateHelper {
       // 同时发起 GitHub 官方与全部代理链接检测
       for (int i = 0; i < n; i++) {
         final int idx = i;
-        Thread t = new Thread(() -> {
+        FETCH_POOL.execute(() -> {
           try {
             ReleaseInfo info = idx == 0 ? fetchLatestFromGithubApi() : fetchLatestFromProxy(SOURCES[idx]);
             if (info != null) results.set(idx, info);
-          } catch (Throwable ignored) {
-          } finally {
+          } catch (Throwable ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); } finally {
             if (idx == 0) githubDone.countDown();
           }
-        }, "litecontrol-update-fetch-" + idx);
-        t.setDaemon(true);
-        t.start();
+        });
       }
       // GitHub 优先：先等官方 API 结果，成功立即采用，不再等待代理
       boolean githubFinished;
@@ -200,7 +213,7 @@ public final class UpdateHelper {
       if (result != null && fromGithub) fillAggregatedNotes(result);
       final ReleaseInfo out = result;
       UI.post(() -> cb.onResult(out));
-    }, "litecontrol-update-fetch").start();
+    });
   }
 
   private static ReleaseInfo fetchLatestFromGithubApi() {
@@ -235,8 +248,7 @@ public final class UpdateHelper {
           return buildReleaseInfo(tag, obj.optString("body", ""), apkUrl);
         }
       }
-    } catch (Exception ignored) {
-    } finally {
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); } finally {
       if (conn != null) conn.disconnect();
     }
     return null;
@@ -302,7 +314,7 @@ public final class UpdateHelper {
     try {
       while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
     } finally {
-      try { is.close(); } catch (Exception ignored) {}
+      try { is.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     }
     return new String(bos.toByteArray(), "UTF-8");
   }
@@ -336,8 +348,7 @@ public final class UpdateHelper {
           collected.add(new NoteItem(ver, body));
         }
       }
-    } catch (Exception ignored) {
-    } finally {
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); } finally {
       if (conn != null) conn.disconnect();
     }
     java.util.Collections.sort(collected, (a, b) -> compareVersionStrings(b.version, a.version)); // 新版本在前
@@ -410,7 +421,7 @@ public final class UpdateHelper {
       long elapsed = SystemClock.elapsedRealtime() - t0;
       int code = conn.getResponseCode();
       elapsed = SystemClock.elapsedRealtime() - t0;
-      try { if (conn.getInputStream() != null) conn.getInputStream().close(); } catch (Exception ignored) {}
+      try { if (conn.getInputStream() != null) conn.getInputStream().close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       if (code >= 200 && code < 300) return elapsed;
       return -1L;
     } catch (Exception e) {
@@ -842,7 +853,7 @@ public final class UpdateHelper {
       for (int i = 0; i < SOURCES.length; i++) {
         final int idx = i;
         final String testUrl = SOURCES[i].wrap(info.apkUrl);
-        new Thread(() -> {
+        FETCH_POOL.execute(() -> {
           long ms = measureLatencyMs(testUrl);
           h.post(() -> {
             if (dismissed || round != speedTestRound.get()) return;
@@ -851,7 +862,7 @@ public final class UpdateHelper {
             updateMainSourceLatency();
             if (finished.incrementAndGet() == SOURCES.length) onAllLatencyDone();
           });
-        }, "update-latency-" + i).start();
+        });
       }
     }
 
@@ -895,7 +906,7 @@ public final class UpdateHelper {
 
       final int srcIdx = selectedIdx;
       final String dlUrl = SOURCES[srcIdx].wrap(info.apkUrl);
-      new Thread(() -> {
+      DOWNLOAD_POOL.execute(() -> {
         File dir = new File(activity.getApplicationContext().getExternalFilesDir(null), "update");
         if (!dir.exists() && !dir.mkdirs()) { postDownloadFail("dir create failed"); return; }
         File partFile = new File(dir, "LiteControl-" + info.version + ".apk.part");
@@ -918,7 +929,7 @@ public final class UpdateHelper {
           long contentLen = -1L;
           String clHeader = conn.getHeaderField("Content-Length");
           if (clHeader != null) {
-            try { contentLen = Long.parseLong(clHeader.trim()); } catch (Exception ignored) {}
+            try { contentLen = Long.parseLong(clHeader.trim()); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
           }
           InputStream is = conn.getInputStream();
           fos = new FileOutputStream(partFile);
@@ -959,9 +970,9 @@ public final class UpdateHelper {
         } catch (Exception e) {
           errMsg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
         } finally {
-          if (fos != null) { try { fos.close(); } catch (Exception ignored) {} }
+          if (fos != null) { try { fos.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); } }
           if (conn != null) conn.disconnect();
-          if (downloadCanceled || errMsg != null) { try { if (partFile.exists()) partFile.delete(); } catch (Exception ignored) {} }
+          if (downloadCanceled || errMsg != null) { try { if (partFile.exists()) partFile.delete(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); } }
         }
         final boolean canceled = downloadCanceled;
         final String err = errMsg;
@@ -991,7 +1002,7 @@ public final class UpdateHelper {
             launchInstallFlow(); // 自动下载完成后立即尝试调起安装
           }
         });
-      }, "litecontrol-update-download").start();
+      });
     }
 
     private boolean canInstallPackages() {
@@ -1009,7 +1020,7 @@ public final class UpdateHelper {
             Uri.parse("package:" + activity.getPackageName()));
           activity.startActivity(it);
         } catch (Exception e) {
-          try { activity.startActivity(new Intent(Settings.ACTION_SECURITY_SETTINGS)); } catch (Exception ignored) {}
+          try { activity.startActivity(new Intent(Settings.ACTION_SECURITY_SETTINGS)); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
         }
         h.removeCallbacks(installPermPoll);
         h.postDelayed(installPermPoll, 900L);
@@ -1040,7 +1051,7 @@ public final class UpdateHelper {
     }
 
     private void dismissQuietly() {
-      try { sheet.rawDialog().dismiss(); } catch (Exception ignored) {}
+      try { sheet.rawDialog().dismiss(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     }
   }
 }

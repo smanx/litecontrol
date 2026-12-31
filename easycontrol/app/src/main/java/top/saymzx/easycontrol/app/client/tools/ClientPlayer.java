@@ -179,7 +179,7 @@ public class ClientPlayer {
         android.util.Log.w("Easycontrol_stream", "reuse task restore stopped: " + e.getMessage());
       } finally {
         if (adb != null) {
-          try { adb.close(); } catch (Exception ignored) {}
+          try { adb.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
         }
       }
     }, "single-app-task-restore");

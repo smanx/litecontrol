@@ -109,7 +109,7 @@ public final class VdHolderManager {
         }
         if (lastW > 0 && lastH > 0) return new int[]{lastW, lastH};
       }
-    } catch (Exception ignored) {}
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     return new int[]{1080, 1920};
   }
 
@@ -154,7 +154,7 @@ public final class VdHolderManager {
             ow = Integer.parseInt(p[2]);
             oh = Integer.parseInt(p[3]);
             odpi = Integer.parseInt(p[4]);
-          } catch (Exception ignored) {}
+          } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
           if (vdId > 0) {
             // 设备端 shell 内一次完成：进程存活 + mDisplayId 匹配，只回传 ALIVE 几字节
             String alive = adb.runAdbCmd("if [ -d /proc/" + pid + " ] && dumpsys display 2>/dev/null | grep -E \"mDisplayId="
@@ -223,7 +223,7 @@ public final class VdHolderManager {
       Thread.currentThread().interrupt();
       throw ie;
     } finally {
-      try { adb.close(); } catch (Exception ignored) {}
+      try { adb.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     }
   }
 
@@ -295,7 +295,7 @@ public final class VdHolderManager {
           protecting.add(curApp);
         }
       }
-    } catch (Exception ignored) {}
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
 
     java.util.Collections.sort(items, (a, b) -> {
       long ta = Long.parseLong(a[0]), tb = Long.parseLong(b[0]);
@@ -335,7 +335,7 @@ public final class VdHolderManager {
         adb.runAdbCmd("am force-stop " + pkg);
       }
     } finally {
-      try { adb.close(); } catch (Exception ignored) {}
+      try { adb.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     }
   }
 
@@ -361,9 +361,8 @@ public final class VdHolderManager {
           }
         }
       }
-    } catch (Exception ignored) {
-    } finally {
-      if (adb != null) try { adb.close(); } catch (Exception ignored) {}
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); } finally {
+      if (adb != null) try { adb.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     }
     return result;
   }

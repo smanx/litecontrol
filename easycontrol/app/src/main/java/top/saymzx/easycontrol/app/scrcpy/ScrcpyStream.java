@@ -27,16 +27,16 @@ public class ScrcpyStream {
   private final int scid;
   private final String socketName;
 
-  private final Adb adb;
-  private final boolean ownAdb; // adb 是否为本实例独占（独立 newAdb），close 时才可安全关闭
+  private Adb adb;
+  private boolean ownAdb; // adb 是否为本实例独占（独立 newAdb），close 时才可安全关闭
   // 控制通道走独立 ADB 连接：与 video/audio 的大流量物理隔离，降低操控延迟
-  private final Adb controlAdb;
+  private Adb controlAdb;
   // 音频单独走独立 ADB 连接：避免大流量视频帧挤占同一 handleIn/TCP，降低音频抖动
-  private final Adb audioAdb;
-  private final BufferStream serverShell;
-  public final ByteStream videoStream;
-  public final ByteStream audioStream;
-  public final ByteStream controlStream;
+  private Adb audioAdb;
+  private BufferStream serverShell;
+  public volatile ByteStream videoStream;
+  public volatile ByteStream audioStream;
+  public volatile ByteStream controlStream;
   // 直连 TCP 模式：WiFi/网络设备绕过 adbd 与 ADB 协议封装，降低视频延迟和抖动；
   // USB 连接仍走 localabstract ADB 隧道。
   private final boolean useDirect;
@@ -91,13 +91,13 @@ public class ScrcpyStream {
     // 直连 TCP 模式：video/audio/control 走独立 TCP 连接，不再需要额外 ADB 连接分流
     // scrcpy 规则：scid<=0 → "scrcpy"；否则 socket 名为 "scrcpy_%08x"（8 位十六进制）
     this.socketName = scid <= 0 ? "scrcpy" : String.format(java.util.Locale.ROOT, "scrcpy_%08x", scid);
+    try {
     // 每个投屏实例使用独立 ADB 连接（不进共享缓存）：多实例时关闭其中一个不能影响其他实例。
     // 若用 connectADB 的共享连接，关一个实例的 serverShell/stream 会让其他实例的流一并被判定断开。
     Adb tmpAdb = null;
     try {
       tmpAdb = AdbTools.newAdb(device, AdbTools.CAST_ADB_MAX_DATA, AdbTools.CAST_TCP_BUFFER);
-    } catch (Exception ignored) {
-    }
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     ownAdb = tmpAdb != null;
     adb = tmpAdb == null ? AdbTools.connectADB(device) : tmpAdb;
     // 控制通道独立连接：失败则回退到实例 adb，保证功能可用（只是没有分离收益）
@@ -106,8 +106,7 @@ public class ScrcpyStream {
     if (!useDirect) {
       try {
         tmpControl = AdbTools.newAdb(device, AdbTools.CAST_ADB_MAX_DATA, AdbTools.CAST_TCP_BUFFER);
-      } catch (Exception ignored) {
-      }
+      } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     }
     controlAdb = tmpControl == null ? adb : tmpControl;
     // 音频也走独立 ADB 连接（失败回退共享 adb；未启用音频时不额外建连接）
@@ -115,8 +114,7 @@ public class ScrcpyStream {
     if (!useDirect && withAudio) {
       try {
         tmpAudio = AdbTools.newAdb(device, AdbTools.CAST_ADB_MAX_DATA, AdbTools.CAST_TCP_BUFFER);
-      } catch (Exception ignored) {
-      }
+      } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     }
     audioAdb = tmpAudio == null ? adb : tmpAudio;
 
@@ -134,15 +132,13 @@ public class ScrcpyStream {
         + "; if [ -f \"$P\" ] && [ \"$(stat -c %s \"$P\" 2>/dev/null)\" = \"" + serverJarBytes.length + "\" ]"
         + " && cp -f \"$P\" \"$R\" 2>/dev/null; then echo READY; else echo MISSING; fi");
       prepared = r != null && r.contains("READY");
-    } catch (Exception ignored) {
-    }
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     if (!prepared) {
       adb.pushFile(new ByteArrayInputStream(serverJarBytes), packPath, null);
       String cpRes = "";
       try {
         cpRes = adb.runAdbCmd("cp -f " + packPath + " " + remotePath + " 2>/dev/null && echo READY");
-      } catch (Exception ignored) {
-      }
+      } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       // 设备不支持 cp/stat 等 shell 命令时兜底：直接推送运行副本
       if (cpRes == null || !cpRes.contains("READY")) {
         adb.pushFile(new ByteArrayInputStream(serverJarBytes), remotePath, null);
@@ -208,8 +204,7 @@ public class ScrcpyStream {
         }
         screenOnBefore = hasSf ? (pwrAwake && sfAwake) : pwrAwake;
       }
-    } catch (Exception ignored) {
-    }
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     initialScreenOn = screenOnBefore;
     boolean targetOff = device.lightOffOnConnect;
     boolean alreadyOffKeepOff = targetOff && !initialScreenOn;
@@ -220,8 +215,7 @@ public class ScrcpyStream {
       try {
         adb.runAdbCmd("input keyevent KEYCODE_WAKEUP");
         Thread.sleep(300);
-      } catch (Exception ignored) {
-      }
+      } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     }
     // 编码格式按配置真正下发给服务端（h264/h265/av1）；主控无对应解码能力时提示并回退 H.264 保证能出图
     String requestedCodec = device.getVideoCodec();
@@ -360,7 +354,7 @@ public class ScrcpyStream {
         cmd.append("display_ime_policy=local ");
         imePolicyUsed = "local";
       }
-    } catch (Exception ignored) {}
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     // 用持续 shell 写入启动（保持 shell 连接打开，server 才能存活），这是本项目验证过的方式
     serverShell = adb.getShell();
     // 毫秒级启动时间戳已在前面合并命令里随 SDK/屏幕状态一次取回，直接使用即可
@@ -434,6 +428,11 @@ public class ScrcpyStream {
     if (videoStream instanceof SocketByteStream) ((SocketByteStream) videoStream).setReadTimeout(0);
     if (audioStream instanceof SocketByteStream) ((SocketByteStream) audioStream).setReadTimeout(0);
     if (controlStream instanceof SocketByteStream) ((SocketByteStream) controlStream).setReadTimeout(0);
+    } catch (Exception e) {
+      // 构造中途失败（超时/中断/握手失败）时清理已经建立的连接与流，避免句柄和线程泄漏
+      close();
+      throw e;
+    }
   }
 
   // 视频流接收侧背压水位：读取线程阻塞在解码时，超过该字节数即挂起 ADB OKAY，
@@ -455,9 +454,12 @@ public class ScrcpyStream {
   private BufferStream connectWithRetry(long highWater, Adb useAdb) throws Exception {
     Exception last = null;
     for (int i = 0; i < 80; i++) {
+      if (Thread.currentThread().isInterrupted()) throw new InterruptedException("connect scrcpy server interrupted");
       try {
         BufferStream stream = useAdb.localSocketForward(socketName, highWater);
         if (stream != null && !stream.isClosed()) return stream;
+      } catch (InterruptedException ie) {
+        throw ie;
       } catch (Exception e) {
         last = e;
       }

@@ -114,6 +114,6 @@ public class UiProgressDialog {
     }
   }
 
-  public void dismiss() { try { dialog.dismiss(); } catch (Exception ignored) {} }
+  public void dismiss() { try { dialog.dismiss(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); } }
   public boolean isShowing() { return dialog.isShowing(); }
 }

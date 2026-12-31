@@ -77,7 +77,7 @@ public final class KeyboardImeHelper {
     if (k == null) return true;
     try {
       if (kbPrefs().getBoolean("adbkb_dismissed_" + k, false)) return true;
-    } catch (Exception ignored) {}
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     return promptClosedSessionKeys.contains(k);
   }
 
@@ -86,7 +86,7 @@ public final class KeyboardImeHelper {
     if (k == null) return;
     try {
       kbPrefs().edit().putBoolean("adbkb_dismissed_" + k, dismissed).apply();
-    } catch (Exception ignored) {}
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
   }
 
   private static void postUi(Runnable r) {
@@ -114,8 +114,7 @@ public final class KeyboardImeHelper {
         adb = AdbTools.newAdb(device);
         String out = adb.runAdbCmd("pm path " + ADB_KB_PKG);
         installed = out != null && out.contains("package:");
-      } catch (Exception ignored) {
-      } finally {
+      } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); } finally {
         closeAdb(adb);
       }
       installedCache.put(key, installed);
@@ -246,7 +245,7 @@ public final class KeyboardImeHelper {
             pathOut = checkAdb.runAdbCmd("pm path " + ADB_KB_PKG);
           } catch (Exception e) {
             closeAdb(checkAdb);
-            try { checkAdb = AdbTools.newAdb(device); } catch (Exception ignored) {}
+            try { checkAdb = AdbTools.newAdb(device); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
             continue;
           }
           if (pathOut != null && pathOut.contains("package:")) {
@@ -265,7 +264,7 @@ public final class KeyboardImeHelper {
           }
         }
         if (ok) {
-          try { checkAdb.runAdbCmd("ime enable " + ADB_IME); } catch (Exception ignored) {}
+          try { checkAdb.runAdbCmd("ime enable " + ADB_IME); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
           installedCache.put(key, true);
           installedCacheAt.put(key, System.currentTimeMillis());
           persistAdbKbDismissed(device, false);
@@ -284,7 +283,7 @@ public final class KeyboardImeHelper {
         try {
           cleanAdb = AdbTools.newAdb(device);
           cleanAdb.runAdbCmd("rm -f " + remoteApk);
-        } catch (Exception ignored) {} finally {
+        } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); } finally {
           closeAdb(cleanAdb);
         }
         installingKeys.remove(key);
@@ -298,7 +297,7 @@ public final class KeyboardImeHelper {
           if (cd != null && cd.useLocalKeyboard) {
             applyMirrorForMode(cd, true, activeController.getRemoteSdk(), activeController);
           }
-        } catch (Exception ignored) {}
+        } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       }
       postUi(() -> { if (cb != null) cb.onResult(resOk, resDetail); });
     }, "lc-adbkb-install");
@@ -333,7 +332,7 @@ public final class KeyboardImeHelper {
           }
         }
       } catch (Exception e) {
-        try { if (adb != null) closeAdb(adb); } catch (Exception ignored) {}
+        try { if (adb != null) closeAdb(adb); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
         queryAdbs.remove(key);
       }
       return false;
@@ -394,9 +393,22 @@ public final class KeyboardImeHelper {
           }
         }
       }
-    } catch (Exception ignored) {
-    } finally {
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); } finally {
       closeAdb(adb);
+    }
+  }
+
+  // 会话关闭/控制器销毁时清理静态引用，避免已关闭的 ClientController 被长期持有
+  public static void onControllerClosed(Device device, ClientController controller) {
+    if (controller != null) {
+      for (Map.Entry<String, ClientController> e : reqControllers.entrySet()) {
+        if (e.getValue() == controller) reqControllers.remove(e.getKey(), controller);
+      }
+    }
+    if (device != null) {
+      String key = device.uuid != null ? device.uuid : device.address;
+      if (key != null) reqControllers.remove(key);
+      // 不清理 desiredLocal：restoreMirror 可能刚投递了 false 恢复任务，需由 drainQueue 正常消费
     }
   }
 
@@ -478,15 +490,14 @@ public final class KeyboardImeHelper {
           try {
             int v = Integer.parseInt(m.group(1));
             if (v > maxNonZero) maxNonZero = v;
-          } catch (Exception ignored) {}
+          } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
         }
         dispId = maxNonZero;
       }
       adb.runAdbCmd("app_process -Djava.class.path=" + JAR_PATH
         + " / top.saymzx.easycontrol.server.helper.ImePolicyHelper " + dispId + " 2");
       policyHideApplied.put(key, dispId);
-    } catch (Exception ignored) {
-    } finally {
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); } finally {
       closeAdb(adb);
     }
   }
@@ -587,7 +598,7 @@ public final class KeyboardImeHelper {
 
   private static void closeAdb(Adb adb) {
     if (adb != null) {
-      try { adb.close(); } catch (Exception ignored) {}
+      try { adb.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     }
   }
 }

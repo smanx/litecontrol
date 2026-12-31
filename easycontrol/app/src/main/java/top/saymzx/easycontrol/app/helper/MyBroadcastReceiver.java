@@ -27,6 +27,7 @@ public class MyBroadcastReceiver extends BroadcastReceiver {
   private static final String ACTION_USB_PERMISSION = "top.saymzx.easycontrol.app.USB_PERMISSION";
   public static final String ACTION_UPDATE_DEVICE_LIST = "top.saymzx.easycontrol.app.UPDATE_DEVICE_LIST";
   public static final String ACTION_CONTROL = "top.saymzx.easycontrol.app.CONTROL";
+  private static final String INTERNAL_PERMISSION = "top.saymzx.easycontrol.app.permission.INTERNAL";
 
   private DeviceListAdapter deviceListAdapter;
   // UI 监听（如添加设备抽屉中的「本机 USB」列表）：USB 设备插入/权限变化/列表更新时实时回调刷新
@@ -44,8 +45,12 @@ public class MyBroadcastReceiver extends BroadcastReceiver {
     filter.addAction(ACTION_UPDATE_USB);
     filter.addAction(ACTION_UPDATE_DEVICE_LIST);
     filter.addAction(ACTION_CONTROL);
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) context.registerReceiver(this, filter, Context.RECEIVER_EXPORTED);
-    else context.registerReceiver(this, filter);
+    // 仅接收系统广播与本应用显式广播：Android 13+ 使用 NOT_EXPORTED，旧版本要求发送方持有签名级权限
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      context.registerReceiver(this, filter, Context.RECEIVER_NOT_EXPORTED);
+    } else {
+      context.registerReceiver(this, filter, INTERNAL_PERMISSION, null);
+    }
   }
 
   public void unRegister(Context context) {

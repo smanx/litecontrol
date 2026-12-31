@@ -8,8 +8,6 @@ import java.util.UUID;
 
 public final class Setting {
   private final SharedPreferences sharedPreferences;
-
-  private final SharedPreferences.Editor editor;
   // HUD 开关在解码线程每帧读取，缓存为字段避免每帧访问 SharedPreferences 的锁和 Map
   private volatile boolean perfHudEnabled;
   // 音画同步开关：开启后视频按音频播放时钟对齐（迟到帧丢弃、提前帧按时刻调度渲染），解码线程每帧读取故缓存 volatile
@@ -23,8 +21,7 @@ public final class Setting {
   }
 
   public void setLocale(String value) {
-    editor.putString("locale", value);
-    editor.apply();
+    sharedPreferences.edit().putString("locale", value).apply();
   }
 
   public boolean getAutoRotate() {
@@ -32,8 +29,7 @@ public final class Setting {
   }
 
   public void setAutoRotate(boolean value) {
-    editor.putBoolean("autoRotate", value);
-    editor.apply();
+    sharedPreferences.edit().putBoolean("autoRotate", value).apply();
   }
 
   // ===== 本机屏幕常亮策略：三种投屏视图各自配置（0=全屏 1=悬浮小窗 2=悬浮按钮）=====
@@ -45,8 +41,7 @@ public final class Setting {
   }
 
   public void setScreenOn(int mode, boolean value) {
-    editor.putBoolean("screenOn_" + mode, value);
-    editor.apply();
+    sharedPreferences.edit().putBoolean("screenOn_" + mode, value).apply();
   }
 
   // 无操作超时时间（秒）：到时后允许锁屏，默认 300 秒
@@ -55,8 +50,7 @@ public final class Setting {
   }
 
   public void setScreenOnTimeout(int mode, int value) {
-    editor.putInt("screenOnTimeout_" + mode, value);
-    editor.apply();
+    sharedPreferences.edit().putInt("screenOnTimeout_" + mode, value).apply();
   }
 
   // ===== 性能信息 HUD：开关、横竖样式、拖动位置 =====
@@ -66,8 +60,7 @@ public final class Setting {
 
   public void setPerfHudEnabled(boolean value) {
     perfHudEnabled = value;
-    editor.putBoolean("perfHudEnabled", value);
-    editor.apply();
+    sharedPreferences.edit().putBoolean("perfHudEnabled", value).apply();
   }
 
   public boolean getPerfHudVertical() {
@@ -81,8 +74,7 @@ public final class Setting {
 
   public void setPerfHudShowTitle(boolean value) {
     perfHudShowTitle = value;
-    editor.putBoolean("perfHudShowTitle", value);
-    editor.apply();
+    sharedPreferences.edit().putBoolean("perfHudShowTitle", value).apply();
   }
 
   // HUD 显示的信息项（逗号分隔 id），默认全部显示
@@ -92,13 +84,11 @@ public final class Setting {
 
   public void setPerfHudItems(String value) {
     perfHudItems = value == null ? "" : value;
-    editor.putString("perfHudItems", perfHudItems);
-    editor.apply();
+    sharedPreferences.edit().putString("perfHudItems", perfHudItems).apply();
   }
 
   public void setPerfHudVertical(boolean value) {
-    editor.putBoolean("perfHudVertical", value);
-    editor.apply();
+    sharedPreferences.edit().putBoolean("perfHudVertical", value).apply();
   }
 
   public int getPerfHudX() {
@@ -106,8 +96,7 @@ public final class Setting {
   }
 
   public void setPerfHudX(int value) {
-    editor.putInt("perfHudX", value);
-    editor.apply();
+    sharedPreferences.edit().putInt("perfHudX", value).apply();
   }
 
   public int getPerfHudY() {
@@ -115,8 +104,7 @@ public final class Setting {
   }
 
   public void setPerfHudY(int value) {
-    editor.putInt("perfHudY", value);
-    editor.apply();
+    sharedPreferences.edit().putInt("perfHudY", value).apply();
   }
 
   // 横条样式的位置（与竖列分开保存）
@@ -125,8 +113,7 @@ public final class Setting {
   }
 
   public void setPerfHudHorizontalX(int value) {
-    editor.putInt("perfHudHorizontalX", value);
-    editor.apply();
+    sharedPreferences.edit().putInt("perfHudHorizontalX", value).apply();
   }
 
   public int getPerfHudHorizontalY() {
@@ -134,21 +121,18 @@ public final class Setting {
   }
 
   public void setPerfHudHorizontalY(int value) {
-    editor.putInt("perfHudHorizontalY", value);
-    editor.apply();
+    sharedPreferences.edit().putInt("perfHudHorizontalY", value).apply();
   }
 
   public String getLocalUUID() {
     if (!sharedPreferences.contains("UUID")) {
-      editor.putString("UUID", UUID.randomUUID().toString());
-      editor.apply();
+      sharedPreferences.edit().putString("UUID", UUID.randomUUID().toString()).apply();
     }
     return sharedPreferences.getString("UUID", "");
   }
 
   public Setting(SharedPreferences sharedPreferences) {
     this.sharedPreferences = sharedPreferences;
-    this.editor = sharedPreferences.edit();
     this.perfHudEnabled = sharedPreferences.getBoolean("perfHudEnabled", false);
     this.avSyncEnabled = sharedPreferences.getBoolean("avSyncEnabled", true);
     this.perfHudItems = sharedPreferences.getString("perfHudItems", PerfHudItems.DEFAULT);
@@ -164,8 +148,7 @@ public final class Setting {
 
   public void setThemeMode(String mode) {
     if (!"light".equals(mode) && !"dark".equals(mode)) mode = "auto";
-    editor.putString("themeMode", mode);
-    editor.apply();
+    sharedPreferences.edit().putString("themeMode", mode).apply();
   }
 
   public boolean getOledBlack() {
@@ -173,8 +156,7 @@ public final class Setting {
   }
 
   public void setOledBlack(boolean value) {
-    editor.putBoolean("oledBlack", value);
-    editor.apply();
+    sharedPreferences.edit().putBoolean("oledBlack", value).apply();
   }
 
   public boolean getThemeAnim() {
@@ -182,8 +164,7 @@ public final class Setting {
   }
 
   public void setThemeAnim(boolean value) {
-    editor.putBoolean("themeAnim", value);
-    editor.apply();
+    sharedPreferences.edit().putBoolean("themeAnim", value).apply();
   }
 
   public boolean getAvSyncEnabled() {
@@ -192,7 +173,6 @@ public final class Setting {
 
   public void setAvSyncEnabled(boolean value) {
     avSyncEnabled = value;
-    editor.putBoolean("avSyncEnabled", value);
-    editor.apply();
+    sharedPreferences.edit().putBoolean("avSyncEnabled", value).apply();
   }
 }

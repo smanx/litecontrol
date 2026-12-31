@@ -81,8 +81,7 @@ public class ScrcpyAudioDecoder {
         int curFrames = audioTrack.getBufferSizeInFrames();
         int targetFrames = 48000 * 20 / 1000; // 20ms
         if (curFrames > targetFrames) audioTrack.setBufferSizeInFrames(targetFrames);
-      } catch (Exception ignored) {
-      }
+      } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     }
     audioTrack.play();
 
@@ -198,8 +197,7 @@ public class ScrcpyAudioDecoder {
           off += written;
         }
       }
-    } catch (Exception ignored) {
-    }
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     if (writtenTotal > 0) {
       long frames = writtenTotal / 4; // 48kHz 立体声 16bit = 4 字节/帧
       long endPts = ptsUs + (frames * 1_000_000L) / SAMPLE_RATE;
@@ -264,8 +262,8 @@ public class ScrcpyAudioDecoder {
 
   public void release() {
     if (decodec != null) {
-      try { decodec.stop(); decodec.release(); } catch (Exception ignored) { }
+      try { decodec.stop(); decodec.release(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     }
-    try { audioTrack.stop(); audioTrack.release(); } catch (Exception ignored) { }
+    try { audioTrack.stop(); audioTrack.release(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
   }
 }

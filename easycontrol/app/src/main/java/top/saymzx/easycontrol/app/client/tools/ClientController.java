@@ -176,7 +176,7 @@ public class ClientController implements SurfaceHolder.Callback {
       long now = System.currentTimeMillis();
       if (device.listenClip && now - lastClipboardAt >= 2000L) {
         lastClipboardAt = now;
-        try { checkClipBoard(); } catch (Exception ignored) {}
+        try { checkClipBoard(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       }
       if (viewMode == 2 || viewMode == 3) {
         if (now - lastPowerWatchAt >= 3000L) {
@@ -225,14 +225,14 @@ public class ClientController implements SurfaceHolder.Callback {
       if (!initialPanelOff && clientStream != null && clientStream.getScrcpyStream() != null) {
         initialPanelOff = !clientStream.getScrcpyStream().initialScreenOn;
       }
-    } catch (Exception ignored) {}
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     panelOffHold = initialPanelOff;
     boolean isMirror = device.castMode == top.saymzx.easycontrol.app.entity.CastMode.MIRROR;
     if (!initialPanelOff && isMirror) return; // 主屏镜像时服务端 keep_active 本就刷 display 0
     try {
       screenOffControl = new ScreenOffControlManager(device, initialPanelOff ? "off" : "awake");
       screenOffControl.start();
-    } catch (Exception ignored) {}
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
   }
 
   public void handleAction(String action, ByteBuffer byteBuffer, int delay) {
@@ -411,7 +411,7 @@ public class ClientController implements SurfaceHolder.Callback {
   public top.saymzx.easycontrol.app.adb.Adb getSessionAdb() {
     try {
       if (clientStream != null) return clientStream.getAdb();
-    } catch (Exception ignored) {}
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     return null;
   }
 
@@ -514,7 +514,7 @@ public class ClientController implements SurfaceHolder.Callback {
             intent.putExtra("uuid", device.getOriginUuid());
             intent.putExtra("restoreOverlay", true);
             AppData.applicationContext.startActivity(intent);
-          } catch (Exception ignored) {}
+          } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
         }));
       return;
     }
@@ -641,7 +641,7 @@ public class ClientController implements SurfaceHolder.Callback {
       if (cp != null && cp.getVirtualDisplayId() != null) {
         return Integer.parseInt(cp.getVirtualDisplayId());
       }
-    } catch (Exception ignored) {}
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     return -1;
   }
 
@@ -651,7 +651,8 @@ public class ClientController implements SurfaceHolder.Callback {
     AppData.uiHandler.removeCallbacks(freezeCheckRunnable);
     AppData.uiHandler.post(this::detachFreezeHintInternal);
     // 关闭投屏时恢复远端键盘策略/输入法，避免被控端后续本地操作键盘不弹
-    try { KeyboardImeHelper.restoreMirror(device, this); } catch (Exception ignored) {}
+    try { KeyboardImeHelper.restoreMirror(device, this); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+    KeyboardImeHelper.onControllerClosed(device, this);
     hide();
     bgThread.quitSafely();
     touchThread.quitSafely();
@@ -692,7 +693,7 @@ public class ClientController implements SurfaceHolder.Callback {
     try {
       int rid = AppData.applicationContext.getResources().getIdentifier("status_bar_height", "dimen", "android");
       if (rid > 0) statusBarH = AppData.applicationContext.getResources().getDimensionPixelSize(rid);
-    } catch (Throwable ignored) {}
+    } catch (Throwable ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     int maxW = dm.widthPixels - PublicTools.dp2px(56f); // 左右各留足外边距与屏幕呼吸空间
     int maxH = dm.heightPixels - statusBarH - PublicTools.dp2px(72f);
     return new Pair<>(Math.max(PublicTools.dp2px(160f), maxW), Math.max(PublicTools.dp2px(220f), maxH));
@@ -774,8 +775,7 @@ public class ClientController implements SurfaceHolder.Callback {
     fixedSurfaceH = h;
     try {
       surfaceView.getHolder().setFixedSize(w, h);
-    } catch (Exception ignored) {
-    }
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
   }
 
   private void reCalculateTextureViewSize() {
@@ -904,8 +904,7 @@ public class ClientController implements SurfaceHolder.Callback {
       try {
         if (freezeHint.getParent() instanceof android.view.ViewGroup)
           ((android.view.ViewGroup) freezeHint.getParent()).removeView(freezeHint);
-      } catch (Exception ignored) {
-      }
+      } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       freezeHint = null;
     }
     freezeHintRoot = null;
@@ -1060,15 +1059,15 @@ public class ClientController implements SurfaceHolder.Callback {
             try {
               if (parts[0].startsWith("MemTotal:")) memTotal = Long.parseLong(parts[1]);
               else if (parts[0].startsWith("MemAvailable:")) memAvail = Long.parseLong(parts[1]);
-            } catch (Exception ignored) {}
+            } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
           }
           break;
         }
         case 3:
           if (s.startsWith("level:")) {
-            try { level = Integer.parseInt(s.substring(6).trim()); } catch (Exception ignored) {}
+            try { level = Integer.parseInt(s.substring(6).trim()); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
           } else if (s.startsWith("temperature:")) {
-            try { temp = Integer.parseInt(s.substring(12).trim()) / 10f; } catch (Exception ignored) {}
+            try { temp = Integer.parseInt(s.substring(12).trim()) / 10f; } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
           } else if (s.startsWith("AC powered: true")) charge.append("AC ");
           else if (s.startsWith("USB powered: true")) charge.append("USB ");
           else if (s.startsWith("status:")) {
@@ -1076,20 +1075,20 @@ public class ClientController implements SurfaceHolder.Callback {
               int st = Integer.parseInt(s.substring(7).trim());
               if (st == 2) charge.append("放电");
               else if (st == 5) charge.append("满电");
-            } catch (Exception ignored) {}
+            } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
           }
           break;
         case 4: {
           java.util.regex.Matcher m = WIFI_RSSI_PATTERN.matcher(s);
           if (m.find()) {
-            try { RemoteStats.setWifiRssi(Integer.parseInt(m.group(1))); } catch (Exception ignored) {}
+            try { RemoteStats.setWifiRssi(Integer.parseInt(m.group(1))); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
           }
           break;
         }
         case 5: {
           java.util.regex.Matcher m = PING_TIME_PATTERN.matcher(s);
           if (m.find()) {
-            try { RemoteStats.setPingMs(Math.round(Double.parseDouble(m.group(1)))); } catch (Exception ignored) {}
+            try { RemoteStats.setPingMs(Math.round(Double.parseDouble(m.group(1)))); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
           }
           break;
         }

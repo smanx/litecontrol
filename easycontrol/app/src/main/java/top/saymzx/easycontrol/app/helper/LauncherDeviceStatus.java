@@ -73,9 +73,8 @@ public final class LauncherDeviceStatus {
         if (out != null) {
           st = parse(out);
         }
-      } catch (Throwable ignored) {
-      } finally {
-        if (ownAdb && adb != null) try { adb.close(); } catch (Exception ignored) {}
+      } catch (Throwable ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); } finally {
+        if (ownAdb && adb != null) try { adb.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       }
       if (Long.valueOf(stamp).equals(INFLIGHT_AT.get(key))) INFLIGHT_AT.remove(key);
       if (st != null) CACHE.put(key, st);

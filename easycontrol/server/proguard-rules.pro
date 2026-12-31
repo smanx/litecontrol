@@ -19,9 +19,7 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
--keep class top.saymzx.easycontrol.server.Server {
-    main(java.lang.String[]);
-}
+# 仅保留当前 app 实际调用的 4 个 app_process 独立入口（投屏流已迁移至 scrcpy-server）
 -keep class top.saymzx.easycontrol.server.helper.AppListHelper {
     main(java.lang.String[]);
 }
@@ -34,6 +32,3 @@
 -keep class top.saymzx.easycontrol.server.helper.LauncherHostHelper {
     main(java.lang.String[]);
 }
--keep class android.content.IOnPrimaryClipChangedListener{*;}
--keep class android.view.IRotationWatcher{*;}
--keep class top.saymzx.easycontrol.server.helper.FakeContext{*;}

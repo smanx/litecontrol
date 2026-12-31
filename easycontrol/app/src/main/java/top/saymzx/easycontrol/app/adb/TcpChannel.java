@@ -26,20 +26,24 @@ public class TcpChannel implements AdbChannel {
   // SocketTimeoutException，配合看门狗避免真机网络异常时永久阻塞在 read()。
   public TcpChannel(String host, int port, int socketBufferSize, int readTimeoutMs) throws IOException {
     socket = new Socket();
-    // 显式连接超时：避免部分真机在 WiFi 睡眠/路由异常时 connect() 长时间无响应且无任何报错
-    socket.connect(new InetSocketAddress(host, port), 10000);
-    if (readTimeoutMs > 0) socket.setSoTimeout(readTimeoutMs);
-    // 关闭 Nagle：触摸/控制是小包，Nagle 会等待 ACK 累积小包，带来最高 40ms 延迟。
-    // 视频/音频/控制都走这条 TCP 连接，关闭后三路延迟都降低。
-    socket.setTcpNoDelay(true);
     try {
-      int buf = socketBufferSize > 0 ? socketBufferSize : 512 * 1024;
-      socket.setSendBufferSize(buf);
-      socket.setReceiveBufferSize(buf);
-    } catch (Exception ignored) {
+      // 显式连接超时：避免部分真机在 WiFi 睡眠/路由异常时 connect() 长时间无响应且无任何报错
+      socket.connect(new InetSocketAddress(host, port), 10000);
+      if (readTimeoutMs > 0) socket.setSoTimeout(readTimeoutMs);
+      // 关闭 Nagle：触摸/控制是小包，Nagle 会等待 ACK 累积小包，带来最高 40ms 延迟。
+      // 视频/音频/控制都走这条 TCP 连接，关闭后三路延迟都降低。
+      socket.setTcpNoDelay(true);
+      try {
+        int buf = socketBufferSize > 0 ? socketBufferSize : 512 * 1024;
+        socket.setSendBufferSize(buf);
+        socket.setReceiveBufferSize(buf);
+      } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+      inputStream = socket.getInputStream();
+      outputStream = socket.getOutputStream();
+    } catch (IOException e) {
+      try { socket.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+      throw e;
     }
-    inputStream = socket.getInputStream();
-    outputStream = socket.getOutputStream();
   }
 
   public Socket getSocket() { return socket; }
@@ -86,15 +90,12 @@ public class TcpChannel implements AdbChannel {
   public void close() {
     try {
       outputStream.close();
-    } catch (Exception ignored) {
-    }
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     try {
       inputStream.close();
-    } catch (Exception ignored) {
-    }
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     try {
       socket.close();
-    } catch (Exception ignored) {
-    }
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
   }
 }

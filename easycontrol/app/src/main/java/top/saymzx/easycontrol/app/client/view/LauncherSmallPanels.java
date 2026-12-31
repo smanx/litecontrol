@@ -441,7 +441,7 @@ public class LauncherSmallPanels {
 
   private void cancelSmallRecCenter() {
     smallRecAutoSnapping = false;
-    if (smallRecCenterAnim != null) { try { smallRecCenterAnim.cancel(); } catch (Exception ignored) {} smallRecCenterAnim = null; }
+    if (smallRecCenterAnim != null) { try { smallRecCenterAnim.cancel(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); } smallRecCenterAnim = null; }
   }
 
   private int smallCardMargin() { return dp(5); }
@@ -563,7 +563,7 @@ public class LauncherSmallPanels {
       sheet.setScrollContent(body, 300f);
       sheet.addButton(ctx.getString(R.string.ui_launcher_vd_dialog_ok), top.saymzx.easycontrol.app.ui.UiBottomSheetDialog.BUTTON_PRIMARY, (Runnable) null);
       sheet.show();
-    } catch (Exception ignored) {}
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
   }
 
   public void onShow() {
@@ -616,7 +616,7 @@ public class LauncherSmallPanels {
       if (cover.getParent() != host) return;
       if (cc.getLastRenderedFrameAtMs() > baseFrameAt || System.currentTimeMillis() - startAt > 1100L) {
         cover.animate().alpha(0f).setDuration(130L).withEndAction(() -> {
-          try { if (cover.getParent() == host) host.removeView(cover); } catch (Exception ignored) {}
+          try { if (cover.getParent() == host) host.removeView(cover); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
           if (transitionCover == cover) transitionCover = null;
         }).start();
       } else {
@@ -689,7 +689,7 @@ public class LauncherSmallPanels {
     lastMemSnap = snap;
     renderSmallMemSummary();
     if (recAdapter != null) {
-      try { recAdapter.notifyItemRangeChanged(0, recentCards.size(), top.saymzx.easycontrol.app.helper.LauncherMemStats.PAYLOAD); } catch (Exception ignored) {}
+      try { recAdapter.notifyItemRangeChanged(0, recentCards.size(), top.saymzx.easycontrol.app.helper.LauncherMemStats.PAYLOAD); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     }
   }
 
@@ -896,7 +896,7 @@ public class LauncherSmallPanels {
             android.app.Activity act = AppData.mainActivity;
             if (act != null) {
               // 小窗本身是 TYPE_APPLICATION_OVERLAY：长按菜单必须以 overlayWindow=true 弹出才能盖在小窗前面
-              try { RemoteAppAdmin.showAppMenu(act, device, pkg, name, new HashSet<>(), () -> rebuildShownApps(), null, true); } catch (Exception ignored) {}
+              try { RemoteAppAdmin.showAppMenu(act, device, pkg, name, new HashSet<>(), () -> rebuildShownApps(), null, true); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
             }
           }
         }

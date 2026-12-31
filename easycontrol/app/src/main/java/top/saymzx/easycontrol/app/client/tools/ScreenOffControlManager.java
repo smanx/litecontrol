@@ -48,7 +48,7 @@ public final class ScreenOffControlManager {
             if (stopped) break;
             if (shell != null && !shell.isClosed()) {
               try { shell.write(ByteBuffer.wrap("ping\n".getBytes(StandardCharsets.UTF_8))); }
-              catch (Exception ignored) {}
+              catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
             }
           }
         }
@@ -123,8 +123,7 @@ public final class ScreenOffControlManager {
         if (shell != null && !stopped) {
           shell.write(ByteBuffer.wrap((newMode + "\n").getBytes(StandardCharsets.UTF_8)));
         }
-      } catch (Exception ignored) {
-      }
+      } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     }
   }
 
@@ -139,10 +138,10 @@ public final class ScreenOffControlManager {
 
   private static void closeQuietly(BufferStream s, Adb a) {
     if (s != null) {
-      try { s.close(); } catch (Exception ignored) {}
+      try { s.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     }
     if (a != null) {
-      try { a.close(); } catch (Exception ignored) {}
+      try { a.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     }
   }
 }

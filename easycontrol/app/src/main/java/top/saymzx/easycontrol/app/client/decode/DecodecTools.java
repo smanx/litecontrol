@@ -187,8 +187,7 @@ public class DecodecTools {
           return result;
         }
       }
-    } catch (Throwable ignored) {
-    }
+    } catch (Throwable ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     return result;
   }
 }

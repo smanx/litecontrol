@@ -30,7 +30,7 @@ public class ClientStream {
   private BufferStream shell;
   private Thread connectThread = null;
   // scrcpy 后端
-  private ScrcpyStream scrcpyStream;
+  private volatile ScrcpyStream scrcpyStream;
   public ScrcpyStream getScrcpyStream() { return scrcpyStream; }
   public Adb getAdb() { return adb; }
   // 非 null 表示已判定被控端不支持所选编码（值为请求的编码 h264/h265/av1），供 Client 展示明确提示框
@@ -61,17 +61,29 @@ public class ClientStream {
   }
 
   // maxSizeOverride：Client 层预检自动降低后的有效 max_size（null=按 device 原配置）
+  private void closeScrcpyStreamQuietly() {
+    ScrcpyStream s = scrcpyStream;
+    if (s != null) {
+      try { s.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+    }
+  }
+
   public ClientStream(Device device, MyInterface.MyFunctionBoolean handle, Integer maxSizeOverride) {
+    // 终态只允许回调一次：超时和连接线程可能同时失败，避免重复弹窗/清理
+    final java.util.concurrent.atomic.AtomicBoolean finished = new java.util.concurrent.atomic.AtomicBoolean(false);
     // 超时
     Thread timeOutThread = new Thread(() -> {
       try {
         Thread.sleep(timeoutDelay);
-        PublicTools.logToast("stream", AppData.applicationContext.getString(R.string.toast_timeout), true);
-        handle.run(false);
-        if (connectThread != null) connectThread.interrupt();
+        if (finished.compareAndSet(false, true)) {
+          PublicTools.logToast("stream", AppData.applicationContext.getString(R.string.toast_timeout), true);
+          closeScrcpyStreamQuietly();
+          if (connectThread != null) connectThread.interrupt();
+          handle.run(false);
+        }
       } catch (InterruptedException ignored) {
       }
-    });
+    }, "easycontrol-stream-timeout");
     // 连接
     connectThread = new Thread(() -> {
       try {
@@ -83,10 +95,20 @@ public class ClientStream {
         try {
           String st = adb.runAdbCmd("date '+%m-%d %H:%M:%S'");
           if (st != null) this.connectStartStamp = st.trim();
-        } catch (Exception ignored) { }
-        scrcpyStream = new ScrcpyStream(device, device.isAudio, maxSizeOverride, scid);
-        handle.run(true);
+        } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+        if (Thread.currentThread().isInterrupted()) throw new InterruptedException("connect cancelled");
+        ScrcpyStream created = new ScrcpyStream(device, device.isAudio, maxSizeOverride, scid);
+        scrcpyStream = created;
+        if (finished.compareAndSet(false, true)) {
+          handle.run(true);
+        } else {
+          // 已被超时判定失败：关闭刚建好的流，不能再回调成功
+          try { created.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+        }
       } catch (Exception e) {
+        boolean firstFailure = finished.compareAndSet(false, true);
+        closeScrcpyStreamQuietly();
+        if (!firstFailure) return;
         // 优先诊断是否为被控端不支持所选编码格式（服务端编码器初始化失败）
         String codecErr = StreamCodecErrorHelper.findTargetCodecError(adb,
           scrcpyStream != null && scrcpyStream.serverLaunchStamp != null && !scrcpyStream.serverLaunchStamp.isEmpty()
@@ -94,7 +116,6 @@ public class ClientStream {
         if (codecErr != null) {
           lastCodecError = device.getVideoCodec();
           android.util.Log.w("Easycontrol_stream", "target codec unsupported detected: " + codecErr);
-          try { if (scrcpyStream != null) scrcpyStream.close(); } catch (Exception ignored) { }
           // 不弹通用 "stream:java.lang.Exception..." 原始异常 Toast，由 Client 统一弹明确提示框
           handle.run(false);
           return;
@@ -107,7 +128,7 @@ public class ClientStream {
       } finally {
         timeOutThread.interrupt();
       }
-    });
+    }, "easycontrol-stream-connect");
     connectThread.start();
     timeOutThread.start();
   }
@@ -291,7 +312,7 @@ public class ClientStream {
     isClose = true;
     if (scrcpyStream != null) scrcpyStream.close();
     if (shell != null) {
-      try { shell.close(); } catch (Exception ignored) { }
+      try { shell.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     }
   }
 }

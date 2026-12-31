@@ -103,7 +103,7 @@ public final class StreamCodecErrorHelper {
         try {
           Toast.makeText(AppData.applicationContext, AppData.applicationContext.getString(R.string.codec_unsupported_title),
             Toast.LENGTH_LONG).show();
-        } catch (Exception ignored) {}
+        } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       }
     });
   }

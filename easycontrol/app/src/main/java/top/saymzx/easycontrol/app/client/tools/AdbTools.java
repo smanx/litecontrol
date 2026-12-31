@@ -140,7 +140,7 @@ public class AdbTools {
           handle.run(null);
         });
       } finally {
-        if (adb != null) try { adb.close(); } catch (Exception ignored) {}
+        if (adb != null) try { adb.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       }
     }, "lc-get-applist-priority");
     t.setPriority(Thread.NORM_PRIORITY + 2);
@@ -170,13 +170,13 @@ public class AdbTools {
               }
             }
           }
-        } catch (Exception ignored) {}
+        } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
 
         // 发送 ADB tcpip:5555 指令；adbd 重启监听时当前流可能直接断开抛异常，不据此判失败，以稍后 5555 实测连通为准
         try {
           Adb adb = connectADB(device);
           adb.restartOnTcpip(5555);
-        } catch (Exception ignored) {}
+        } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
 
         // 轮询实测 IP:5555 普通 TCP ADB 通道直到可用（最多约 12 秒）
         for (int i = 0; i < 12; i++) {
@@ -188,13 +188,12 @@ public class AdbTools {
             test = new Adb(tryIp, 5555, AppData.keyPair, 0, 512 * 1024, 3500);
             test.runAdbCmd("echo ok");
             resultIp = tryIp;
-          } catch (Exception ignored) {
-          } finally {
-            if (test != null) try { test.close(); } catch (Exception ignored) {}
+          } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); } finally {
+            if (test != null) try { test.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
           }
           if (resultIp != null) break;
         }
-      } catch (Exception ignored) {}
+      } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       final String fIp = resultIp;
       AppData.uiHandler.post(() -> handle.run(fIp));
     }, "Enable5555Worker").start();
@@ -317,8 +316,7 @@ public class AdbTools {
         watchdog.interrupt();
         try {
           out.close();
-        } catch (Exception ignored) {
-        }
+        } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
         if (adb != null) adb.close();
       }
       final boolean result = ok;

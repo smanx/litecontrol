@@ -185,8 +185,7 @@ public final class FloatPermissionHelper {
       try {
         Intent it = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION);
         host.startActivity(it);
-      } catch (Exception ignored) {
-      }
+      } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     }
   }
 }

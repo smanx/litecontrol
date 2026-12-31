@@ -656,7 +656,7 @@ public class SetActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
       android.content.pm.ApplicationInfo info = getPackageManager().getApplicationInfo(pkg, 0);
       CharSequence label = getPackageManager().getApplicationLabel(info);
       if (label != null && label.length() > 0) return label.toString();
-    } catch (Exception ignored) {}
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     return pkg;
   }
 
@@ -800,7 +800,7 @@ public class SetActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
     intent.setType("*/*");
     intent.addCategory(Intent.CATEGORY_OPENABLE);
-    try { startActivityForResult(intent, REQUEST_IMPORT_FILE); } catch (Exception ignored) {}
+    try { startActivityForResult(intent, REQUEST_IMPORT_FILE); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
   }
 
   private void importFromClipboard() {
@@ -841,7 +841,9 @@ public class SetActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
         if (result < 0) Toast.makeText(this, R.string.backup_import_fail, Toast.LENGTH_LONG).show();
         else {
           Toast.makeText(this, getString(R.string.backup_import_success, result), Toast.LENGTH_SHORT).show();
-          sendBroadcast(new Intent(MyBroadcastReceiver.ACTION_UPDATE_DEVICE_LIST));
+          Intent updateIntent = new Intent(MyBroadcastReceiver.ACTION_UPDATE_DEVICE_LIST);
+          updateIntent.setPackage(getPackageName());
+          sendBroadcast(updateIntent);
         }
       });
     }, "backup-import").start();
@@ -888,7 +890,7 @@ public class SetActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
             while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
             json = new String(bos.toByteArray(), "UTF-8");
           }
-        } catch (Exception ignored) {}
+        } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
         final String result = json;
         runOnUiThread(() -> {
           if (result == null || result.trim().isEmpty())

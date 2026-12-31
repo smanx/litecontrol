@@ -136,7 +136,7 @@ public final class RemoteAppAdmin {
       .setIndeterminate(activity.getString(R.string.loading_text));
     loading.show();
     queryResidentAsync(device, pkgs -> {
-      try { loading.dismiss(); } catch (Exception ignored) {}
+      try { loading.dismiss(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       if (activity.isFinishing() || activity.isDestroyed()) return;
       UiBottomSheetDialog sheet = new UiBottomSheetDialog(activity, false)
         .setTitle(activity.getString(R.string.ui_resident_apps_manage))
@@ -314,7 +314,7 @@ public final class RemoteAppAdmin {
       .setIndeterminate(activity.getString(R.string.ui_console_installing));
     progress.show();
     AdbTools.installApk(device, is, ok -> AppData.uiHandler.post(() -> {
-      try { progress.dismiss(); } catch (Exception ignored) {}
+      try { progress.dismiss(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       if (activity.isFinishing() || activity.isDestroyed()) return;
       Toast.makeText(activity, ok ? R.string.toast_install_apk_success : R.string.toast_install_apk_fail,
         Toast.LENGTH_SHORT).show();
@@ -459,7 +459,7 @@ public final class RemoteAppAdmin {
     class Step {
       void run(int idx) {
         if (idx >= pkgs.size()) {
-          try { progress.dismiss(); } catch (Exception ignored) {}
+          try { progress.dismiss(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
           if (!activity.isFinishing() && !activity.isDestroyed()) {
             Toast.makeText(activity, activity.getString(R.string.ui_multi_batch_export_done, okCount[0], pkgs.size(), dir.getAbsolutePath()),
               Toast.LENGTH_LONG).show();
@@ -495,7 +495,7 @@ public final class RemoteAppAdmin {
     class Step {
       void run(int idx) {
         if (idx >= pkgs.size()) {
-          try { progress.dismiss(); } catch (Exception ignored) {}
+          try { progress.dismiss(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
           if (!activity.isFinishing() && !activity.isDestroyed()) {
             Toast.makeText(activity, activity.getString(R.string.ui_multi_batch_install_done, okCount[0], failCount[0]),
               Toast.LENGTH_LONG).show();
@@ -525,7 +525,7 @@ public final class RemoteAppAdmin {
             }
             final FileInputStream in = fis;
             AdbTools.installApk(device, in, ok -> {
-              try { in.close(); } catch (Exception ignored) {}
+              try { in.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
               tmp.delete();
               if (ok) okCount[0]++; else failCount[0]++;
               run(idx + 1);
@@ -563,7 +563,7 @@ public final class RemoteAppAdmin {
     final File apkFile = new File(dir, pkg + ".apk");
     try {
       AdbTools.pullApk(device, pkg, new FileOutputStream(apkFile), ok -> AppData.uiHandler.post(() -> {
-        try { progress.dismiss(); } catch (Exception ignored) {}
+        try { progress.dismiss(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
         if (activity.isFinishing() || activity.isDestroyed()) return;
         if (!ok) {
           Toast.makeText(activity, R.string.toast_export_apk_fail, Toast.LENGTH_SHORT).show();
@@ -625,7 +625,7 @@ public final class RemoteAppAdmin {
       progress.show();
       try {
         AdbTools.pullApk(dev, pkg, activity.getContentResolver().openOutputStream(docUri), ok -> AppData.uiHandler.post(() -> {
-          try { progress.dismiss(); } catch (Exception ignored) {}
+          try { progress.dismiss(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
           Toast.makeText(activity, ok ? R.string.toast_export_apk_success : R.string.toast_export_apk_fail,
             Toast.LENGTH_SHORT).show();
         }));
