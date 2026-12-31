@@ -96,6 +96,13 @@ public final class FloatPermissionHelper {
     final Runnable[] pollHolder = new Runnable[1];
     pollHolder[0] = new Runnable() {
       @Override public void run() {
+        if (host.isFinishing() || (Build.VERSION.SDK_INT >= 17 && host.isDestroyed())) {
+          // 宿主 Activity 在系统设置页期间被销毁：清理静态弹窗引用、立即关窗并停止轮询，防 Window/Context 泄漏
+          awaitingSettings = false;
+          if (activeSheet == sheet) activeSheet = null;
+          sheet.dismissImmediately();
+          return;
+        }
         if (!sheet.isShowing() && !awaitingSettings) return;
         if (hasFloatPermission(host)) {
           switchingByGrant[0] = true;

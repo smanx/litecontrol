@@ -114,19 +114,41 @@ public class AdbProtocol {
     public int payloadLength;
     public ByteBuffer payload = null;
 
+    private static final int DEFAULT_MAX_PAYLOAD = 8 * 1024 * 1024;
+
     public static AdbMessage parseAdbMessage(AdbChannel channel) throws IOException, InterruptedException {
+      return parseAdbMessage(channel, DEFAULT_MAX_PAYLOAD);
+    }
+
+    public static AdbMessage parseAdbMessage(AdbChannel channel, int maxPayloadBytes) throws IOException, InterruptedException {
       AdbMessage msg = new AdbMessage();
       ByteBuffer buffer = channel.read(ADB_HEADER_LENGTH).order(ByteOrder.LITTLE_ENDIAN);
+      if (buffer == null || buffer.remaining() < ADB_HEADER_LENGTH) throw new IOException("short adb header");
 
       msg.command = buffer.getInt();
       msg.arg0 = buffer.getInt();
       msg.arg1 = buffer.getInt();
       msg.payloadLength = buffer.getInt();
-//      msg.checksum = buffer.getInt();
-//      msg.magic = buffer.getInt();
-      if (msg.payloadLength > 0) msg.payload = channel.read(msg.payloadLength);
+      buffer.getInt(); // checksum（新版 adbd 固定写 0，协议要求忽略）
+      int magic = buffer.getInt();
+
+      if (!isValidCommand(msg.command)) throw new IOException("unknown adb command: 0x" + Integer.toHexString(msg.command));
+      if (magic != ~msg.command) throw new IOException("adb magic mismatch");
+      if (msg.payloadLength < 0 || msg.payloadLength > Math.min(maxPayloadBytes, DEFAULT_MAX_PAYLOAD * 4)) {
+        throw new IOException("invalid adb payload length: " + msg.payloadLength);
+      }
+      // 注意：ADB 规范规定新版 adbd 把 checksum 置 0 且接收方忽略 checksum，只校验 magic/长度
+      if (msg.payloadLength > 0) {
+        msg.payload = channel.read(msg.payloadLength);
+        if (msg.payload == null || msg.payload.remaining() < msg.payloadLength) throw new IOException("short adb payload");
+      }
 
       return msg;
+    }
+
+    private static boolean isValidCommand(int cmd) {
+      return cmd == CMD_AUTH || cmd == CMD_CNXN || cmd == CMD_OPEN || cmd == CMD_OKAY
+        || cmd == CMD_WRTE || cmd == CMD_CLSE || cmd == CMD_STLS;
     }
   }
 }

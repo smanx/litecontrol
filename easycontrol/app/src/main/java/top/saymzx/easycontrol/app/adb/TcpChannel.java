@@ -48,8 +48,17 @@ public class TcpChannel implements AdbChannel {
 
   public Socket getSocket() { return socket; }
 
+  // 动态调整读超时（握手阶段建议 5~8s 防挂死，长连接建立后可设为 0 关闭）
+  public void setReadTimeout(int timeoutMs) throws IOException {
+    socket.setSoTimeout(timeoutMs);
+    if (tlsSocket != null) tlsSocket.setSoTimeout(timeoutMs);
+  }
+
+  private volatile javax.net.ssl.SSLSocket tlsSocket;
+
   // 完成明文 CNXN -> STLS 协商后，把底层流切换到已握手的 SSLSocket 加密流
   public void upgradeToTls(javax.net.ssl.SSLSocket sslSocket) throws IOException {
+    this.tlsSocket = sslSocket;
     this.inputStream = sslSocket.getInputStream();
     this.outputStream = sslSocket.getOutputStream();
   }
@@ -88,14 +97,14 @@ public class TcpChannel implements AdbChannel {
 
   @Override
   public void close() {
+    // 先关底层 socket 立即解除阻塞读写，避免 SSLSocket close_notify 对端不读时卡在优雅关闭上
+    try { socket.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+    try { if (tlsSocket != null && tlsSocket != socket) tlsSocket.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     try {
-      outputStream.close();
+      if (inputStream != null) inputStream.close();
     } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     try {
-      inputStream.close();
-    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
-    try {
-      socket.close();
+      if (outputStream != null) outputStream.close();
     } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
   }
 }

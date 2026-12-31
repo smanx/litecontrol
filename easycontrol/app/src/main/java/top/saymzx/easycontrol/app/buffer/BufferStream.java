@@ -24,6 +24,7 @@ public class BufferStream implements ByteStream {
   private final long lowWater;
   // 背压 OKAY 挂起状态：handleIn 写、消费线程读/补发，必须保证跨线程可见并用锁保护
   private volatile boolean okayPending = false;
+  private int pendingOkayCount = 0;
   private int pendingArg1 = 0;
   private int pendingArg0 = 0;
 
@@ -63,9 +64,11 @@ public class BufferStream implements ByteStream {
     if (byteBuffer != null) source.write(byteBuffer);
     if (highWater > 0) {
       synchronized (this) {
+        if (isClosed) return false;
         if (source.getSizeLong() >= highWater) {
-          // 超水位：挂起 OKAY，让 server 端阻塞
+          // 超水位：挂起 OKAY（按包计数），让 server 端阻塞；绝不只记最后一包而丢失窗口信用
           okayPending = true;
+          pendingOkayCount++;
           pendingArg1 = arg1;
           pendingArg0 = arg0;
           return false;
@@ -75,24 +78,30 @@ public class BufferStream implements ByteStream {
     return true;
   }
 
-  // 消费后由读取侧调用：source 降到低水位（或已空）时补发挂起的 OKAY
+  // 消费后由读取侧调用：source 降到低水位（或已空）时补发所有挂起的 OKAY
   private void checkPendingOkay() {
-    if (highWater <= 0 || !okayPending) return;
+    if (highWater <= 0 || !okayPending || isClosed) return;
     int arg1;
     int arg0;
+    int count;
     synchronized (this) {
-      if (!okayPending) return;
+      if (!okayPending || isClosed) return;
       long size = source.getSizeLong();
       if (size > lowWater && size != 0) return;
       okayPending = false;
+      count = pendingOkayCount;
+      pendingOkayCount = 0;
       arg1 = pendingArg1;
       arg0 = pendingArg0;
     }
-    // 在锁外发送，避免与 handleIn 写通道形成锁顺序问题
-    try {
-      underlySocketFunction.sendOkay(this, arg1, arg0);
-    } catch (Exception ignored) {
-      // 补发失败由底层 close 处理
+    // 在锁外发送，避免与 handleIn 写通道形成锁顺序问题；每挂起一个 WRTE 必须补回一个 OKAY
+    for (int i = 0; i < count && !isClosed; i++) {
+      try {
+        underlySocketFunction.sendOkay(this, arg1, arg0);
+      } catch (Exception ignored) {
+        // 补发失败由底层 close 处理
+        break;
+      }
     }
   }
 
@@ -151,7 +160,17 @@ public class BufferStream implements ByteStream {
   }
 
   private synchronized void pollSink() throws Exception {
-    if (canWrite && !sink.isEmpty()) underlySocketFunction.write(this, canMultipleSend ? sink.read(sink.getSize()) : sink.readNext());
+    if (isClosed || !canWrite || sink.isEmpty()) return;
+    ByteBuffer batch = canMultipleSend ? sink.read(sink.getSize()) : sink.readNext();
+    // ADB 停等流控：发出一批 WRTE 后必须等下一个 OKAY，不能一直保持 canWrite=true 无确认直灌
+    canWrite = false;
+    try {
+      underlySocketFunction.write(this, batch);
+    } catch (Exception e) {
+      // 写失败通常会导致连接关闭；若连接尚未关闭则恢复可写标志以便重试/收尾
+      if (!isClosed) canWrite = true;
+      throw e;
+    }
   }
 
   public boolean isEmpty() {

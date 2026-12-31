@@ -111,25 +111,55 @@ public class LauncherSmallPanels {
     return iv;
   }
 
-  // 与全屏桌面顶部一致的状态图标：电池内填数字 + 亮屏太阳/熄屏月牙
+  // 与全屏桌面顶部一致的状态图标：电池内填电量与功率(宽度自适应) + 亮屏太阳/熄屏月牙（原地更新避免闪烁）
+  private top.saymzx.easycontrol.app.client.view.BatteryNumView smallBatIcon;
+  private ImageView smallScreenIcon;
+
   private void applySmallDeviceStatus() {
     if (homeStatusBar == null) return;
-    homeStatusBar.removeAllViews();
+    if (smallBatIcon == null) {
+      homeStatusBar.removeAllViews();
+      smallBatIcon = new top.saymzx.easycontrol.app.client.view.BatteryNumView(ctx);
+      LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30));
+      homeStatusBar.addView(smallBatIcon, bLp);
+
+      smallScreenIcon = new ImageView(ctx);
+      smallScreenIcon.setColorFilter(UiTheme.textSecondary(ctx));
+      smallScreenIcon.setPadding(dp(5), dp(5), dp(5), dp(5));
+      smallScreenIcon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+      LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(dp(32), dp(30));
+      sLp.leftMargin = dp(2);
+      homeStatusBar.addView(smallScreenIcon, sLp);
+    }
     top.saymzx.easycontrol.app.helper.LauncherDeviceStatus.Status st =
       top.saymzx.easycontrol.app.helper.LauncherDeviceStatus.getCached(device.getOriginUuid());
-    if (st == null) return;
-    top.saymzx.easycontrol.app.client.view.BatteryNumView bat = new top.saymzx.easycontrol.app.client.view.BatteryNumView(ctx);
-    bat.setState(st.batteryPct, st.charging || st.fullOnPlug);
-    LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(dp(40), dp(30));
-    homeStatusBar.addView(bat, bLp);
-    ImageView scr = new ImageView(ctx);
-    scr.setImageResource(st.awake ? R.drawable.ui_ic_sun : R.drawable.ui_ic_moon);
-    scr.setColorFilter(UiTheme.textSecondary(ctx));
-    scr.setPadding(dp(5), dp(5), dp(5), dp(5));
-    scr.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-    LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(dp(32), dp(30));
-    sLp.leftMargin = dp(2);
-    homeStatusBar.addView(scr, sLp);
+    if (st == null) {
+      smallBatIcon.setState(-1, false, -1f);
+      smallScreenIcon.setImageResource(R.drawable.ui_ic_sun);
+      return;
+    }
+    smallBatIcon.setState(st.batteryPct, st.charging || st.fullOnPlug, st.batteryPowerW);
+    smallBatIcon.setContentDescription(top.saymzx.easycontrol.app.helper.LauncherDeviceStatus.batteryLabel(ctx, st));
+    smallScreenIcon.setImageResource(st.awake ? R.drawable.ui_ic_sun : R.drawable.ui_ic_moon);
+  }
+
+  private final Runnable smallStatusLoopTask = new Runnable() {
+    @Override public void run() {
+      if (homeRoot == null || homeRoot.getVisibility() != View.VISIBLE || homeRoot.getParent() != host) return;
+      top.saymzx.easycontrol.app.helper.LauncherDeviceStatus.fetch(device,
+        cc != null ? cc.getSessionAdb() : null, s -> { applySmallDeviceStatus(); });
+      uiHandler.postDelayed(this, 5000L);
+    }
+  };
+
+  private void startSmallStatusLoop() {
+    stopSmallStatusLoop();
+    applySmallDeviceStatus();
+    smallStatusLoopTask.run();
+  }
+
+  private void stopSmallStatusLoop() {
+    uiHandler.removeCallbacks(smallStatusLoopTask);
   }
 
   private void setSmallSearchExpanded(boolean expand) {
@@ -580,6 +610,7 @@ public class LauncherSmallPanels {
 
   public void hide() {
     stopSmallMemLoop();
+    stopSmallStatusLoop();
     if (homeRoot.getParent() == host) host.removeView(homeRoot);
     if (recentsRoot.getParent() == host) host.removeView(recentsRoot);
     homeRoot.setVisibility(View.GONE);
@@ -588,6 +619,7 @@ public class LauncherSmallPanels {
 
   public void showApp() {
     stopSmallMemLoop();
+    stopSmallStatusLoop();
     homeRoot.setVisibility(View.GONE);
     recentsRoot.setVisibility(View.GONE);
     if (cc != null) cc.launcherUiState = S_APP;
@@ -631,6 +663,7 @@ public class LauncherSmallPanels {
 
   public void showHome() {
     stopSmallMemLoop();
+    startSmallStatusLoop();
     syncOverlaySize();
     recentsRoot.setVisibility(View.GONE);
     homeRoot.setVisibility(View.VISIBLE);
@@ -642,6 +675,7 @@ public class LauncherSmallPanels {
   }
 
   public void showRecents() {
+    stopSmallStatusLoop();
     syncOverlaySize();
     int cur = cc != null ? cc.launcherUiState : S_APP;
     if (cur != S_RECENTS) lastNonRecentsState = cur == S_APP ? S_APP : S_DESKTOP;

@@ -53,6 +53,12 @@ public final class TaskSwitchDaemon {
     if (pkg == null || pkg.isEmpty()) { postResult(cb, false); return; }
     if (stopped) { postResult(cb, false); return; }
     ensureWorker();
+    // 同一 display 上的连续点按只保留最新目标（合并过期切换，防连点 4 个图标依次慢慢切）；
+    // 不同 display 的切换互不合并。被合并掉的旧请求不回调（避免 UI 误报失败/触发 START_APP 兜底拉起被放弃的应用）。
+    for (Req pending : queue) {
+      if (pending.dispId == dispId) queue.remove(pending);
+    }
+    if (queue.size() >= 16) { postResult(cb, false); return; }
     queue.offer(new Req(pkg, dispId, cb));
   }
 
@@ -77,13 +83,12 @@ public final class TaskSwitchDaemon {
       drainQueueFalse();
       try { Thread.sleep(600L); } catch (InterruptedException e) { break; }
     }
-    failRounds = Math.max(failRounds, 3);
     drainQueueFalse();
     synchronized (lock) { workerRunning = false; }
   }
 
   // 进程内缓存 server 字节与远端路径，避免每次连接都读 raw 资源并重推整包
-  private static byte[] serverBytesCache;
+  private static volatile byte[] serverBytesCache;
   private static int serverBytesSize = -1;
 
   private static synchronized byte[] serverBytes() throws Exception {
@@ -120,7 +125,8 @@ public final class TaskSwitchDaemon {
       sh = a.execShell(cmd); // 非交互 shell 流：无提示符无回显，stdout 即 Java 进程输出
       synchronized (lock) { adb = a; shell = sh; }
 
-      String hello = readLine(sh, 10000L);
+      lineReader.reset();
+      String hello = lineReader.readLine(sh, 10000L);
       if (!"READY".equals(hello)) throw new Exception("daemon not ready: " + hello);
       android.util.Log.i("Easycontrol_launcher", "task switch daemon READY for session device=" + device.address);
 
@@ -131,7 +137,7 @@ public final class TaskSwitchDaemon {
         long t0 = System.currentTimeMillis();
         String line = r.pkg + " " + r.dispId + "\n";
         sh.write(ByteBuffer.wrap(line.getBytes(StandardCharsets.UTF_8)));
-        String resp = readLine(sh, 1500L); // 非交互流纯输出，正常 10~50ms 内返回 OK / NO
+        String resp = lineReader.readLine(sh, 1500L); // 非交互流纯输出，正常 10~50ms 内返回 OK / NO
         long rtt = System.currentTimeMillis() - t0;
         boolean ok = "OK".equals(resp);
         android.util.Log.i("Easycontrol_launcher", "fast task switch " + r.pkg + " vd=" + r.dispId + " -> " + resp + " rtt=" + rtt + "ms");
@@ -144,24 +150,50 @@ public final class TaskSwitchDaemon {
     }
   }
 
-  private static String readLine(BufferStream sh, long timeoutMs) throws Exception {
-    long deadline = System.currentTimeMillis() + timeoutMs;
-    ByteArrayOutputStream buf = new ByteArrayOutputStream();
-    while (System.currentTimeMillis() < deadline) {
-      if (sh.isClosed()) throw new Exception("stream closed");
-      while (sh.getSize() > 0) {
-        byte b = sh.readByte();
-        if (b == '\n') {
-          String s = new String(buf.toByteArray(), StandardCharsets.UTF_8).trim();
-          return s;
+  // 复用分块行缓冲（仅 worker 单线程访问）：避免旧实现每读 1 字节 new byte[1]+ByteBuffer 的分配风暴与 sleep(3) 轮询
+  private static final class LineReader {
+    private byte[] buf = new byte[1024];
+    private int start = 0;
+    private int len = 0;
+
+    void reset() { start = 0; len = 0; }
+
+    String readLine(BufferStream sh, long timeoutMs) throws Exception {
+      long deadline = System.currentTimeMillis() + timeoutMs;
+      while (System.currentTimeMillis() < deadline) {
+        // 先在已缓冲字节中找换行
+        for (int i = start; i < start + len; i++) {
+          if (buf[i] == '\n') {
+            int lineLen = i - start;
+            while (lineLen > 0 && buf[start + lineLen - 1] == '\r') lineLen--;
+            String s = new String(buf, start, lineLen, StandardCharsets.UTF_8).trim();
+            int remain = start + len - (i + 1);
+            if (remain > 0) System.arraycopy(buf, i + 1, buf, 0, remain);
+            start = 0;
+            len = remain;
+            return s;
+          }
         }
-        if (b != '\r') buf.write(b);
-        if (buf.size() > 256) throw new Exception("line too long");
+        if (sh.isClosed()) throw new Exception("stream closed");
+        int avail = sh.getSize();
+        if (avail > 0) {
+          if (start > 0 && (start + len == buf.length || start >= buf.length / 2)) {
+            System.arraycopy(buf, start, buf, 0, len);
+            start = 0;
+          }
+          if (len >= 1024) throw new Exception("line too long");
+          int n = Math.min(avail, buf.length - (start + len));
+          sh.readInto(buf, start + len, n);
+          len += n;
+          continue;
+        }
+        Thread.sleep(3L);
       }
-      Thread.sleep(3L);
+      throw new Exception("read timeout");
     }
-    throw new Exception("read timeout");
   }
+
+  private final LineReader lineReader = new LineReader();
 
   private void drainQueueFalse() {
     Req r;

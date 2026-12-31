@@ -10,8 +10,8 @@ android {
     applicationId "io.github.smanx.litecontrol"
     minSdk 21
     targetSdk 34
-    versionCode 10536
-    versionName "3.2.5"
+    versionCode 10537
+    versionName "3.2.6"
     // 保留默认中文(values)与英文(values-en)，剔除 AndroidX 依赖带入的 85 个小语种空偏移表（可减约 240KB arsc）
     resConfigs "en"
     // 纯 Java + raw 资源工程无 native 库，移除无意义的 abiFilters 配置
@@ -49,6 +49,19 @@ android {
     resources.excludes.add("**/*.kotlin_metadata")
   }
 
+  testOptions {
+    unitTests.returnDefaultValues = true
+  }
+
+  // server jar 由 copyDebug/copyRelease 生成到 build/generated/server-jar/<variant>，按变体加入资源目录（不写 src/main/res）
+  sourceSets {
+    debug {
+      res.srcDir("$buildDir/generated/server-jar/debug")
+    }
+    release {
+      res.srcDir("$buildDir/generated/server-jar/release")
+    }
+  }
 }
 
 dependencies {
@@ -59,4 +72,8 @@ dependencies {
 
 // 先构建 server 模块，并把生成的 APK 拷贝为 app 的 raw 资源
 // (R.raw.easycontrol_server)，否则 app 编译时会因缺少该资源而失败。
-preBuild.dependsOn ':server:copyRelease'
+// 按变体各自构建对应的 server 包并拷入 build/generated/server-jar/<variant>，debug 不再跑 release 构建
+tasks.configureEach { task ->
+  if (task.name == 'preDebugBuild') task.dependsOn ':server:copyDebug'
+  if (task.name == 'preReleaseBuild') task.dependsOn ':server:copyRelease'
+}

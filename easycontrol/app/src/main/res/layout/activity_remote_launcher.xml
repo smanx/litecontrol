@@ -397,14 +397,14 @@
     android:orientation="horizontal"
     android:paddingStart="7dp"
     android:paddingEnd="7dp"
-    android:paddingTop="5dp"
-    android:paddingBottom="5dp">
+    android:paddingTop="3dp"
+    android:paddingBottom="3dp">
 
     <ImageView
       android:id="@+id/nav_hide"
       android:layout_width="46dp"
-      android:layout_height="46dp"
-      android:padding="11dp"
+      android:layout_height="38dp"
+      android:paddingStart="11dp" android:paddingEnd="11dp" android:paddingTop="7dp" android:paddingBottom="7dp"
       android:rotation="180"
       android:scaleType="centerInside"
       android:src="@drawable/ui_ic_chevron_right"
@@ -413,8 +413,8 @@
     <ImageView
       android:id="@+id/nav_back"
       android:layout_width="46dp"
-      android:layout_height="46dp"
-      android:padding="10dp"
+      android:layout_height="38dp"
+      android:paddingStart="10dp" android:paddingEnd="10dp" android:paddingTop="6dp" android:paddingBottom="6dp"
       android:scaleType="centerInside"
       android:src="@drawable/ui_ic_nav_triangle"
       android:tint="@color/ui_text" />
@@ -422,8 +422,8 @@
     <ImageView
       android:id="@+id/nav_home"
       android:layout_width="46dp"
-      android:layout_height="46dp"
-      android:padding="10dp"
+      android:layout_height="38dp"
+      android:paddingStart="10dp" android:paddingEnd="10dp" android:paddingTop="6dp" android:paddingBottom="6dp"
       android:scaleType="centerInside"
       android:src="@drawable/ui_ic_nav_circle"
       android:tint="@color/ui_text" />
@@ -431,8 +431,8 @@
     <ImageView
       android:id="@+id/nav_recents"
       android:layout_width="46dp"
-      android:layout_height="46dp"
-      android:padding="10dp"
+      android:layout_height="38dp"
+      android:paddingStart="10dp" android:paddingEnd="10dp" android:paddingTop="6dp" android:paddingBottom="6dp"
       android:scaleType="centerInside"
       android:src="@drawable/ui_ic_nav_square"
       android:tint="@color/ui_text" />
@@ -440,8 +440,8 @@
     <ImageView
       android:id="@+id/nav_menu"
       android:layout_width="46dp"
-      android:layout_height="46dp"
-      android:padding="11dp"
+      android:layout_height="38dp"
+      android:paddingStart="11dp" android:paddingEnd="11dp" android:paddingTop="7dp" android:paddingBottom="7dp"
       android:scaleType="centerInside"
       android:src="@drawable/ui_ic_more"
       android:tint="@color/ui_text" />

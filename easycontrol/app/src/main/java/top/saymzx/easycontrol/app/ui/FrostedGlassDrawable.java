@@ -24,6 +24,7 @@ public final class FrostedGlassDrawable extends Drawable {
   private float radiusPx;
   private float glassAlpha = 0.72f;
   private boolean dark;
+  private boolean opaqueFill;
   private ValueAnimator glassAnim;
   private static final float BASE_ALPHA = 0.72f;
 
@@ -43,6 +44,10 @@ public final class FrostedGlassDrawable extends Drawable {
 
   public void setDark(boolean dark) {
     if (this.dark != dark) { this.dark = dark; invalidateSelf(); }
+  }
+
+  public void setOpaqueFill(boolean opaqueFill) {
+    if (this.opaqueFill != opaqueFill) { this.opaqueFill = opaqueFill; invalidateSelf(); }
   }
 
   public void setCornerRadius(float px) {
@@ -87,7 +92,7 @@ public final class FrostedGlassDrawable extends Drawable {
 
     // 普通均匀毛玻璃底色：激活态约 90% 磨砂不透明度，静置态随 glassAlpha 等比变薄
     fillPaint.setColor(dark ? Color.rgb(19, 27, 45) : Color.rgb(250, 252, 255));
-    fillPaint.setAlpha(Math.min(255, Math.round((dark ? 235 : 238) * mul)));
+    fillPaint.setAlpha(opaqueFill ? 255 : Math.min(255, Math.round((dark ? 235 : 238) * mul)));
     r.set(b.left + 1, b.top + 1, b.right - 1, b.bottom - 1);
     canvas.drawRoundRect(r, rr, rr, fillPaint);
 

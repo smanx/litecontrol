@@ -78,7 +78,9 @@ public final class AppListHelper {
       // 写 UTF-8 文件（stdout 通道会破坏中文编码）
       java.io.FileOutputStream fos = null;
       try {
-        fos = new java.io.FileOutputStream("/data/local/tmp/easycontrol_applist.txt");
+        String outPath = (args != null && args.length > 0 && args[0] != null && args[0].startsWith("/data/local/tmp/"))
+          ? args[0] : "/data/local/tmp/easycontrol_applist.txt";
+        fos = new java.io.FileOutputStream(outPath);
         for (String line : lines) fos.write((line + "\n").getBytes("UTF-8"));
       } catch (Throwable ignored) {
       } finally {

@@ -27,6 +27,7 @@ public final class LauncherDeviceStatus {
     public boolean fullOnPlug;
     public boolean awake;
     public String freeStorageText = "";
+    public float batteryPowerW = -1f; // 电池侧功率幅值（瓦），<=0 表示未获取到或为 0（界面隐藏不显示 0）
   }
 
   public interface Callback { void onStatus(Status s); }
@@ -66,7 +67,8 @@ public final class LauncherDeviceStatus {
         }
         // 用轻量的 dumpsys display（主屏 Display State）替代昂贵的 SurfaceFlinger dump：
         // ColorOS 熄背光后 mWakefulness 可能仍 Awake，Display State=ON/OFF 同样可靠且开销小得多
-        String cmd = "echo __B__; dumpsys battery | grep -E 'level:|scale:|status:|AC powered:|USB powered:|Wireless powered:'; "
+        String cmd = "echo __B__; dumpsys battery | grep -E 'level:|scale:|status:|voltage:|AC powered:|USB powered:|Wireless powered:|Battery current'; "
+          + "echo __I__; service call batteryproperties 1 i32 2 2>/dev/null; cat /sys/class/power_supply/battery/current_now 2>/dev/null; "
           + "echo __P__; dumpsys power | grep -m 1 'mWakefulness='; "
           + "echo __D__; dumpsys display | grep -m 1 'Display State='";
         String out = adb.runAdbCmd(cmd);
@@ -84,14 +86,15 @@ public final class LauncherDeviceStatus {
     }, "lc-dev-status").start();
   }
 
-  private static Status parse(String out) {
+  static Status parse(String out) {
     Status s = new Status();
-    String bPart = section(out, "__B__", "__P__");
+    String bPart = section(out, "__B__", "__I__");
+    String iPart = section(out, "__I__", "__P__");
     String pPart = section(out, "__P__", "__D__");
     String dPart = section(out, "__D__", null);
 
     // 电池
-    Integer level = null, scale = null;
+    Integer level = null, scale = null, voltageMv = null, oplusCurrentMa = null;
     boolean ac = false, usb = false, wl = false;
     int status = -1;
     for (String raw : bPart.split("\\r?\\n")) {
@@ -99,6 +102,16 @@ public final class LauncherDeviceStatus {
       if (line.startsWith("level:")) level = parseIntAfter(line);
       else if (line.startsWith("scale:")) scale = parseIntAfter(line);
       else if (line.startsWith("status:")) status = parseIntAfter(line);
+      else if (line.startsWith("voltage:")) voltageMv = parseIntAfter(line);
+      else if (line.startsWith("Battery current")) {
+        java.util.regex.Matcher m = Pattern.compile("(-?\\d+)\\s*$").matcher(line);
+        if (m.find()) {
+          try {
+            int ma = Integer.parseInt(m.group(1));
+            if (Math.abs(ma) <= 20000) oplusCurrentMa = ma;
+          } catch (NumberFormatException ignored) { }
+        }
+      }
       else if (line.startsWith("AC powered:")) ac = line.contains("true");
       else if (line.startsWith("USB powered:")) usb = line.contains("true");
       else if (line.startsWith("Wireless powered:")) wl = line.contains("true");
@@ -111,6 +124,17 @@ public final class LauncherDeviceStatus {
     s.fullOnPlug = plugged && s.batteryPct >= 100;
     s.charging = status == 2 || (plugged && s.batteryPct >= 0 && s.batteryPct < 100);
 
+    // 电池充放电功率 = 电压(V) × 电流(A)。电流优先走系统 binder BatteryPropertiesRegistrar（绕过 ColorOS 等对 sysfs 的权限限制），
+    // 不支持时回退 sysfs current_now / OPLUS Battery current。功率方向由充电状态判定，取电流绝对值避免厂商正负号约定差异。
+    Long rawCurrent = parseCurrentNowRaw(iPart);
+    Long currentUa = rawCurrent != null ? normalizeCurrentUa(rawCurrent, oplusCurrentMa)
+      : (oplusCurrentMa != null ? oplusCurrentMa * 1000L : null);
+    if (currentUa != null) {
+      int vmv = (voltageMv != null && voltageMv >= 2400 && voltageMv <= 10500) ? voltageMv : 3850; // 异常电压值用锂电标称 3.85V 兜底
+      double w = Math.abs(currentUa) * (double) vmv / 1e9;
+      if (w >= 0.05 && w < 300) s.batteryPowerW = (float) w; // 只有非零且不为微小噪声的有效读数才显示
+    }
+
     // 物理背光亮灭：优先轻量的 Display State（ColorOS 熄背光后 mWakefulness 可能仍 Awake），缺失时回退 mWakefulness
     if (dPart.contains("Display State=") && (dPart.contains("Display State=ON") || dPart.contains("Display State=OFF"))) {
       s.awake = dPart.contains("Display State=ON");
@@ -118,6 +142,66 @@ public final class LauncherDeviceStatus {
       s.awake = pPart.contains("mWakefulness=Awake");
     }
     return s;
+  }
+
+  /**
+   * 解析 __I__ 段电流（µA）：
+   * 1) service call batteryproperties 1 i32 2（getProperty(BATTERY_PROPERTY_CURRENT_NOW)）返回的 Parcel hex；
+   * 2) 段内直接 cat /sys/class/power_supply/battery/current_now 输出的纯整数行。
+   * 系统服务不支持该属性时返回 Long.MIN_VALUE，视为无效并回退。
+   */
+  /**
+   * 归一化 binder / sysfs 原始电流为 µA：
+   * 部分内核 fuel gauge（如 ColorOS 的 current_now）sysfs 单位是 mA，Health HAL 原样透传导致返回 133、173 这类 mA 值；
+   * 标准内核返回 µA（几十万级）。有 OPLUS Battery current(mA) 时按数量级接近程度判别，否则非零原值 <20000 判定为 mA。
+   */
+  static long normalizeCurrentUa(long raw, Integer oplusMa) {
+    long absRaw = Math.abs(raw);
+    if (absRaw == 0) return 0L;
+    if (oplusMa != null && oplusMa != 0) {
+      double om = Math.abs(oplusMa);
+      double logDiffIfMa = Math.abs(Math.log(absRaw / om));
+      double logDiffIfUa = Math.abs(Math.log((absRaw / 1000.0) / om));
+      return logDiffIfMa <= logDiffIfUa ? raw * 1000L : raw;
+    }
+    return absRaw < 20000L ? raw * 1000L : raw;
+  }
+
+  static Long parseCurrentNowRaw(String iPart) {
+    if (iPart == null || iPart.trim().isEmpty()) return null;
+    java.util.List<Integer> words = new java.util.ArrayList<>();
+    for (String raw : iPart.split("\\r?\\n")) {
+      String line = raw.trim();
+      if (line.startsWith("0x")) {
+        int colon = line.indexOf(':');
+        if (colon < 0) continue;
+        String rest = line.substring(colon + 1);
+        int q = rest.indexOf('\'');
+        if (q >= 0) rest = rest.substring(0, q); // 去掉 service call 右侧 ASCII 预览列
+        for (String tok : rest.trim().split("\\s+")) {
+          if (tok.matches("[0-9a-fA-F]{8}")) words.add((int) Long.parseLong(tok, 16));
+        }
+      }
+    }
+    // 实测 Android 13 service call 返回固定 20 字节 Parcel：word0=异常码(0)，mLong 固定在 word3(低32位)、word4(高32位)
+    // （已用 Charge counter 858000µAh 在 word3、CAPACITY 100 在 word3 交叉验证；不要按第一个 1 标记搜索，word1 也可能为 1）
+    if (words.size() >= 5 && words.get(0) == 0) {
+      long v = (words.get(3) & 0xffffffffL) | ((long) words.get(4) << 32);
+      if (v != Long.MIN_VALUE && Math.abs(v) <= 50000000L) return v; // 不支持时 Long.MIN_VALUE，超范围亦视为无效
+    } else if (words.size() == 4 && words.get(0) == 0 && words.get(1) == 1) {
+      long v = (words.get(2) & 0xffffffffL) | ((long) words.get(3) << 32);
+      if (v != Long.MIN_VALUE && Math.abs(v) <= 50000000L) return v;
+    }
+    for (String raw : iPart.split("\\r?\\n")) {
+      String line = raw.trim();
+      if (line.matches("-?\\d+")) {
+        try {
+          long v = Long.parseLong(line);
+          if (Math.abs(v) <= 50000000L) return v;
+        } catch (NumberFormatException ignored) { }
+      }
+    }
+    return null;
   }
 
   private static String section(String all, String from, String to) {
@@ -140,9 +224,14 @@ public final class LauncherDeviceStatus {
   }
 
   public static String batteryLabel(Context ctx, Status s) {
-    if (s.batteryPct < 0) return "";
-    if (s.fullOnPlug) return ctx.getString(R.string.ui_dev_st_full_fmt, s.batteryPct);
-    if (s.charging) return ctx.getString(R.string.ui_dev_st_charge_fmt, s.batteryPct);
-    return ctx.getString(R.string.ui_dev_st_bat_fmt, s.batteryPct);
+    String base = s.batteryPct < 0 ? "" : (s.fullOnPlug
+      ? ctx.getString(R.string.ui_dev_st_full_fmt, s.batteryPct)
+      : (s.charging ? ctx.getString(R.string.ui_dev_st_charge_fmt, s.batteryPct) : ctx.getString(R.string.ui_dev_st_bat_fmt, s.batteryPct)));
+    if (s.batteryPowerW > 0f) {
+      String num = s.batteryPowerW < 100f ? String.format(java.util.Locale.US, "%.1f", s.batteryPowerW) : String.format(java.util.Locale.US, "%.0f", s.batteryPowerW);
+      String pw = ctx.getString((s.charging || s.fullOnPlug) ? R.string.ui_dev_st_power_charge_fmt : R.string.ui_dev_st_power_dis_fmt, num);
+      return base.isEmpty() ? pw : base + "，" + pw;
+    }
+    return base;
   }
 }

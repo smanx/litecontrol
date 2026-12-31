@@ -129,24 +129,8 @@ public class SmallView extends ViewOutlineProvider {
   private boolean snavHandleDragging = false;
   private float snavHandleDownRawY = 0f, snavHandleStartTop = 0f;
   private boolean snavDockLeft = false;
-  private final Runnable snavIdleDimTask = new Runnable() {
-    @Override public void run() {
-      if (!isShow || smallView == null) return;
-      if (smallView.barView != null && smallView.barView.getVisibility() == View.VISIBLE) return;
-      if (smallView.launcherNavBar.getVisibility() == View.VISIBLE && snavGlass != null) {
-        snavGlass.animateGlassAlpha(SNAV_ALPHA_IDLE, 280L);
-      }
-      // 顶部蓝色横杠句柄与悬浮胶囊同步 3 秒静置变淡（同一透明度与动画时长）
-      if (smallView.barLine != null && smallView.barLine.getVisibility() == View.VISIBLE) {
-        smallView.barLine.animate().cancel();
-        smallView.barLine.animate().alpha(SNAV_ALPHA_IDLE).setDuration(280L).start();
-      }
-      if (smallView.navEdgeHandle.getVisibility() == View.VISIBLE) {
-        smallView.navEdgeHandle.animate().cancel();
-        smallView.navEdgeHandle.animate().alpha(SHANDLE_ALPHA_IDLE).setDuration(280L).start();
-      }
-    }
-  };
+  private final top.saymzx.easycontrol.app.ui.NavPillDimmer snavDimmer = new top.saymzx.easycontrol.app.ui.NavPillDimmer(
+    snavHandler, SNAV_ALPHA_ACTIVE, SNAV_ALPHA_IDLE, SHANDLE_ALPHA_ACTIVE, SHANDLE_ALPHA_IDLE, 3000L);
   // 四角拖动缩放中：期间禁用 checkSizeAndSite 的自动位置钳制，
   // 否则每 2 秒的自动修正会在拖动中途把窗口跳走，松手后又跳回，表现为拖动过程错乱。
   private volatile boolean isResizing = false;
@@ -392,7 +376,7 @@ public class SmallView extends ViewOutlineProvider {
   }
 
   public void hide() {
-    snavHandler.removeCallbacks(snavIdleDimTask);
+    snavDimmer.cancel();
     if (launcherPanels != null) launcherPanels.hide();
     if (device != null) removeBootstrapIfSame(device.uuid, this);
     if (device == null) return;
@@ -756,7 +740,6 @@ public class SmallView extends ViewOutlineProvider {
     smallView.navHide.setBackground(UiTheme.rippleBorderless(UiTheme.color(ctx, R.color.ui_ripple_neutral)));
     smallView.launcherNavBar.setElevation(UiTheme.dp(ctx, 14f));
     smallView.launcherNavBar.setClipToOutline(true);
-    smallView.navEdgeHandle.setImageTintList(android.content.res.ColorStateList.valueOf(android.graphics.Color.argb(215, 255, 255, 255)));
     applySnavTheme();
 
     smallView.navHide.setOnClickListener(v -> { touchSnav(); collapseSnavToEdge(); });
@@ -791,7 +774,7 @@ public class SmallView extends ViewOutlineProvider {
     android.content.Context ctx = AppData.applicationContext;
     if (snavGlass == null) snavGlass = new top.saymzx.easycontrol.app.ui.FrostedGlassDrawable(ctx, UiTheme.dp(ctx, 18f));
     snavGlass.setDark(UiTheme.isAppNight(ctx)); // 液态空间胶囊跟随主题玻璃底（浅白玻/深玻）
-    snavGlass.setCornerRadius(UiTheme.dp(ctx, 999f));
+    snavGlass.setCornerRadius(UiTheme.dp(ctx, 11f)); // 与压扁后的小窗胶囊高度匹配，避免重置成全半圆
     android.content.res.ColorStateList whiteTint = android.content.res.ColorStateList.valueOf(UiTheme.text(ctx));
     if (smallView != null) {
       smallView.navHide.setImageTintList(whiteTint);
@@ -802,32 +785,23 @@ public class SmallView extends ViewOutlineProvider {
       if (smallView.navQuickSwitch != null) smallView.navQuickSwitch.setImageTintList(whiteTint);
     }
     if (smallView.launcherNavBar.getBackground() != snavGlass) smallView.launcherNavBar.setBackground(snavGlass);
-    smallView.navEdgeHandle.setBackground(UiTheme.roundStroke(UiTheme.surface(ctx), UiTheme.dp(ctx, 8f),
-      UiTheme.glassBorder(ctx), UiTheme.strokePx(ctx, 1f)));
-    smallView.navEdgeHandle.setImageTintList(android.content.res.ColorStateList.valueOf(UiTheme.primary(ctx)));
-    smallView.navEdgeHandle.setPadding(UiTheme.dp(ctx, 2f), UiTheme.dp(ctx, 3f), UiTheme.dp(ctx, 2f), UiTheme.dp(ctx, 3f));
+    // 手柄样式与全屏镜像/全屏桌面统一收口，不再单独覆盖成 primary 蓝箭头
+    top.saymzx.easycontrol.app.ui.NavEdgeHandleStyle.apply(ctx, smallView.navEdgeHandle);
+  }
+
+  private boolean canSnavIdleDim() {
+    if (!isShow || smallView == null) return false;
+    return smallView.barView == null || smallView.barView.getVisibility() != View.VISIBLE;
   }
 
   private void scheduleSnavIdleDim() {
-    snavHandler.removeCallbacks(snavIdleDimTask);
-    snavHandler.postDelayed(snavIdleDimTask, 3000L);
+    if (smallView == null) return;
+    snavDimmer.schedule(smallView.launcherNavBar, smallView.navEdgeHandle, smallView.barLine, snavGlass, this::canSnavIdleDim);
   }
 
   private void touchSnav() {
     if (smallView == null) return;
-    if (smallView.launcherNavBar.getAlpha() != 1f) smallView.launcherNavBar.setAlpha(1f);
-    if (snavGlass != null && snavGlass.getGlassAlpha() < SNAV_ALPHA_ACTIVE - 0.02f) {
-      snavGlass.animateGlassAlpha(SNAV_ALPHA_ACTIVE, 140L);
-    }
-    if (smallView.navEdgeHandle.getAlpha() < SHANDLE_ALPHA_ACTIVE - 0.02f) {
-      smallView.navEdgeHandle.animate().cancel();
-      smallView.navEdgeHandle.animate().alpha(SHANDLE_ALPHA_ACTIVE).setDuration(140L).start();
-    }
-    if (smallView.barLine != null && smallView.barLine.getAlpha() < SNAV_ALPHA_ACTIVE - 0.02f) {
-      smallView.barLine.animate().cancel();
-      smallView.barLine.animate().alpha(SNAV_ALPHA_ACTIVE).setDuration(140L).start();
-    }
-    scheduleSnavIdleDim();
+    snavDimmer.touch(smallView.launcherNavBar, smallView.navEdgeHandle, smallView.barLine, snavGlass, this::canSnavIdleDim);
   }
 
   private boolean onSnavBarDragTouch(View v, MotionEvent e) {
@@ -920,6 +894,7 @@ public class SmallView extends ViewOutlineProvider {
 
     final android.widget.LinearLayout bar = smallView.launcherNavBar;
     final android.widget.ImageView handle = smallView.navEdgeHandle;
+    top.saymzx.easycontrol.app.ui.NavEdgeHandleStyle.applyTheme(AppData.applicationContext, handle);
     bar.animate().cancel();
     handle.animate().cancel();
 
@@ -938,14 +913,14 @@ public class SmallView extends ViewOutlineProvider {
     float targetTx = hCx - (bar.getLeft() + bar.getWidth() / 2f);
     float targetTy = hCy - (bar.getTop() + bar.getHeight() / 2f);
 
-    snavHandler.removeCallbacks(snavIdleDimTask);
+    snavDimmer.cancel();
     snavCollapseAnimating = true;
 
     handle.setAlpha(0f);
     handle.setScaleX(0.55f);
     handle.setScaleY(0.55f);
     handle.setVisibility(View.VISIBLE);
-    handle.animate().alpha(SHANDLE_ALPHA_ACTIVE).scaleX(1f).scaleY(1f)
+    handle.animate().alpha(1f).scaleX(1f).scaleY(1f)
       .setStartDelay(110L).setDuration(190L).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
 
     bar.animate().translationX(targetTx).translationY(targetTy).scaleX(0.55f).scaleY(0.55f).alpha(0f)
@@ -960,7 +935,7 @@ public class SmallView extends ViewOutlineProvider {
         bar.setScaleY(1f);
         bar.setAlpha(1f);
         if (snavGlass != null) snavGlass.setGlassAlpha(SNAV_ALPHA_ACTIVE);
-        handle.setAlpha(SHANDLE_ALPHA_ACTIVE);
+        handle.setAlpha(1f);
         scheduleSnavIdleDim();
       }).start();
   }
@@ -1071,19 +1046,22 @@ public class SmallView extends ViewOutlineProvider {
     } else {
       btnSize = Math.min(baseBtn, (maxBarWByScreen - padH * 2) / visCount);
     }
+    // 压扁小窗悬浮胶囊高度：宽度与图标显示尺寸不变，只减小按钮高度和纵向 padding
+    final int btnH = Math.max(UiTheme.dp(ctx, 24f), Math.round(btnSize * 0.8f)); // 默认 36dp 宽 -> 29dp 高
     final int iconPad = Math.max(UiTheme.dp(ctx, 3f), Math.round(btnSize * 0.25f));
+    final int iconPadV = Math.max(UiTheme.dp(ctx, 3f), Math.round(iconPad * 0.5f));
     for (View b : btns) {
       ViewGroup.LayoutParams lp = b.getLayoutParams();
-      if (lp.width != btnSize || lp.height != btnSize) {
+      if (lp.width != btnSize || lp.height != btnH) {
         lp.width = btnSize;
-        lp.height = btnSize;
+        lp.height = btnH;
         b.setLayoutParams(lp);
       }
-      if (b.getPaddingLeft() != iconPad) b.setPadding(iconPad, iconPad, iconPad, iconPad);
+      if (b.getPaddingLeft() != iconPad || b.getPaddingTop() != iconPadV) b.setPadding(iconPad, iconPadV, iconPad, iconPadV);
     }
     smallView.launcherNavBar.setPadding(padH, 0, padH, 0);
     if (snavGlass == null) { snavGlass = new top.saymzx.easycontrol.app.ui.FrostedGlassDrawable(ctx, UiTheme.dp(ctx, 999f)); snavGlass.setDark(UiTheme.isAppNight(ctx)); }
-    snavGlass.setCornerRadius(btnSize / 2f);
+    snavGlass.setCornerRadius(btnH * 0.38f); // 随压扁后的按钮高度(btnH)缩小两侧弧形半径，不再按宽度算大半圆
     if (smallView.launcherNavBar.getBackground() != snavGlass) smallView.launcherNavBar.setBackground(snavGlass);
 
     if (bodyW > 0) {
@@ -1094,7 +1072,7 @@ public class SmallView extends ViewOutlineProvider {
         int topBarH = smallTopChromeH();
         int minTop = smallView.body.getTop() + topBarH + UiTheme.dp(ctx, 4f);
         int nl = smallView.body.getLeft() + Math.max(0, (bodyW - expectW) / 2);
-        int nt = Math.max(minTop, smallView.body.getBottom() - btnSize - UiTheme.dp(ctx, 12f));
+        int nt = Math.max(minTop, smallView.body.getBottom() - btnH - UiTheme.dp(ctx, 12f));
         if (barLp.leftMargin != nl || barLp.topMargin != nt) {
           barLp.leftMargin = nl;
           barLp.topMargin = nt;

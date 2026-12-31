@@ -15,33 +15,41 @@ import top.saymzx.easycontrol.app.entity.MyInterface;
 import top.saymzx.easycontrol.app.helper.PublicTools;
 
 public class AdbTools {
-  private static final HashMap<String, Adb> allAdbConnect = new HashMap<>();
+  private static final java.util.concurrent.ConcurrentHashMap<String, Adb> allAdbConnect = new java.util.concurrent.ConcurrentHashMap<>();
+  private static final java.util.concurrent.ConcurrentHashMap<String, Object> CONNECT_LOCKS = new java.util.concurrent.ConcurrentHashMap<>();
   // 投屏串流使用的 ADB 单包上限：比文件传输的 1MB 小，避免一次灌入多帧削弱流控、增加画面/音频缓冲延迟
   public static final int CAST_ADB_MAX_DATA = 64 * 1024;
   // 投屏 TCP 连接使用大收发缓冲 2MB：Nova 2S（Android 9/WiFi）实测 64KB 会触发 TCP 零窗口长时间停顿、
   // 512KB 仍偶发卡顿；加大缓冲余量避免瞬时读取抖动放大成数秒停顿
   public static final int CAST_TCP_BUFFER = 2 * 1024 * 1024;
   public static final ArrayList<Device> devicesList = new ArrayList<>();
-  public static final HashMap<String, UsbDevice> usbDevicesList = new HashMap<>();
+  public static final java.util.Map<String, UsbDevice> usbDevicesList = new java.util.concurrent.ConcurrentHashMap<>();
 
   // 连接ADB（复用缓存连接）。USB 设备严格复用同一条物理 ADB 会话（多路流靠 localId 复用），避免多实例抢占 USB 端点互相搅乱字节流。
-  public static synchronized Adb connectADB(Device device) throws Exception {
+  // 锁粒度为「单设备地址」，网络握手不占全局类锁：一台慢设备/无响应设备不会卡死其他设备的 connectADB。
+  public static Adb connectADB(Device device) throws Exception {
     String addressId = device.isLinkDevice() ? device.address : (device.adbTls ? "tls:" : "") + device.address + ":" + device.adbPort;
     Adb adb = allAdbConnect.get(addressId);
-    if (adb == null || adb.isClosed()) {
-      if (device.isLinkDevice()) {
-        adb = newAdbDirect(device);
-        adb.markUsbShared();
-      } else {
-        adb = newAdbDirect(device);
+    if (adb != null && !adb.isClosed()) return adb;
+    Object lock = CONNECT_LOCKS.computeIfAbsent(addressId, k -> new Object());
+    synchronized (lock) {
+      adb = allAdbConnect.get(addressId);
+      if (adb != null && !adb.isClosed()) return adb;
+      Adb fresh = newAdbDirect(device); // 网络/USB 握手在单设备锁内完成，不持类锁
+      if (device.isLinkDevice()) fresh.markUsbShared();
+      Adb existing = allAdbConnect.putIfAbsent(addressId, fresh);
+      if (existing != null && !existing.isClosed()) {
+        // 并发间隙别的调用方已放入新连接：复用已有连接，避免泄漏多余物理会话
+        fresh.closeSharedNow();
+        return existing;
       }
-      allAdbConnect.put(addressId, adb);
+      if (existing != null) allAdbConnect.put(addressId, fresh);
+      return fresh;
     }
-    return adb;
   }
 
   // 主动断开并清理某台 USB 设备缓存的共享 ADB 会话（用于 USB 拔出或重连复位）
-  public static synchronized void closeSharedUsbAdb(String address) {
+  public static void closeSharedUsbAdb(String address) {
     Adb old = allAdbConnect.remove(address);
     if (old != null) old.closeSharedNow();
   }
@@ -123,14 +131,18 @@ public class AdbTools {
         }
         String rs = adb.runAdbCmd("stat -c %s " + jarPath + " 2>/dev/null");
         if (rs == null || !rs.trim().equals(String.valueOf(jarBytes.length))) {
-          String tmp = jarPath + ".tmp";
-          adb.pushFile(new java.io.ByteArrayInputStream(jarBytes), tmp, null);
-          adb.runAdbCmd("mv -f " + tmp + " " + jarPath);
+          String tmp = jarPath + "." + UUID.randomUUID().toString().replace("-", "") + ".tmp";
+          try {
+            adb.pushFile(new java.io.ByteArrayInputStream(jarBytes), tmp, null);
+            adb.runAdbCmd("mv -f " + tmp + " " + jarPath);
+          } finally {
+            adb.runAdbCmd("rm -f " + tmp);
+          }
         }
-        // 合并删旧结果+执行 helper+读取 UTF-8 结果为单条 shell 往返（丢弃 app_process 标准输出/错误输出防杂讯混入）
-        String resultFile = "/data/local/tmp/easycontrol_applist.txt";
+        // 每次独立结果文件（带 UUID）防并发互相覆盖；执行完读取并顺带清理远端临时文件
+        String resultFile = "/data/local/tmp/easycontrol_applist_" + UUID.randomUUID().toString().replace("-", "") + ".txt";
         String cmd = "rm -f " + resultFile + "; app_process -Djava.class.path=" + jarPath
-          + " / top.saymzx.easycontrol.server.helper.AppListHelper >/dev/null 2>&1; cat " + resultFile + " 2>/dev/null";
+          + " / top.saymzx.easycontrol.server.helper.AppListHelper " + resultFile + " >/dev/null 2>&1; cat " + resultFile + " 2>/dev/null; rm -f " + resultFile;
         String output = adb.runAdbCmdUtf8(cmd);
         AppData.uiHandler.post(() -> handle.run(output));
       } catch (Exception e) {

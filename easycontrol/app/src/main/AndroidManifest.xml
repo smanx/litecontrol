@@ -15,6 +15,7 @@
   <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" /> <!-- 无线调试 mDNS 端口发现 -->
   <!-- 投屏保活前台服务 -->
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
   <uses-permission android:name="android.permission.WAKE_LOCK" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
   <uses-permission android:name="android.permission.USB_PERMISSION" /> <!-- USB -->

@@ -92,7 +92,7 @@ jobs:
           # 避免无意义的 3 次全量重跑（CI 每次都是全新检出，无需 clean，配合 --build-cache 复用）
           for i in 1 2 3; do
             echo "=== Build attempt $i ==="
-            if ./gradlew assembleRelease --no-daemon --build-cache > /tmp/gradle-build.log 2>&1; then
+            if ./gradlew testDebugUnitTest assembleRelease --no-daemon --build-cache > /tmp/gradle-build.log 2>&1; then
               tail -n 20 /tmp/gradle-build.log
               echo "Build succeeded on attempt $i"
               exit 0
@@ -128,6 +128,15 @@ jobs:
             app/build/outputs/apk/release/app-release-aligned.apk
           "$BUILD_TOOLS_DIR/apksigner" verify "app/build/outputs/apk/release/${APK_NAME}"
           echo "APK_NAME=${APK_NAME}" >> "$GITHUB_ENV"
+
+      # R8 混淆映射表不进 Release 公开附件，作为 Actions 私有 artifact 留存 90 天用于还原线上崩溃栈
+      - name: Upload R8 mapping artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LiteControl-mapping-${{ steps.meta.outputs.tag }}
+          path: easycontrol/app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: error
+          retention-days: 90
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v7

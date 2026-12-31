@@ -28,8 +28,8 @@ import top.saymzx.easycontrol.app.client.Client;
  */
 public class ScrcpyPlayer {
   private final ScrcpyStream stream;
-  private final ScrcpyVideoDecoder videoDecoder;
-  private final ScrcpyAudioDecoder audioDecoder;
+  private ScrcpyVideoDecoder videoDecoder;
+  private ScrcpyAudioDecoder audioDecoder;
   private final Handler playHandler;
   private final HandlerThread playThread;
   // 音频解码回调单独线程：AudioTrack WRITE_BLOCKING 可能阻塞，若与视频共用回调线程会拖慢视频渲染。
@@ -59,9 +59,10 @@ public class ScrcpyPlayer {
   private int biasSampleCount = 0;
   private volatile boolean audioBiasLocked = false;
   private final long playerStartMs = System.currentTimeMillis();
-  private final Thread bitrateThread;
-
   private final Thread controlThread;
+  private Thread videoThread;
+  private Thread audioInThread;
+  private Thread audioDecodeThread;
   private Surface currentVideoSurface;
   private boolean surfaceLost = false;
   // 本会话独立的视频统计（多实例并发时互不覆盖）
@@ -181,80 +182,98 @@ public class ScrcpyPlayer {
     playThread = new HandlerThread("scrcpy_play", Process.THREAD_PRIORITY_URGENT_DISPLAY);
     playThread.start();
     playHandler = new Handler(playThread.getLooper());
-
-    // 读第一帧视频（config 帧）作为 csd
-    ScrcpyProtocol.Frame firstVideo = readFrame(stream.videoStream);
-    ByteBuffer csd0 = ByteBuffer.wrap(firstVideo.data, 0, firstVideo.size);
-    videoDecoder = new ScrcpyVideoDecoder(stream.videoWidth, stream.videoHeight,
-      ScrcpyProtocol.videoCodecName(stream.videoCodecId), csd0, null, videoSurface, playHandler,
-      stream.videoDecodeMode, videoStats);
-    ClientController frameController = Client.getClientController(uuid);
-    if (frameController != null) frameController.setVideoStats(videoStats);
-    videoDecoder.setOnFrameRendered(() -> {
-      videoRenderedFrames.incrementAndGet();
-      if (frameController != null) frameController.onVideoFrameRendered();
-    });
-    // 按会话实例隔离上报实际编码格式与软/硬解标记（多实例并发时不与全局 VideoStats 串扰）
-    videoDecoder.setOnDecoderMetaListener((label, hw) -> {
-      ClientController cc = Client.getClientController(uuid);
-      if (cc != null) cc.setDecoderMeta(label, hw);
-    });
-    // decoder 真实输出尺寸可能与 session meta 不同（旋转时尤其明显），只用它校正
-    // textureView 的显示比例，保证画面长边完整、不裁切。
-    // 关键：绝不能用 decoder 输出尺寸去更新 stream.videoWidth/videoHeight。
-    // server 端 PositionMapper 会校验客户端上报的 screenSize 是否等于它编码时的 videoSize
-    // （session meta 尺寸），一旦不一致就丢弃所有触摸事件；而解码器输出尺寸因 crop/对齐
-    // 常与编码尺寸不同，且可能在编码重置后二次变化（表现为"投屏一会后触摸失效，但按键正常"）。
-    // 触摸坐标尺寸只由 server 的 session meta 通过 onNewSession() 驱动。
-    videoDecoder.setOnOutputSizeChanged((w, h) -> {
-      if (w <= 0 || h <= 0) return;
-      if (w == lastOutputWidth && h == lastOutputHeight) return;
-      lastOutputWidth = w;
-      lastOutputHeight = h;
-      AppData.uiHandler.post(() -> {
-        ClientController cc = Client.getClientController(uuid);
-        if (cc != null) cc.updateVideoAspect(w, h);
+    Thread ctl = null;
+    try {
+      // 读第一帧视频（config 帧）作为 csd
+      ScrcpyProtocol.Frame firstVideo = readFrame(stream.videoStream);
+      ByteBuffer csd0 = ByteBuffer.wrap(firstVideo.data, 0, firstVideo.size);
+      videoDecoder = new ScrcpyVideoDecoder(stream.videoWidth, stream.videoHeight,
+        ScrcpyProtocol.videoCodecName(stream.videoCodecId), csd0, null, videoSurface, playHandler,
+        stream.videoDecodeMode, videoStats);
+      ClientController frameController = Client.getClientController(uuid);
+      if (frameController != null) frameController.setVideoStats(videoStats);
+      videoDecoder.setOnFrameRendered(() -> {
+        videoRenderedFrames.incrementAndGet();
+        if (frameController != null) frameController.onVideoFrameRendered();
       });
-    });
+      // 按会话实例隔离上报实际编码格式与软/硬解标记（多实例并发时不与全局 VideoStats 串扰）
+      videoDecoder.setOnDecoderMetaListener((label, hw) -> {
+        ClientController cc = Client.getClientController(uuid);
+        if (cc != null) cc.setDecoderMeta(label, hw);
+      });
+      // decoder 真实输出尺寸可能与 session meta 不同（旋转时尤其明显），只用它校正
+      // textureView 的显示比例，保证画面长边完整、不裁切。
+      // 关键：绝不能用 decoder 输出尺寸去更新 stream.videoWidth/videoHeight。
+      // server 端 PositionMapper 会校验客户端上报的 screenSize 是否等于它编码时的 videoSize
+      // （session meta 尺寸），一旦不一致就丢弃所有触摸事件；而解码器输出尺寸因 crop/对齐
+      // 常与编码尺寸不同，且可能在编码重置后二次变化（表现为"投屏一会后触摸失效，但按键正常"）。
+      // 触摸坐标尺寸只由 server 的 session meta 通过 onNewSession() 驱动。
+      videoDecoder.setOnOutputSizeChanged((w, h) -> {
+        if (w <= 0 || h <= 0) return;
+        if (w == lastOutputWidth && h == lastOutputHeight) return;
+        lastOutputWidth = w;
+        lastOutputHeight = h;
+        AppData.uiHandler.post(() -> {
+          ClientController cc = Client.getClientController(uuid);
+          if (cc != null) cc.updateVideoAspect(w, h);
+        });
+      });
 
-    ScrcpyAudioDecoder tmpAudio = null;
-    if (withAudio && stream.audioStream != null) {
-      // 音频回调用独立 HandlerThread，避免 WRITE_BLOCKING 阻塞视频渲染回调
-      audioPlayThread = new HandlerThread("scrcpy_audio_play", Process.THREAD_PRIORITY_URGENT_AUDIO);
-      audioPlayThread.start();
-      audioPlayHandler = new Handler(audioPlayThread.getLooper());
-      ByteBuffer audioCsd = null;
-      if (stream.audioCodecId != ScrcpyProtocol.CODEC_RAW) {
-        // 编码模式（AAC/OPUS）：第一帧是 config 帧，作为解码器 csd
-        ScrcpyProtocol.Frame firstAudio = readFrame(stream.audioStream);
-        audioCsd = ByteBuffer.wrap(firstAudio.data);
+      ScrcpyAudioDecoder tmpAudio = null;
+      if (withAudio && stream.audioStream != null) {
+        // 音频回调用独立 HandlerThread，避免 WRITE_BLOCKING 阻塞视频渲染回调
+        audioPlayThread = new HandlerThread("scrcpy_audio_play", Process.THREAD_PRIORITY_URGENT_AUDIO);
+        audioPlayThread.start();
+        audioPlayHandler = new Handler(audioPlayThread.getLooper());
+        ByteBuffer audioCsd = null;
+        if (stream.audioCodecId != ScrcpyProtocol.CODEC_RAW) {
+          // 编码模式（AAC/OPUS）：第一帧是 config 帧，作为解码器 csd
+          ScrcpyProtocol.Frame firstAudio = readFrame(stream.audioStream);
+          audioCsd = ByteBuffer.wrap(firstAudio.data);
+        }
+        // raw 模式：没有 config 帧，第一帧直接是 PCM，交给 audioReceiveLoop 处理
+        tmpAudio = new ScrcpyAudioDecoder(audioCsd, audioPlayHandler, stream.audioCodecId);
       }
-      // raw 模式：没有 config 帧，第一帧直接是 PCM，交给 audioReceiveLoop 处理
-      tmpAudio = new ScrcpyAudioDecoder(audioCsd, audioPlayHandler, stream.audioCodecId);
-    }
-    audioDecoder = tmpAudio;
-    // 音画同步：视频解码器输出时读取扬声器当前播放的远端音频 PTS 做对齐（无音频时返回 MIN_VALUE 自动走即时渲染）
-    videoDecoder.setAudioClock(this::getCalibratedAudioPtsUs);
-    android.util.Log.i("Easycontrol_stream", "video transport="
-      + (stream.videoStream instanceof SocketByteStream ? "directTcp" : "adbTunnel")
-      + " audioCodecId=" + stream.audioCodecId + " withAudio=" + withAudio);
+      audioDecoder = tmpAudio;
+      // 音画同步：视频解码器输出时读取扬声器当前播放的远端音频 PTS 做对齐（无音频时返回 MIN_VALUE 自动走即时渲染）
+      videoDecoder.setAudioClock(this::getCalibratedAudioPtsUs);
+      android.util.Log.i("Easycontrol_stream", "video transport="
+        + (stream.videoStream instanceof SocketByteStream ? "directTcp" : "adbTunnel")
+        + " audioCodecId=" + stream.audioCodecId + " withAudio=" + withAudio);
 
-    // 视频：接收与解码合并为单线程（读取到帧后立即送入解码器，解码阻塞时自然形成网络背压）
-    startHighPriority(this::videoLoop, "scrcpy-video");
-    if (withAudio && audioDecoder != null) {
-      startHighPriority(this::audioReceiveLoop, "scrcpy-audio-in");
-      startHighPriority(this::audioDecodeLoop, "scrcpy-audio-decode");
-    }
-    controlThread = startHighPriority(this::controlLoop, "scrcpy-control-out");
-    bitrateLastTime = System.currentTimeMillis();
-    bitrateThread = startHighPriority(this::bitrateLoop, "scrcpy-bitrate");
+      // 视频：接收与解码合并为单线程（读取到帧后立即送入解码器，解码阻塞时自然形成网络背压）
+      videoThread = startHighPriority(this::videoLoop, "scrcpy-video");
+      if (withAudio && audioDecoder != null) {
+        audioInThread = startHighPriority(this::audioReceiveLoop, "scrcpy-audio-in");
+        audioDecodeThread = startHighPriority(this::audioDecodeLoop, "scrcpy-audio-decode");
+      }
+      ctl = startHighPriority(this::controlLoop, "scrcpy-control-out");
+      bitrateLastTime = System.currentTimeMillis();
+      // 码率统计放到已有 playHandler 上每秒执行，不再单占一条常驻线程
+      playHandler.postDelayed(bitrateTask, 1000L);
 
-    // 对齐 scrcpy 官方 --turn-screen-off：视频流就绪后发一次 SET_DISPLAY_POWER(false)，
-    // server 关屏并注册 cleanUp，退出时自动恢复屏幕（需 cleanup=true）。
-    if (turnScreenOff) sendControl(ScrcpyProtocol.setDisplayPower(false));
-    // 注意：服务端初始推流本身就是以 config + IDR 关键帧开始的，启动时无需再发 resetVideo()。
-    // 在部分老设备（如 Android 8 PowerVR 编码器）上启动瞬间重建编码器会导致重置后采集停帧；
-    // resetVideo 仅在 Surface 丢失/重建等必要时调用（见 setSurface）。
+      // 对齐 scrcpy 官方 --turn-screen-off：视频流就绪后发一次 SET_DISPLAY_POWER(false)，
+      // server 关屏并注册 cleanUp，退出时自动恢复屏幕（需 cleanup=true）。
+      if (turnScreenOff) sendControl(ScrcpyProtocol.setDisplayPower(false));
+      // 注意：服务端初始推流本身就是以 config + IDR 关键帧开始的，启动时无需再发 resetVideo()。
+      // 在部分老设备（如 Android 8 PowerVR 编码器）上启动瞬间重建编码器会导致重置后采集停帧；
+      // resetVideo 仅在 Surface 丢失/重建等必要时调用（见 setSurface）。
+    } catch (Exception e) {
+      // 构造失败回滚：清理已建的 HandlerThread / MediaCodec / AudioTrack / 子线程与半消费流，杜绝孤儿线程与资源泄漏
+      closed = true;
+      playHandler.removeCallbacks(bitrateTask);
+      playThread.quitSafely();
+      if (audioPlayThread != null) audioPlayThread.quitSafely();
+      if (videoThread != null) videoThread.interrupt();
+      if (audioInThread != null) audioInThread.interrupt();
+      if (audioDecodeThread != null) audioDecodeThread.interrupt();
+      if (ctl != null) ctl.interrupt();
+      if (videoDecoder != null) videoDecoder.release();
+      if (audioDecoder != null) audioDecoder.release();
+      try { stream.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+      throw e;
+    }
+    controlThread = ctl;
   }
 
   // 输入端极端滞后追赶（音画同步开启时生效）：仅当视频帧在送入解码器前已比当前声音慢超过 300ms 时，
@@ -306,8 +325,10 @@ public class ScrcpyPlayer {
         }
         if (f.isConfig()) {
           if (waitingConfig && pendingReset.get()) {
-            // 新 config 帧：用新尺寸 + 新 csd 重建解码器
-            videoDecoder.reset(pendingWidth, pendingHeight, f.dataBuffer, null);
+            // 新 config 帧：用新尺寸 + 新 csd 重建解码器；失败则抛错走断流自动重连而非黑屏空转
+            if (!videoDecoder.reset(pendingWidth, pendingHeight, f.dataBuffer, null)) {
+              throw new java.io.IOException("video decoder reset failed on session meta");
+            }
             pendingReset.set(false);
             waitingConfig = false;
           }
@@ -518,8 +539,13 @@ public class ScrcpyPlayer {
         }
       }
     } catch (InterruptedException ignored) {
+      Thread.currentThread().interrupt();
     } catch (Exception e) {
-      if (!closed) PublicTools.logToast("scrcpy", "audio decode: " + e.getMessage(), false);
+      // 音频解码器失效（如 onError / 输入槽丢失）：关流触发自动重连，绝不留在黑屏/无声假活状态
+      if (!closed) {
+        PublicTools.logToast("scrcpy", "audio decode: " + e.getMessage(), false);
+        stream.close();
+      }
     }
   }
 
@@ -596,23 +622,21 @@ public class ScrcpyPlayer {
     }
   }
 
-  // 每秒计算一次实际传输速率（Mbps）并回调给 UI 显示
-  private void bitrateLoop() {
-    try {
-      while (!closed && !Thread.interrupted()) {
-        Thread.sleep(1000);
-        if (closed) break;
+  // 每秒计算一次实际传输速率（Mbps）并回调给 UI 显示（在 playHandler 上调度，无独立线程）
+  private final Runnable bitrateTask = new Runnable() {
+    @Override public void run() {
+      if (closed) return;
+      try {
         long now = System.currentTimeMillis();
         long bytes = videoBytes.getAndSet(0);
         long elapsed = now - bitrateLastTime;
         bitrateLastTime = now;
-        if (elapsed <= 0) continue;
-        // Mbps = (bytes × 8 bits) / (elapsed ms / 1000) / 1e6 = bytes × 8 / elapsed / 1000
+        if (elapsed <= 0) { playHandler.postDelayed(this, 1000L); return; }
         lastMbps = bytes * 8.0 / elapsed / 1000.0;
         long inFrames = videoInputFrames.getAndSet(0);
         long outFrames = videoRenderedFrames.getAndSet(0);
-        double inFps = elapsed > 0 ? inFrames * 1000.0 / elapsed : 0;
-        double outFps = elapsed > 0 ? outFrames * 1000.0 / elapsed : 0;
+        double inFps = inFrames * 1000.0 / elapsed;
+        double outFps = outFrames * 1000.0 / elapsed;
         long avDiffUs = videoStats.getLastAvDiffUs();
         double avDiffMs = avDiffUs == Long.MIN_VALUE ? Double.NaN : avDiffUs / 1000.0;
         if (top.saymzx.easycontrol.app.BuildConfig.ENABLE_DEBUG_FEATURE) {
@@ -623,29 +647,39 @@ public class ScrcpyPlayer {
         }
         final double mbps = lastMbps;
         AppData.uiHandler.post(() -> {
+          if (closed) return;
           ClientController cc = Client.getClientController(uuid);
           if (cc != null) cc.setBitrate(mbps);
         });
-      }
-    } catch (InterruptedException ignored) {
-    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
-  }
+      } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+      if (!closed) playHandler.postDelayed(this, 1000L);
+    }
+  };
 
   public void close() {
     if (closed) return;
     closed = true;
-    playThread.quitSafely();
+    if (playThread != null) {
+      playHandler.removeCallbacks(bitrateTask);
+      playThread.quitSafely();
+    }
     if (audioPlayThread != null) audioPlayThread.quitSafely();
+    // 中断并唤醒所有阻塞在队列/poll/sleep 上的工作线程；随后释放解码器与流解除 socket 阻塞读
+    if (videoThread != null) videoThread.interrupt();
+    if (audioInThread != null) audioInThread.interrupt();
+    if (audioDecodeThread != null) audioDecodeThread.interrupt();
+    if (controlThread != null) controlThread.interrupt();
     ScrcpyProtocol.Frame leftover;
     while ((leftover = rawAudioQueue.poll()) != null) recycleAudioFrame(leftover);
     synchronized (audioLock) {
       if (latestAudioFrame != null) { recycleAudioFrame(latestAudioFrame); latestAudioFrame = null; }
       audioLock.notifyAll();
     }
-    if (videoDecoder != null) videoDecoder.release();
     if (audioDecoder != null) audioDecoder.release();
+    // 先关流唤醒 videoLoop 的阻塞读（避免边读边释放解码器），再释放视频解码器
+    stream.close();
+    if (videoDecoder != null) videoDecoder.release();
     // 断开时的亮屏/锁屏由 Client.close() 用独立 ADB 连接统一处理（见“断开时操作”配置），
     // 不在这里通过即将关闭的 control 通道发送，避免时序问题。
-    stream.close();
   }
 }

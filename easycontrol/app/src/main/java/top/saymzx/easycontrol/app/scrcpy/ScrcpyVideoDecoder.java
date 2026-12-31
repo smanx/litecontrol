@@ -284,6 +284,9 @@ public class ScrcpyVideoDecoder {
 
     @Override
     public void onOutputFormatChanged(@NonNull MediaCodec codec, @NonNull MediaFormat format) {
+      synchronized (lock) {
+        if (codec != decodec) return; // 忽略旧解码器迟到的尺寸回调，避免覆盖新解码器比例
+      }
       int w = format.containsKey(MediaFormat.KEY_WIDTH) ? format.getInteger(MediaFormat.KEY_WIDTH) : -1;
       int h = format.containsKey(MediaFormat.KEY_HEIGHT) ? format.getInteger(MediaFormat.KEY_HEIGHT) : -1;
       int rot = format.containsKey(MediaFormat.KEY_ROTATION) ? format.getInteger(MediaFormat.KEY_ROTATION) : 0;
@@ -511,8 +514,9 @@ public class ScrcpyVideoDecoder {
   /**
    * 编码重置（旋转/分辨率变化）：用新尺寸与新的 csd 重建解码器。
    */
-  // synchronized 串行化重建入口：防止串流线程 reset 与 UI 线程 setSurface 并发重建互清 inputQueue 导致永久无输入槽位
-  public synchronized void reset(int newWidth, int newHeight, ByteBuffer csd0, ByteBuffer csd1) {
+  // synchronized 串行化重建入口：防止串流线程 reset 与 UI 线程 setSurface 并发重建互清 inputQueue 导致永久无输入槽位。
+  // 返回 false 表示新解码器创建失败（此时 decodec 已为 null，调用方必须走重连而非继续黑屏空转）。
+  public synchronized boolean reset(int newWidth, int newHeight, ByteBuffer csd0, ByteBuffer csd1) {
     try {
       MediaCodec old;
       synchronized (lock) {
@@ -528,10 +532,15 @@ public class ScrcpyVideoDecoder {
       try { if (old != null) { old.stop(); old.release(); } } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       this.width = newWidth;
       this.height = newHeight;
-      this.csd0Copy = copyBuffer(csd0);
-      this.csd1Copy = copyBuffer(csd1);
+      if (csd0 != null) this.csd0Copy = copyBuffer(csd0);
+      if (csd1 != null) this.csd1Copy = copyBuffer(csd1);
       createDecoder(this.csd0Copy, this.csd1Copy);
-    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+      return true;
+    } catch (Exception e) {
+      android.util.Log.w("Easycontrol_stream", "video decoder reset failed: " + e);
+      top.saymzx.easycontrol.app.helper.AppLog.ignored(e);
+      return false;
+    }
   }
 
   // SurfaceView 切换/重建时更换输出 Surface：优先 setOutputSurface，失败则重建解码器
@@ -589,7 +598,17 @@ public class ScrcpyVideoDecoder {
 
   // 返回值：true 表示该压缩包已成功送入 MediaCodec 输入缓冲；false 表示未送入（重建中/输入槽超时/异常）。
   // 等待输入缓冲的总时长有硬上限（250ms），保证 videoLoop 读流线程绝不会被单次 decode 永久卡死、停止读取网络 socket。
-  public boolean decode(ByteBuffer data, long ptsUs) throws InterruptedException {
+  private long lastQueuePtsUs = 0L;
+
+  // 生成严格递增的本机入队时间戳（us）：避免同一微秒内两帧 key 相同导致 PTS 映射互相覆盖、AV 同步错判
+  private long nextUniqueQueuePtsUs() {
+    long nowUs = System.nanoTime() / 1000L;
+    if (nowUs <= lastQueuePtsUs) nowUs = lastQueuePtsUs + 1L;
+    lastQueuePtsUs = nowUs;
+    return nowUs;
+  }
+
+  public boolean decode(ByteBuffer data, long ptsUs) throws Exception {
     final long deadlineNs = System.nanoTime() + 250_000_000L;
     while (true) {
       MediaCodec codec;
@@ -609,12 +628,13 @@ public class ScrcpyVideoDecoder {
             // 会触发 getInputBuffer "index is not owned by client" 返回 null，导致关键帧迟迟喂不进解码器。
             // 完整 reset 先让 decodec=null 并 stop/release 旧解码器（旧索引随之失效销毁），再全新 configure+start 新解码器，
             // 新索引干净入队，彻底消除索引所有权错乱。必须先更新冷却时间戳防重入。
-            lastStallResetMs = System.currentTimeMillis();
+            lastStallResetMs = nowMs;
             lastOutputNs = System.nanoTime();
-            reset(width, height, csd0Copy, csd1Copy);
+            boolean ok = reset(width, height, csd0Copy, csd1Copy);
             synchronized (lock) {
               waitingForKeyFrame = true;
             }
+            if (!ok) throw new java.io.IOException("video decoder stall rebuild failed");
             pendingStallReset = true;
             return false;
           }
@@ -635,10 +655,10 @@ public class ScrcpyVideoDecoder {
         ByteBuffer in = codec.getInputBuffer(inIndex);
         if (in == null) {
           releaseInFlightFrame(codec);
-          return false;
+          return handleLostInputSlot(codec);
         }
         int size = data.remaining();
-        long queuePtsUs = System.nanoTime() / 1000L;
+        long queuePtsUs = nextUniqueQueuePtsUs();
         in.clear();
         in.put(data);
         codec.queueInputBuffer(inIndex, 0, size, queuePtsUs, 0);
@@ -654,11 +674,26 @@ public class ScrcpyVideoDecoder {
           clearDecRing();
         }
         return true;
-      } catch (Exception ignored) {
+      } catch (IllegalStateException | IllegalArgumentException e) {
         releaseInFlightFrame(codec);
-        return false;
+        return handleLostInputSlot(codec);
       }
     }
+  }
+
+  // MediaCodec 不会为「已出队但未 queue 回去」的输入索引重新回调 onInputBufferAvailable。
+  // 因此槽位失效/写入异常后绝不能再投喂下一帧混用坏队列：带 3s 冷却走完整重建并请求关键帧；冷却期内复发则抛错让上层重连。
+  private boolean handleLostInputSlot(MediaCodec codec) throws java.io.IOException {
+    long nowMs = System.currentTimeMillis();
+    if (nowMs - lastStallResetMs > 3000L) {
+      lastStallResetMs = nowMs;
+      boolean ok = reset(width, height, csd0Copy, csd1Copy);
+      waitingForKeyFrame = true;
+      if (!ok) throw new java.io.IOException("video decoder rebuild after slot loss failed");
+      pendingStallReset = true;
+      return false;
+    }
+    throw new java.io.IOException("video input slot error twice in 3s on codec " + codec.getName());
   }
 
   public void release() {

@@ -20,12 +20,16 @@ public class Adb {
   // 0=按通道类型自动选择（TCP 1MB / USB 15KB）；投屏流可传较小值以保持低延迟背压精度
   private final int requestedMaxData;
   private int localIdPool = 1;
+  private volatile int maxInboundPayload = AdbProtocol.CONNECT_MAXDATA_TCP;
   private int MAX_DATA = AdbProtocol.CONNECT_MAXDATA;
   private final ConcurrentHashMap<Integer, BufferStream> connectionStreams = new ConcurrentHashMap<>(10);
   private final ConcurrentHashMap<Integer, BufferStream> openStreams = new ConcurrentHashMap<>(5);
+  // 正在等待首个 OKAY 的 localId 集合：只有这些 localId 允许在 handleIn 中首次建流，杜绝未知流乱建
+  private final java.util.Set<Integer> pendingOpenIds = java.util.Collections.newSetFromMap(new ConcurrentHashMap<Integer, Boolean>());
+  private final java.util.Set<Integer> openFailedIds = java.util.Collections.newSetFromMap(new ConcurrentHashMap<Integer, Boolean>());
   // open() 在发起连接时登记每个 localId 的背压水位，createNewStream() 读取（仅连接阶段短暂存在）
-  // 必须用线程安全 Map：open() 线程写、handleIn 线程读，无额外锁保护
   private final ConcurrentHashMap<Integer, Long> streamHighWater = new ConcurrentHashMap<>();
+  private static final int HANDSHAKE_TIMEOUT_MS = 8000;
 
   private final Thread handleInThread = new Thread(this::handleIn);
 
@@ -44,11 +48,12 @@ public class Adb {
   // readTimeoutMs > 0 时该连接启用 SO_TIMEOUT（用于一次性文件拉取，避免网络异常时永久阻塞）
   public Adb(String address, int port, AdbKeyPair keyPair, int maxData, int socketBufferSize, int readTimeoutMs) throws Exception {
     this.requestedMaxData = maxData;
-    channel = new TcpChannel(address, port, socketBufferSize, readTimeoutMs);
+    channel = new TcpChannel(address, port, socketBufferSize, Math.max(readTimeoutMs, HANDSHAKE_TIMEOUT_MS));
     try {
       connect(keyPair);
+      ((TcpChannel) channel).setReadTimeout(readTimeoutMs);
     } catch (Exception e) {
-      closeChannelQuietly();
+      closeInternal(true);
       throw e;
     }
   }
@@ -57,10 +62,12 @@ public class Adb {
     if (usbDevice == null) throw new IOException("no usb connect");
     this.requestedMaxData = 0;
     channel = new UsbChannel(usbDevice);
+    ((UsbChannel) channel).setReadTimeout(15000);
     try {
       connect(keyPair);
+      ((UsbChannel) channel).setReadTimeout(0);
     } catch (Exception e) {
-      closeChannelQuietly();
+      closeInternal(true);
       throw e;
     }
   }
@@ -74,20 +81,22 @@ public class Adb {
   public Adb(String address, int port, AdbKeyPair keyPair, java.security.cert.X509Certificate tlsCert,
              int maxData, int socketBufferSize, int readTimeoutMs, boolean wirelessTls) throws Exception {
     this.requestedMaxData = maxData;
-    channel = new TcpChannel(address, port, socketBufferSize, readTimeoutMs);
+    channel = new TcpChannel(address, port, socketBufferSize, Math.max(readTimeoutMs, HANDSHAKE_TIMEOUT_MS));
     if (!wirelessTls) {
       try {
         connect(keyPair);
+        ((TcpChannel) channel).setReadTimeout(readTimeoutMs);
       } catch (Exception e) {
-        closeChannelQuietly();
+        closeInternal(true);
         throw e;
       }
       return;
     }
     try {
-      connectWirelessTls(address, port, keyPair, tlsCert, maxData, readTimeoutMs);
+      connectWirelessTls(address, port, keyPair, tlsCert, maxData, Math.max(readTimeoutMs, HANDSHAKE_TIMEOUT_MS));
+      ((TcpChannel) channel).setReadTimeout(readTimeoutMs);
     } catch (Exception e) {
-      if (!isClosed) closeChannelQuietly();
+      closeInternal(true);
       throw e;
     }
   }
@@ -96,6 +105,7 @@ public class Adb {
                                   int maxData, int readTimeoutMs) throws Exception {
     int defaultMaxData = AdbProtocol.CONNECT_MAXDATA_TCP;
     int localMaxData = maxData > 0 ? Math.min(maxData, defaultMaxData) : defaultMaxData;
+    maxInboundPayload = localMaxData;
     channel.write(AdbProtocol.generateConnect(localMaxData));
     AdbProtocol.AdbMessage first = AdbProtocol.AdbMessage.parseAdbMessage(channel);
     if (first != null && first.command == AdbProtocol.CMD_STLS) {
@@ -135,6 +145,7 @@ public class Adb {
     int defaultMaxData = isTcp ? AdbProtocol.CONNECT_MAXDATA_TCP : AdbProtocol.CONNECT_MAXDATA;
     int localMaxData = requestedMaxData > 0 ? Math.min(requestedMaxData, defaultMaxData) : defaultMaxData;
     if (!isTcp) localMaxData = Math.min(localMaxData, AdbProtocol.CONNECT_MAXDATA);
+    maxInboundPayload = localMaxData;
     // 连接ADB并认证
     channel.write(AdbProtocol.generateConnect(localMaxData));
     AdbProtocol.AdbMessage message = AdbProtocol.AdbMessage.parseAdbMessage(channel);
@@ -170,6 +181,7 @@ public class Adb {
         if (remain <= 0) throw new InterruptedException("wait stream close timeout");
         wait(remain);
       }
+      if (isClosed) throw new InterruptedException("adb connection closed");
     }
   }
 
@@ -182,25 +194,55 @@ public class Adb {
     synchronized (this) {
       localId = localIdPool++ * (canMultipleSend ? 1 : -1);
     }
-    // 记录该 localId 期望的背压水位，createNewStream 时取用
+    // 记录该 localId 期望的背压水位与挂起 OPEN 身份，createNewStream 时取用
     streamHighWater.put(localId, highWater);
-    writeToChannel(AdbProtocol.generateOpen(localId, destination));
+    pendingOpenIds.add(localId);
     BufferStream bufferStream = null;
-    long deadline = System.currentTimeMillis() + OPEN_TIMEOUT_MS;
-    // 条件谓词循环（先检查 openStreams 再 wait）：handleIn 可能在 wait 前就创建好流并 notifyAll，
-    // 同时带超时兜底，避免 adbd 无响应时永久等待
-    synchronized (this) {
-      while (!isClosed) {
-        bufferStream = openStreams.remove(localId);
-        if (bufferStream != null) break;
-        long remain = deadline - System.currentTimeMillis();
-        if (remain <= 0) break;
-        wait(remain);
+    boolean opened = false;
+    boolean remoteClosed = false;
+    try {
+      writeToChannel(AdbProtocol.generateOpen(localId, destination));
+      if (isClosed) throw new java.io.UncheckedIOException(new java.io.IOException("adb connection closed before open: " + destination));
+      long deadline = System.currentTimeMillis() + OPEN_TIMEOUT_MS;
+      // 条件谓词循环（先检查 openStreams 再 wait）：handleIn 可能在 wait 前就创建好流并 notifyAll
+      synchronized (this) {
+        while (!isClosed) {
+          bufferStream = openStreams.remove(localId);
+          if (bufferStream != null) {
+            opened = true;
+            break;
+          }
+          if (openFailedIds.remove(localId)) { // 远端对 OPEN 直接回 CLSE（如隧道 socket 尚未就绪）
+            remoteClosed = true;
+            break;
+          }
+          long remain = deadline - System.currentTimeMillis();
+          if (remain <= 0) break;
+          wait(remain);
+        }
+      }
+      if (bufferStream == null) {
+        // 注意：超时/远端拒绝/连接关闭都不可抛 InterruptedException（调用方会误判为线程中断而放弃重试）
+        String reason = remoteClosed ? "open stream rejected by remote (CLSE)" : (isClosed ? "adb connection closed during open" : "open stream timeout");
+        throw new java.io.UncheckedIOException(new java.io.IOException(reason + ": " + destination));
+      }
+      return bufferStream;
+    } catch (InterruptedException ie) {
+      Thread.currentThread().interrupt(); // 真正的线程中断：恢复中断标志并原样抛出
+      throw ie;
+    } finally {
+      pendingOpenIds.remove(localId);
+      openFailedIds.remove(localId);
+      streamHighWater.remove(localId);
+      if (!opened) {
+        // 超时/异常路径必须清掉可能晚到的流并通知远端关闭，防止后台残留孤儿 shell/forward
+        BufferStream leftover = openStreams.remove(localId);
+        if (leftover != null) {
+          try { leftover.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+        }
+        if (!isClosed && !remoteClosed) writeToChannel(AdbProtocol.generateClose(localId, 0));
       }
     }
-    streamHighWater.remove(localId);
-    if (bufferStream == null) throw new InterruptedException("open stream timeout: " + destination);
-    return bufferStream;
   }
 
   public String restartOnTcpip(int port) throws InterruptedException {
@@ -209,43 +251,123 @@ public class Adb {
     return new String(bufferStream.readByteArrayBeforeClose().array());
   }
 
+  // 缺少 java.nio.charset.StandardCharsets 导入时使用全限定名兜底
+  private static final java.nio.charset.Charset UTF8 = java.nio.charset.StandardCharsets.UTF_8;
+
   public void pushFile(InputStream file, String remotePath, MyInterface.MyFunctionInt handleProcess) throws Exception {
-    // 打开链接
-    BufferStream bufferStream = open("sync:", false);
-    // 发送信令，建立push通道（头部与路径合并为一次写入）
-    String sendString = remotePath + ",33206";
-    byte[] bytes = sendString.getBytes();
-    ByteBuffer sendPacket = ByteBuffer.allocate(8 + bytes.length);
-    sendPacket.put(AdbProtocol.generateSyncHeader("SEND", bytes.length));
-    sendPacket.put(bytes);
-    sendPacket.flip();
-    bufferStream.write(sendPacket);
-    // 发送文件：sync 协议单块最大 64KB，同时不超过 ADB 单包上限
-    int chunkSize = Math.max(1024, Math.min(64 * 1024, MAX_DATA - 128));
-    byte[] byteArray = new byte[chunkSize];
-    long hasSendLen = 0;
-    long allNeedSendLen = file.available();
-    int lastProcess = 0;
-    int len = file.read(byteArray, 0, byteArray.length);
-    do {
-      ByteBuffer dataPacket = ByteBuffer.allocate(8 + len);
-      dataPacket.put(AdbProtocol.generateSyncHeader("DATA", len));
-      dataPacket.put(byteArray, 0, len);
-      dataPacket.flip();
-      bufferStream.write(dataPacket);
-      hasSendLen += len;
-      int newProcess = allNeedSendLen > 0 ? (int) (((double) hasSendLen / allNeedSendLen) * 100) : 100;
-      if (newProcess != lastProcess) {
-        lastProcess = newProcess;
-        if (handleProcess != null) handleProcess.run(lastProcess);
+    BufferStream bufferStream = null;
+    boolean ok = false;
+    try {
+      bufferStream = open("sync:", false);
+      String sendString = remotePath + ",33206";
+      byte[] bytes = sendString.getBytes(UTF8);
+      ByteBuffer sendPacket = ByteBuffer.allocate(8 + bytes.length);
+      sendPacket.put(AdbProtocol.generateSyncHeader("SEND", bytes.length));
+      sendPacket.put(bytes);
+      sendPacket.flip();
+      bufferStream.write(sendPacket);
+      // 发送文件：sync 协议单块最大 64KB，同时不超过 ADB 单包上限
+      int chunkSize = Math.max(1024, Math.min(64 * 1024, MAX_DATA - 128));
+      byte[] byteArray = new byte[chunkSize];
+      long hasSendLen = 0;
+      long allNeedSendLen = measureInputLength(file);
+      int lastProcess = 0;
+      int sentChunks = 0;
+      int consumedAcks = 0;
+      int len = file.read(byteArray, 0, byteArray.length);
+      while (len > 0) {
+        ByteBuffer dataPacket = ByteBuffer.allocate(8 + len);
+        dataPacket.put(AdbProtocol.generateSyncHeader("DATA", len));
+        dataPacket.put(byteArray, 0, len);
+        dataPacket.flip();
+        bufferStream.write(dataPacket);
+        sentChunks++;
+        hasSendLen += len;
+        int newProcess = allNeedSendLen > 0 ? (int) Math.min(100, (((double) hasSendLen / allNeedSendLen) * 100)) : 100;
+        if (newProcess != lastProcess) {
+          lastProcess = newProcess;
+          if (handleProcess != null) handleProcess.run(lastProcess);
+        }
+        // 主动排空已到达的 OKAY/FAIL 回包，防止远端缓冲写满导致停等互锁，并及时发现空间不足/权限错误
+        consumedAcks += drainPushResponses(bufferStream, false, 0L);
+        len = file.read(byteArray, 0, byteArray.length);
       }
-      len = file.read(byteArray, 0, byteArray.length);
-    } while (len > 0);
-    file.close();
-    // 传输完成，为了方便，文件日期定为2024.1.1 0:0
-    bufferStream.write(AdbProtocol.generateSyncHeader("DONE", 1704038400));
-    bufferStream.write(AdbProtocol.generateSyncHeader("QUIT", 0));
-    waitStreamClosed(bufferStream, CLOSE_TIMEOUT_MS);
+      // 传输完成，为了方便，文件日期定为2024.1.1 0:0
+      bufferStream.write(AdbProtocol.generateSyncHeader("DONE", 1704038400));
+      bufferStream.write(AdbProtocol.generateSyncHeader("QUIT", 0));
+      // 收齐/确认剩余 ACK（服务端完成 DONE 后通常会主动关闭流，isClosed 也可作为完成条件）
+      long overallDeadline = System.currentTimeMillis() + 20000L;
+      long lastAckProgressMs = System.currentTimeMillis();
+      while (bufferStream != null && !bufferStream.isClosed() && System.currentTimeMillis() < overallDeadline) {
+        long sliceDeadline = Math.min(overallDeadline, System.currentTimeMillis() + 1500L);
+        int got = drainPushResponses(bufferStream, true, sliceDeadline);
+        consumedAcks += got;
+        if (got > 0) lastAckProgressMs = System.currentTimeMillis();
+        if (consumedAcks >= sentChunks + 1) break;
+        if (consumedAcks > 0 && System.currentTimeMillis() - lastAckProgressMs > 2000L) break;
+      }
+      ok = true;
+      // 本地主动关流会发 CLSE 释放远端 sync 服务；无需再等 CLOSE_TIMEOUT_MS
+      try { bufferStream.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+      if (Thread.interrupted()) Thread.currentThread().interrupt();
+    } finally {
+      if (file != null) { try { file.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); } }
+      if (bufferStream != null && (!ok || !bufferStream.isClosed())) {
+        try { bufferStream.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+      }
+    }
+  }
+
+  private static long measureInputLength(InputStream file) {
+    try {
+      if (file instanceof java.io.FileInputStream) return ((java.io.FileInputStream) file).getChannel().size();
+      if (file instanceof java.io.ByteArrayInputStream) return file.available();
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+    try { return file.available(); } catch (Exception ignored) { return -1L; }
+  }
+
+  // 解析接收缓冲中完整的 sync 响应头；waitAll 时等待直到还有完整 8 字节或 deadline
+  private static int drainPushResponses(BufferStream bs, boolean waitSome, long deadline) throws Exception {
+    int acks = 0;
+    byte[] header = new byte[8];
+    while (true) {
+      if (bs.getSize() < 8) {
+        if (!waitSome || bs.isClosed() || System.currentTimeMillis() >= deadline) break;
+        Thread.sleep(5L);
+        continue;
+      }
+      bs.readInto(header, 0, 8);
+      String id = new String(header, 0, 4, "UTF-8");
+      int arg = (header[4] & 0xFF) | ((header[5] & 0xFF) << 8) | ((header[6] & 0xFF) << 16) | ((header[7] & 0xFF) << 24);
+      if ("OKAY".equals(id)) {
+        acks++;
+      } else if ("FAIL".equals(id)) {
+        String err = readSyncErrorText(bs, arg);
+        throw new java.io.IOException("adb push failed: " + err);
+      } else {
+        throw new java.io.IOException("unexpected adb sync response: " + id);
+      }
+    }
+    return acks;
+  }
+
+  private static String readSyncErrorText(BufferStream bs, int len) throws Exception {
+    int n = Math.max(0, Math.min(len, 64 * 1024));
+    if (n == 0) return "unknown error";
+    long deadline = System.currentTimeMillis() + 5000L;
+    byte[] out = new byte[n];
+    int pos = 0;
+    while (pos < n && System.currentTimeMillis() < deadline) {
+      int avail = bs.getSize();
+      if (avail <= 0) {
+        Thread.sleep(5L);
+        continue;
+      }
+      int chunk = Math.min(avail, n - pos);
+      bs.readInto(out, pos, chunk);
+      pos += chunk;
+    }
+    return new String(out, 0, pos, UTF8);
   }
 
   // 从被控端拉取文件到本地输出流（ADB sync RECV 协议）
@@ -277,6 +399,7 @@ public class Adb {
       String id = new String(header, 0, 4, "UTF-8");
       int size = (header[4] & 0xFF) | ((header[5] & 0xFF) << 8) | ((header[6] & 0xFF) << 16) | ((header[7] & 0xFF) << 24);
       if ("DATA".equals(id)) {
+        if (size < 0 || size > 64 * 1024 * 1024) throw new java.io.IOException("invalid sync DATA size: " + size);
         int remain = size;
         while (remain > 0) {
           int n = Math.min(remain, data.length);
@@ -297,7 +420,7 @@ public class Adb {
         if (err.length > 0) bufferStream.readInto(err, 0, err.length);
         throw new Exception("pull failed: " + new String(err, "UTF-8"));
       } else {
-        break;
+        throw new java.io.IOException("unexpected adb sync reply in pull: " + id);
       }
     }
     out.flush();
@@ -346,25 +469,43 @@ public class Adb {
 
   private void handleIn() {
     try {
-      while (!Thread.interrupted()) {
-        AdbProtocol.AdbMessage message = AdbProtocol.AdbMessage.parseAdbMessage(channel);
+      while (!Thread.interrupted() && !isClosed) {
+        AdbProtocol.AdbMessage message = AdbProtocol.AdbMessage.parseAdbMessage(channel, maxInboundPayload);
         BufferStream bufferStream = connectionStreams.get(message.arg1);
-        boolean isNeedNotify = bufferStream == null;
-        // 新连接
-        if (isNeedNotify) bufferStream = createNewStream(message.arg1, message.arg0, message.arg1 > 0);
+        boolean isNeedNotify = false;
         switch (message.command) {
           case AdbProtocol.CMD_OKAY:
-            bufferStream.setCanWrite(true);
+            if (bufferStream != null) {
+              bufferStream.setCanWrite(true);
+            } else if (pendingOpenIds.remove(message.arg1)) {
+              // 仅未完成的本地 OPEN 收到首个 OKAY 才允许建流；迟到/重复的无主流 OKAY 直接忽略
+              bufferStream = createNewStream(message.arg1, message.arg0, message.arg1 > 0);
+              // 关键：ADB 首个 OKAY 同时是第一笔写信用，BufferStream 初始 canWrite=false 必须在此置 true，
+              // 否则后续所有首包 write 都卡在 sink 里直到超时（且无更多 OKAY 可等）。
+              bufferStream.setCanWrite(true);
+              isNeedNotify = true;
+            }
             break;
           case AdbProtocol.CMD_WRTE:
-            // 背压：未超水位立即回 OKAY；超水位则挂起，等消费端降到低水位后由 sendOkay 补发。
-            // 这样 server 端全速灌入时会自然阻塞，source 不再无界积压。
-            if (bufferStream.pushSourceWithAck(message.payload, message.arg1, message.arg0))
-              writeToChannel(AdbProtocol.generateOkay(message.arg1, message.arg0));
+            // 背压：未超水位立即回 OKAY；超水位则挂起计数，消费端降到低水位后一次性补齐所有 OKAY
+            if (bufferStream != null) {
+              if (bufferStream.pushSourceWithAck(message.payload, message.arg1, message.arg0))
+                writeToChannel(AdbProtocol.generateOkay(message.arg1, message.arg0));
+            }
             break;
           case AdbProtocol.CMD_CLSE:
-            bufferStream.close();
-            isNeedNotify = true;
+            // 已建流的 CLSE 关流并唤醒等待者；pending OPEN 收到 CLSE 说明远端拒绝（隧道未就绪等），立即唤醒 open 重试；
+            // 其余无主流 CLSE 忽略（不新建流、不回 CLSE 回环）。
+            if (bufferStream != null) {
+              connectionStreams.remove(message.arg1, bufferStream);
+              bufferStream.close();
+              isNeedNotify = true;
+            } else if (pendingOpenIds.remove(message.arg1)) {
+              openFailedIds.add(message.arg1);
+              isNeedNotify = true;
+            }
+            break;
+          default:
             break;
         }
         if (isNeedNotify) {
@@ -376,16 +517,20 @@ public class Adb {
     } catch (Throwable ignored) {
       // 必须捕获 Throwable（含 OOM）：handleIn 线程若因异常直接退出而不关闭流，
       // 拉取线程会永远阻塞在 BufferNew.takeFirst()，表现为 loading 无限转圈、无流量。
-      close();
+      top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored);
+      // 致命错误必须硬关闭（即便 USB 共享连接）：否则 isClosed=false 的假活连接会被继续复用
+      closeInternal(true);
     }
   }
 
   private void writeToChannel(ByteBuffer byteBuffer) {
     synchronized (channel) {
+      if (isClosed) return;
       try {
         channel.write(byteBuffer);
       } catch (Exception ignored) {
-        close();
+        top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored);
+        closeInternal(true);
       }
     }
   }
@@ -448,7 +593,9 @@ public class Adb {
     if (!closeGuard.compareAndSet(false, true)) return;
     usbSharedMode = false;
     isClosed = true;
-    handleInThread.interrupt();
+    pendingOpenIds.clear();
+    streamHighWater.clear();
+    if (handleInThread.isAlive()) handleInThread.interrupt();
     for (Object bufferStream : connectionStreams.values().toArray()) ((BufferStream) bufferStream).close();
     try {
       channel.close();

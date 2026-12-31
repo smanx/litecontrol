@@ -94,6 +94,23 @@ public final class LauncherBridge {
 
   private static final java.util.concurrent.ConcurrentHashMap<String, Integer> SDK_MEM =
     new java.util.concurrent.ConcurrentHashMap<>();
+  private static final java.util.concurrent.ConcurrentHashMap<String, Object> SDK_QUERY_LOCKS =
+    new java.util.concurrent.ConcurrentHashMap<>();
+  // 有界后台工作池（6 线程、守护线程）：替代散落在各处无上限的 new Thread(...)，防止多设备/多桌面并发时线程膨胀
+  private static final java.util.concurrent.ExecutorService BRIDGE_EXECUTOR =
+    java.util.concurrent.Executors.newFixedThreadPool(6, new java.util.concurrent.ThreadFactory() {
+      private int seq = 0;
+      @Override public synchronized Thread newThread(Runnable r) {
+        Thread t = new Thread(r, "lc-bridge-worker-" + (++seq));
+        t.setDaemon(true);
+        return t;
+      }
+    });
+
+  private static void runBg(String name, Runnable task) {
+    BRIDGE_EXECUTOR.execute(task);
+  }
+
   public interface SdkCallback { void onResult(int sdk); }
 
   public static Integer getCachedRemoteSdk(Device device) {
@@ -105,20 +122,31 @@ public final class LauncherBridge {
     if (device == null) { if (cb != null) cb.onResult(-1); return; }
     Integer hit = SDK_MEM.get(device.getOriginUuid());
     if (hit != null) { if (cb != null) AppData.uiHandler.post(() -> cb.onResult(hit)); return; }
-    new Thread(() -> {
+    final String key = device.getOriginUuid();
+    runBg("lc-query-remote-sdk", () -> {
+      // 按设备单飞（per-key 锁 + 锁内二次查缓存）：并发查询同一设备 SDK 只建一次 ADB，不同设备互不阻塞
+      Object kLock = SDK_QUERY_LOCKS.computeIfAbsent(key, k -> new Object());
       int sdk = -1;
-      Adb adb = null;
-      try {
-        adb = openFreshAdb(device);
-        String s = adb.runAdbCmd("getprop ro.build.version.sdk");
-        if (s != null) sdk = Integer.parseInt(s.trim());
-      } catch (Throwable ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); } finally {
-        if (adb != null) try { adb.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+      synchronized (kLock) {
+        Integer cached = SDK_MEM.get(key);
+        if (cached != null) {
+          final int res = cached;
+          AppData.uiHandler.post(() -> { if (cb != null) cb.onResult(res); });
+          return;
+        }
+        Adb adb = null;
+        try {
+          adb = openFreshAdb(device);
+          String s = adb.runAdbCmd("getprop ro.build.version.sdk");
+          if (s != null) sdk = Integer.parseInt(s.trim());
+        } catch (Throwable ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); } finally {
+          if (adb != null) try { adb.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+        }
+        if (sdk > 0) SDK_MEM.put(key, sdk);
       }
-      if (sdk > 0) SDK_MEM.put(device.getOriginUuid(), sdk);
       final int res = sdk;
       AppData.uiHandler.post(() -> { if (cb != null) cb.onResult(res); });
-    }, "lc-query-remote-sdk").start();
+    });
   }
 
   // 本地持久化的「包名 -> 应用名」映射：进入启动器列表尚未拉完前，收藏分区可先按真实中文名秒显示
@@ -279,7 +307,7 @@ public final class LauncherBridge {
   // 在工作线程完成 fresh 解析/拼音排序后，把结果回主线程；统一在此更新缓存并分发回调
   private static void fetchFreshAdb(String key, Device device, FreshAppsCallback resultCb) {
     AdbTools.getAppList(device, output -> {
-      new Thread(() -> {
+      runBg("lc-applist-parse", () -> {
         final List<AppItem> fresh = parseAndSortFresh(output);
         final boolean ok = !fresh.isEmpty();
         AppData.uiHandler.post(() -> {
@@ -291,7 +319,7 @@ public final class LauncherBridge {
           }
           if (resultCb != null) resultCb.onResult(deliver, ok);
         });
-      }, "lc-applist-parse").start();
+      });
     });
   }
 
@@ -314,7 +342,7 @@ public final class LauncherBridge {
       }
       final String savedRaw = appListPrefs().getString("list_" + cacheKey, "");
       if (savedRaw != null && !savedRaw.isEmpty()) {
-        new Thread(() -> {
+        runBg("lc-applist-cache-read", () -> {
           final List<AppItem> cached = parseSavedApps(savedRaw);
           AppData.uiHandler.post(() -> {
             if (!cached.isEmpty()) {
@@ -322,7 +350,7 @@ public final class LauncherBridge {
               if (silentCb != null) refreshAppsFresh(device, silentCb);
             } else runSingleFreshLoad(device, cacheKey, cb);
           });
-        }, "lc-applist-cache-read").start();
+        });
         return;
       }
     }
@@ -347,7 +375,7 @@ public final class LauncherBridge {
       INFLIGHT_CB.put(key, nl);
     }
     // 基线快照解析放后台线程，避免阻塞主线程 JSON 解析
-    new Thread(() -> {
+    runBg("lc-applist-baseline", () -> {
       List<AppItem> baseline;
       List<AppItem> mem = APPS_MEM.get(key);
       if (mem != null && !mem.isEmpty()) baseline = new ArrayList<>(mem);
@@ -368,7 +396,7 @@ public final class LauncherBridge {
           for (FreshAppsCallback c : cbs) if (c != null) c.onResult(new ArrayList<>(out), changed);
         });
       });
-    }, "lc-applist-baseline").start();
+    });
   }
 
   /** 计算当前版本应用集合对应的缓存目录：应用安装/卸载/版本变化时哈希变化自动失效旧图标。 */
@@ -401,7 +429,7 @@ public final class LauncherBridge {
   }
 
   public static void fetchIcons(Device device, List<String> pkgs, File cacheDir, IconsCallback cb) {
-    new Thread(() -> {
+    runBg("lc-launcher-icons", () -> {
       Map<String, Bitmap> map = new HashMap<>();
       try {
         cacheDir.mkdirs();
@@ -450,7 +478,7 @@ public final class LauncherBridge {
       } catch (Throwable ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       final Map<String, Bitmap> result = map;
       AppData.uiHandler.post(() -> cb.onResult(result));
-    }, "lc-launcher-icons").start();
+    });
   }
 
   /** 按含真实版本号的列表计算缓存目录批量获取真实应用图标（缓存命中零 ADB，缺失才批量拉取；回调在主线程）。 */
@@ -469,7 +497,7 @@ public final class LauncherBridge {
 
   /** 解析本会话新建的虚拟屏 displayId：取 scrcpy 日志中最后一条（最新）New display 行，避免误认领历史残留旧虚拟屏。 */
   public static void resolveNewestSessionVd(Device device, VdIdCallback cb) {
-    new Thread(() -> {
+    runBg("lc-resolve-own-vd", () -> {
       int found = -1;
       try {
         Adb adb = openFreshAdb(device);
@@ -487,11 +515,11 @@ public final class LauncherBridge {
       } catch (Throwable ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       final int res = found;
       AppData.uiHandler.post(() -> cb.onResult(res));
-    }, "lc-resolve-own-vd").start();
+    });
   }
 
   public static void listVdTasks(Device device, int displayId, TasksCallback cb) {
-    new Thread(() -> {
+    runBg("lc-launcher-tasks", () -> {
       List<TaskItem> list = new ArrayList<>();
       try {
         for (String raw : requestTasks(device, displayId)) {
@@ -507,7 +535,7 @@ public final class LauncherBridge {
       final List<TaskItem> result = list;
       android.util.Log.i("Easycontrol_launcher", "listTasks vd=" + displayId + " count=" + result.size());
       AppData.uiHandler.post(() -> cb.onResult(result));
-    }, "lc-launcher-tasks").start();
+    });
   }
 
   /** 同步拉取所有非 0 扩展屏上的应用包名（与多任务 listVdTasks 共用同一服务端解析器，结果完全一致）。 */
@@ -537,7 +565,7 @@ public final class LauncherBridge {
       if (onDone != null) onDone.run();
       return;
     }
-    new Thread(() -> {
+    runBg("lc-launcher-rm-tasks", () -> {
       try {
         StringBuilder args = new StringBuilder();
         for (String t : tokens) {
@@ -551,7 +579,7 @@ public final class LauncherBridge {
         }
       } catch (Throwable ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       if (onDone != null) AppData.uiHandler.post(onDone);
-    }, "lc-launcher-rm-tasks").start();
+    });
   }
 
   private static Adb openFreshAdb(Device device) throws Exception {

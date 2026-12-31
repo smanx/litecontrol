@@ -22,9 +22,11 @@ public final class ScreenOffControlManager {
   private final Object lock = new Object();
   private volatile boolean stopped = false;
   private volatile String mode;
-  private Adb adb;
-  private BufferStream shell;
-  private String jarPath;
+  private volatile Adb adb;
+  private volatile BufferStream shell;
+  private volatile String jarPath;
+  private final java.util.concurrent.atomic.AtomicBoolean started = new java.util.concurrent.atomic.AtomicBoolean(false);
+  private volatile Thread hbThread;
 
   public ScreenOffControlManager(Device device, String initialMode) {
     this.device = device;
@@ -36,6 +38,7 @@ public final class ScreenOffControlManager {
   }
 
   public void start() {
+    if (!started.compareAndSet(false, true)) return; // 防重复 start 叠加多个心跳线程
     Thread t = new Thread(this::runInternal, "lc-screenoff-start");
     t.setDaemon(true);
     t.start();
@@ -52,10 +55,17 @@ public final class ScreenOffControlManager {
             }
           }
         }
-      } catch (InterruptedException ignored) {}
+      } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
     }, "lc-screenoff-hb");
     hb.setDaemon(true);
+    hbThread = hb;
     hb.start();
+  }
+
+  private void failAndStop(BufferStream s, Adb a) {
+    stopped = true;
+    if (hbThread != null) hbThread.interrupt();
+    closeQuietly(s, a);
   }
 
   private void runInternal() {
@@ -71,7 +81,7 @@ public final class ScreenOffControlManager {
           try { Thread.sleep(500L); } catch (InterruptedException ignored) { break; }
         }
       }
-      if (a == null || stopped) return;
+      if (a == null || stopped) { failAndStop(null, a); return; }
       localAdb = a;
       final String path = "/data/local/tmp/lc_keepoff_helper_" + BuildConfig.VERSION_CODE + ".jar";
       String tmpPath = path + "." + (System.currentTimeMillis() % 1000000) + ".tmp";
@@ -80,7 +90,7 @@ public final class ScreenOffControlManager {
       // 原子 mv 到固定版本路径：正在运行的旧实例继续持有原 inode 不受影响，也不会在 /data/local/tmp 堆积会话临时文件
       a.runAdbCmd("mv -f " + tmpPath + " " + path);
       if (stopped) {
-        closeQuietly(localShell, a);
+        failAndStop(localShell, a);
         return;
       }
       // 非交互 shell 流（无 PTY 提示符/回显）：stdin 命令直达 app_process，断连关闭 socket 时可靠 EOF 退出
@@ -91,7 +101,7 @@ public final class ScreenOffControlManager {
       localShell = sh;
       synchronized (lock) {
         if (stopped) {
-          closeQuietly(localShell, a);
+          failAndStop(localShell, localAdb);
           return;
         }
         adb = localAdb;
@@ -105,7 +115,7 @@ public final class ScreenOffControlManager {
       android.util.Log.i("Easycontrol_keepoff", "started mode=" + mode + " for " + device.address);
     } catch (Exception e) {
       android.util.Log.w("Easycontrol_keepoff", "start failed: " + e);
-      closeQuietly(localShell, localAdb);
+      failAndStop(localShell, localAdb);
     }
   }
 
@@ -129,6 +139,7 @@ public final class ScreenOffControlManager {
 
   public void stop() {
     stopped = true;
+    if (hbThread != null) hbThread.interrupt();
     synchronized (lock) {
       closeQuietly(shell, adb);
       shell = null;

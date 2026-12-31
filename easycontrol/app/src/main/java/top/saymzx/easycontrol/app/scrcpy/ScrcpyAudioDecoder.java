@@ -26,8 +26,10 @@ public class ScrcpyAudioDecoder {
   private static final int SAMPLE_RATE = 48000;
   private static final int CHANNELS = 2;
   private final boolean raw;
-  private final MediaCodec decodec;
+  private MediaCodec decodec;
   private final AudioTrack audioTrack;
+  private volatile boolean codecFailed = false;
+  private byte[] pcmCopyBuf = new byte[32 * 1024]; // 编码回调单线程复用，避免每个输出包 new byte[]
   private final LinkedBlockingQueue<Integer> inputQueue = new LinkedBlockingQueue<>();
   // 音频主时钟：以最近写入的 PCM 块末尾远端 PTS 为锚点，按 AudioTrack 已播放采样帧数回推扬声器当前播放时刻。
   // 每块用自身真实 pts 重算锚点，因此中途丢弃旧 PCM 包不会造成时间轴累积漂移。
@@ -56,7 +58,10 @@ public class ScrcpyAudioDecoder {
     }
 
     @Override
-    public void onError(@NonNull MediaCodec codec, @NonNull MediaCodec.CodecException e) { }
+    public void onError(@NonNull MediaCodec codec, @NonNull MediaCodec.CodecException e) {
+      codecFailed = true;
+      top.saymzx.easycontrol.app.helper.AppLog.ignored(e);
+    }
 
     @Override
     public void onOutputFormatChanged(@NonNull MediaCodec codec, @NonNull MediaFormat format) { }
@@ -90,23 +95,31 @@ public class ScrcpyAudioDecoder {
       return;
     }
 
-    // 编码模式：MediaCodec 解码
-    String mime = (codecId == ScrcpyProtocol.CODEC_OPUS)
-      ? MediaFormat.MIMETYPE_AUDIO_OPUS : MediaFormat.MIMETYPE_AUDIO_AAC;
-    MediaCodec codec = MediaCodec.createDecoderByType(mime);
-    MediaFormat format = MediaFormat.createAudioFormat(mime, SAMPLE_RATE, CHANNELS);
-    if (csd0 != null) format.setByteBuffer("csd-0", csd0);
-    if (codecId == ScrcpyProtocol.CODEC_OPUS) {
-      ByteBuffer zero = ByteBuffer.wrap(new byte[]{0, 0, 0, 0, 0, 0, 0, 0});
-      format.setByteBuffer("csd-1", zero);
-      format.setByteBuffer("csd-2", zero);
+    MediaCodec codec = null;
+    try {
+      String mime = (codecId == ScrcpyProtocol.CODEC_OPUS)
+        ? MediaFormat.MIMETYPE_AUDIO_OPUS : MediaFormat.MIMETYPE_AUDIO_AAC;
+      codec = MediaCodec.createDecoderByType(mime);
+      MediaFormat format = MediaFormat.createAudioFormat(mime, SAMPLE_RATE, CHANNELS);
+      if (csd0 != null) format.setByteBuffer("csd-0", csd0);
+      if (codecId == ScrcpyProtocol.CODEC_OPUS) {
+        ByteBuffer zero = ByteBuffer.wrap(new byte[]{0, 0, 0, 0, 0, 0, 0, 0});
+        format.setByteBuffer("csd-1", zero);
+        format.setByteBuffer("csd-2", zero);
+      }
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && playHandler != null)
+        codec.setCallback(callback, playHandler);
+      else codec.setCallback(callback);
+      codec.configure(format, null, null, 0);
+      decodec = codec;
+      codec.start();
+    } catch (Exception e) {
+      // 构造中途失败必须完整回收已 play 的 AudioTrack 和半配置 codec，防止泄漏音频硬件与后台线程
+      try { audioTrack.stop(); audioTrack.release(); } catch (Exception ignored) { }
+      try { if (codec != null) { codec.stop(); codec.release(); } } catch (Exception ignored) { }
+      decodec = null;
+      throw e;
     }
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && playHandler != null)
-      codec.setCallback(callback, playHandler);
-    else codec.setCallback(callback);
-    codec.configure(format, null, null, 0);
-    codec.start();
-    decodec = codec;
   }
 
   /**
@@ -186,8 +199,9 @@ public class ScrcpyAudioDecoder {
           remaining -= written;
         }
       } else {
-        byte[] tmp = new byte[size];
-        buffer.duplicate().get(tmp);
+        if (pcmCopyBuf.length < size) pcmCopyBuf = new byte[Math.max(size, pcmCopyBuf.length * 2)];
+        byte[] tmp = pcmCopyBuf;
+        buffer.duplicate().get(tmp, 0, size);
         int off = 0;
         while (off < size) {
           int n = Math.min(chunk, size - off);
@@ -243,20 +257,35 @@ public class ScrcpyAudioDecoder {
     return raw;
   }
 
-  public void decode(ByteBuffer data, long ptsUs) throws InterruptedException {
+  // 返回值：true 已投喂/写入；false 本周期无输入槽或正在关闭（不阻塞网络读取线程）。
+  // 解码器致命异常（onError / 槽位失效 / queue 异常）抛出 IOException 让上层关流重连，绝不静默卡死。
+  public boolean decode(ByteBuffer data, long ptsUs) throws Exception {
     if (raw) {
       writeAudio(data, data.remaining(), ptsUs);
-      return;
+      return true;
     }
+    if (codecFailed) throw new java.io.IOException("audio MediaCodec reported error");
+    MediaCodec codec = decodec;
+    if (codec == null) throw new java.io.IOException("audio MediaCodec released");
+    Integer polled = inputQueue.poll(250, java.util.concurrent.TimeUnit.MILLISECONDS);
+    if (polled == null) return false;
+    int inIndex = polled;
     try {
-      int inIndex = inputQueue.take();
-      ByteBuffer in = decodec.getInputBuffer(inIndex);
-      if (in == null) return;
+      ByteBuffer in = codec.getInputBuffer(inIndex);
+      if (in == null) {
+        codecFailed = true;
+        throw new java.io.IOException("audio input buffer is null (slot lost)");
+      }
       int size = data.remaining();
       in.clear();
       in.put(data);
-      decodec.queueInputBuffer(inIndex, 0, size, ptsUs, 0);
-    } catch (IllegalStateException ignored) {
+      codec.queueInputBuffer(inIndex, 0, size, ptsUs, 0);
+      return true;
+    } catch (java.io.IOException e) {
+      throw e;
+    } catch (Exception e) {
+      codecFailed = true;
+      throw new java.io.IOException("audio queueInputBuffer failed: " + e.getMessage(), e);
     }
   }
 

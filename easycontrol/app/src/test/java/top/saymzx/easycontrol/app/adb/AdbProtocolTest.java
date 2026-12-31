@@ -83,7 +83,7 @@ public class AdbProtocolTest {
   public void parseAdbMessageReadsHeaderAndPayload() throws Exception {
     byte[] payload = "host::\0".getBytes(StandardCharsets.UTF_8);
     ByteBuffer raw = ByteBuffer.allocate(AdbProtocol.ADB_HEADER_LENGTH + payload.length).order(ByteOrder.LITTLE_ENDIAN);
-    raw.putInt(AdbProtocol.CMD_CNXN).putInt(AdbProtocol.CONNECT_VERSION).putInt(8192).putInt(payload.length).putInt(0).putInt(0).put(payload);
+    raw.putInt(AdbProtocol.CMD_CNXN).putInt(AdbProtocol.CONNECT_VERSION).putInt(8192).putInt(payload.length).putInt(0).putInt(~AdbProtocol.CMD_CNXN).put(payload);
     raw.flip();
     AdbProtocol.AdbMessage msg = AdbProtocol.AdbMessage.parseAdbMessage(new FakeChannel(raw));
     assertEquals(AdbProtocol.CMD_CNXN, msg.command);
@@ -93,5 +93,54 @@ public class AdbProtocolTest {
     byte[] actual = new byte[payload.length];
     msg.payload.get(actual);
     assertArrayEquals(payload, actual);
+  }
+
+  private static ByteBuffer headerOf(int cmd, int arg0, int arg1, int len) {
+    ByteBuffer b = ByteBuffer.allocate(AdbProtocol.ADB_HEADER_LENGTH).order(ByteOrder.LITTLE_ENDIAN);
+    b.putInt(cmd).putInt(arg0).putInt(arg1).putInt(len).putInt(0).putInt(~cmd);
+    b.flip();
+    return b;
+  }
+
+  @Test
+  public void parseAdbMessageAcceptsModernAdbdZeroChecksumOnWrte() throws Exception {
+    byte[] payload = new byte[]{10, 20, 30, 40, 50};
+    ByteBuffer h = headerOf(AdbProtocol.CMD_WRTE, 3, 4, payload.length);
+    ByteBuffer raw = ByteBuffer.allocate(AdbProtocol.ADB_HEADER_LENGTH + payload.length);
+    raw.put(h).put(payload).flip();
+    AdbProtocol.AdbMessage msg = AdbProtocol.AdbMessage.parseAdbMessage(new FakeChannel(raw), 1024);
+    assertEquals(AdbProtocol.CMD_WRTE, msg.command);
+    assertEquals(payload.length, msg.payloadLength);
+  }
+
+  @Test(expected = IOException.class)
+  public void parseAdbMessageRejectsBadMagic() throws Exception {
+    ByteBuffer raw = ByteBuffer.allocate(AdbProtocol.ADB_HEADER_LENGTH).order(ByteOrder.LITTLE_ENDIAN);
+    raw.putInt(AdbProtocol.CMD_OKAY).putInt(1).putInt(1).putInt(0).putInt(0).putInt(0x12345678).flip();
+    AdbProtocol.AdbMessage.parseAdbMessage(new FakeChannel(raw));
+  }
+
+  @Test(expected = IOException.class)
+  public void parseAdbMessageRejectsUnknownCommand() throws Exception {
+    ByteBuffer raw = ByteBuffer.allocate(AdbProtocol.ADB_HEADER_LENGTH).order(ByteOrder.LITTLE_ENDIAN);
+    raw.putInt(0x12345678).putInt(0).putInt(0).putInt(0).putInt(0).putInt(~0x12345678).flip();
+    AdbProtocol.AdbMessage.parseAdbMessage(new FakeChannel(raw));
+  }
+
+  @Test(expected = IOException.class)
+  public void parseAdbMessageRejectsNegativePayloadLength() throws Exception {
+    AdbProtocol.AdbMessage.parseAdbMessage(new FakeChannel(headerOf(AdbProtocol.CMD_WRTE, 1, 1, -1)));
+  }
+
+  @Test(expected = IOException.class)
+  public void parseAdbMessageRejectsOversizedPayloadBeforeAllocating() throws Exception {
+    AdbProtocol.AdbMessage.parseAdbMessage(new FakeChannel(headerOf(AdbProtocol.CMD_WRTE, 1, 1, 2 * 1024 * 1024)), 64 * 1024);
+  }
+
+  @Test(expected = IOException.class)
+  public void parseAdbMessageRejectsTruncatedPayload() throws Exception {
+    ByteBuffer raw = ByteBuffer.allocate(AdbProtocol.ADB_HEADER_LENGTH + 2);
+    raw.put(headerOf(AdbProtocol.CMD_WRTE, 1, 1, 10)).put(new byte[]{1, 2}).flip();
+    AdbProtocol.AdbMessage.parseAdbMessage(new FakeChannel(raw));
   }
 }

@@ -52,12 +52,24 @@ public final class VdHolderManager {
 
   private VdHolderManager() {}
 
+  private static String pkgTag(String pkg) {
+    // 用 SHA-256 前 16 hex 替代 String.hashCode()，避免哈希碰撞导致不同应用共用 .state/.log
+    try {
+      byte[] d = java.security.MessageDigest.getInstance("SHA-256").digest(pkg.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+      StringBuilder sb = new StringBuilder(16);
+      for (int i = 0; i < 8; i++) sb.append(String.format(java.util.Locale.ROOT, "%02x", d[i]));
+      return sb.toString();
+    } catch (Exception e) {
+      return Integer.toHexString(pkg.hashCode());
+    }
+  }
+
   private static String stateFile(String pkg) {
-    return "/data/local/tmp/lc_vd_" + Integer.toHexString(pkg.hashCode()) + ".state";
+    return "/data/local/tmp/lc_vd_" + pkgTag(pkg) + ".state";
   }
 
   private static String logFile(String pkg) {
-    return "/data/local/tmp/lc_vd_" + Integer.toHexString(pkg.hashCode()) + ".log";
+    return "/data/local/tmp/lc_vd_" + pkgTag(pkg) + ".log";
   }
 
   private static String vdName(String pkg) {
@@ -94,7 +106,9 @@ public final class VdHolderManager {
   private static void ensureHolderJarPushed(Adb adb, byte[] jarBytes) throws Exception {
     String check = adb.runAdbCmd("stat -c %s " + HOLDER_REMOTE_JAR + " 2>/dev/null");
     if (check != null && check.trim().equals(String.valueOf(jarBytes.length))) return;
-    adb.pushFile(new ByteArrayInputStream(jarBytes), HOLDER_REMOTE_JAR, null);
+    String tmp = HOLDER_REMOTE_JAR + ".tmp";
+    adb.pushFile(new ByteArrayInputStream(jarBytes), tmp, null);
+    adb.runAdbCmd("mv -f " + tmp + " " + HOLDER_REMOTE_JAR); // 原子替换，避免并发启动读到半截 jar
   }
 
   private static int[] parseMainScreenSize(Adb adb) {
@@ -186,11 +200,12 @@ public final class VdHolderManager {
 
       // 推送无竞态启动脚本（每次确保内容最新，仅几百字节）
       byte[] scriptBytes = LAUNCHER_SCRIPT_CONTENT.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-      adb.pushFile(new ByteArrayInputStream(scriptBytes), LAUNCHER_REMOTE_SCRIPT, null);
+      String scriptTmp = LAUNCHER_REMOTE_SCRIPT + "." + System.nanoTime() + ".tmp";
+      adb.pushFile(new ByteArrayInputStream(scriptBytes), scriptTmp, null);
 
       String holderCls = HOLDER_REMOTE_JAR + ":" + serverPackPath;
       String name = vdName(pkg);
-      String launchCmd = "sh " + LAUNCHER_REMOTE_SCRIPT
+      String launchCmd = "mv -f " + scriptTmp + " " + LAUNCHER_REMOTE_SCRIPT + " && sh " + LAUNCHER_REMOTE_SCRIPT
         + " \"" + holderCls + "\" \"" + name + "\" " + reqW + " " + reqH + " " + reqDpi
         + " \"" + sf + "\" " + idleTimeoutMillis + " \"" + pkg + "\"";
 
@@ -236,7 +251,12 @@ public final class VdHolderManager {
       String tag = "LiteVdHolder";
       String nameTag = vdName(pkg);
       for (String line : ps.split("\n")) {
-        if (line.contains(tag) && line.contains(nameTag) && line.contains("app_process") && !line.contains("sh -c")) {
+        // 精确匹配完整 argv token，避免子串把 lc:com.foo.bar 误判为 lc:com.foo 一起杀掉
+        boolean nameMatch = false;
+        for (String token : line.trim().split("\\s+")) {
+          if (nameTag.equals(token)) { nameMatch = true; break; }
+        }
+        if (line.contains(tag) && nameMatch && line.contains("app_process") && !line.contains("sh -c")) {
           String t = line.trim();
           String first = t.split("\\s+")[0];
           if (first.matches("\\d+")) pids.add(first);
@@ -267,7 +287,7 @@ public final class VdHolderManager {
         + "set -- $(cat \"$f\" 2>/dev/null); "
         + "if [ -n \"$1\" ] && [ -d \"/proc/$1\" ] && [ -n \"$6\" ]; then "
         + "t=$(stat -c %Y \"$f.active\" 2>/dev/null || stat -c %Y \"$f\" 2>/dev/null || echo 0); "
-        + "echo \"$t|$6\"; fi; done");
+        + "echo \"$t|$6\"; else rm -f \"$f\" \"$f.active\" \"$f.cfg\"; fi; done");
     List<String[]> items = new ArrayList<>();
     if (out != null) {
       for (String raw : out.split("\\r?\\n")) {

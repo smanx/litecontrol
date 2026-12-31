@@ -148,7 +148,7 @@ public class KeepAliveService extends Service {
       builder = new Notification.Builder(this);
     }
     return builder
-      .setSmallIcon(R.mipmap.ic_launcher)
+      .setSmallIcon(R.drawable.ic_stat_keepalive)
       .setContentTitle(getString(R.string.keepalive_notification_title))
       .setContentText(getString(R.string.keepalive_notification_text))
       .setContentIntent(pi)

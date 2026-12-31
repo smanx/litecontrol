@@ -31,17 +31,20 @@ android {
     targetCompatibility JavaVersion.VERSION_1_8
   }
 
+  // 构建产物只写 app 的 build/generated 目录，不写 src/main/res 源码树：
+  // 1. 不污染 Git 工作区、不破坏增量构建缓存；
+  // 2. debug/release 输出到各自独立目录，两个变体并行构建不会互相覆盖。
   task copyRelease(type: Copy) {
     dependsOn 'assembleRelease'
     from file('build/outputs/apk/release/server-release-unsigned.apk')
-    into file('../app/src/main/res/raw/')
+    into new File(project(':app').buildDir, 'generated/server-jar/release/raw')
     rename('server-release-unsigned.apk', 'easycontrol_server.jar')
   }
 
   task copyDebug(type: Copy) {
     dependsOn 'assembleDebug'
     from file("build/outputs/apk/debug/server-debug.apk")
-    into file('../app/src/main/res/raw/')
+    into new File(project(':app').buildDir, 'generated/server-jar/debug/raw')
     rename('server-debug.apk', 'easycontrol_server.jar')
   }
 

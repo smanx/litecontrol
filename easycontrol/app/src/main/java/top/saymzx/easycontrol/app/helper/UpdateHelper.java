@@ -913,9 +913,12 @@ public final class UpdateHelper {
         if (!dir.exists() && !dir.mkdirs()) { postDownloadFail("dir create failed"); return; }
         File partFile = new File(dir, "LiteControl-" + info.version + ".apk.part");
         File outFile = new File(dir, "LiteControl-" + info.version + ".apk");
+        // 清理历史版本遗留安装包与其它 .part 临时文件（最多只保留当前目标包与当前 .part）
+        cleanupStaleUpdateFiles(dir, outFile, partFile);
         if (partFile.exists()) partFile.delete();
         HttpURLConnection conn = null;
         FileOutputStream fos = null;
+        InputStream is = null;
         String errMsg = null;
         long totalRead = 0;
         try {
@@ -933,7 +936,7 @@ public final class UpdateHelper {
           if (clHeader != null) {
             try { contentLen = Long.parseLong(clHeader.trim()); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
           }
-          InputStream is = conn.getInputStream();
+          is = conn.getInputStream();
           fos = new FileOutputStream(partFile);
           byte[] buf = new byte[16384];
           long lastUi = 0;
@@ -963,6 +966,7 @@ public final class UpdateHelper {
           fos.close();
           fos = null;
           is.close();
+          is = null;
           if (!downloadCanceled) {
             if (totalRead <= 0) throw new IOException("empty file");
             if (outFile.exists()) outFile.delete();
@@ -972,6 +976,7 @@ public final class UpdateHelper {
         } catch (Exception e) {
           errMsg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
         } finally {
+          if (is != null) { try { is.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); } }
           if (fos != null) { try { fos.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); } }
           if (conn != null) conn.disconnect();
           if (downloadCanceled || errMsg != null) { try { if (partFile.exists()) partFile.delete(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); } }
@@ -1036,6 +1041,22 @@ public final class UpdateHelper {
       boolean ok = LocalApkInstaller.install(activity, downloadedFile);
       Toast.makeText(activity, ok ? R.string.toast_install_local_started : R.string.toast_install_local_fail,
         Toast.LENGTH_SHORT).show();
+    }
+
+    private static void cleanupStaleUpdateFiles(File dir, File keepApk, File keepPart) {
+      try {
+        File[] files = dir.listFiles();
+        if (files == null) return;
+        for (File f : files) {
+          if (f == null || !f.isFile()) continue;
+          String n = f.getName();
+          if (!n.startsWith("LiteControl-") || !n.endsWith(".apk") && !n.endsWith(".apk.part")) continue;
+          if (keepApk != null && f.equals(keepApk)) continue;
+          if (keepPart != null && f.equals(keepPart)) continue;
+          try { if (!f.delete()) top.saymzx.easycontrol.app.helper.AppLog.ignored(new IOException("delete stale apk failed: " + f)); }
+          catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+        }
+      } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     }
 
     private void postDownloadFail(String msg) {

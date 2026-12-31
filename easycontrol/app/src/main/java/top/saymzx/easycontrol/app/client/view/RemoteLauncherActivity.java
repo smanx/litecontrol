@@ -91,17 +91,12 @@ public class RemoteLauncherActivity extends LcActivity {
   private boolean launcherHudPosed = false;
   private top.saymzx.easycontrol.app.client.view.BatteryNumView batteryStatusIcon;
   private android.widget.ImageView screenStatusIcon;
-  private top.saymzx.easycontrol.app.ui.UiBottomSheetDialog infoDialog;
   private top.saymzx.easycontrol.app.ui.UiBottomSheetDialog vdDialog;
   private LinearLayout vdListContainer;
   private TextView vdListStatusTv;
-  private final java.util.Map<String, TextView> infoValViews = new java.util.HashMap<>();
-  private LinearLayout infoLoadingRow;
-  private TextView infoLoadingText;
-  private volatile boolean deviceInfoLoading = false;
   private boolean statusLoopStarted = false;
   private boolean activityResumed = false;
-  private static final long STATUS_POLL_INTERVAL_MS = 10000L;
+  private static final long STATUS_POLL_INTERVAL_MS = 5000L; // 顶部电池充放电功率每 5s 刷新一次
 
   private boolean canRunStatusPoll() {
     return b != null && !closedActivity() && device != null && statusLoopStarted
@@ -142,7 +137,7 @@ public class RemoteLauncherActivity extends LcActivity {
   };
   private final Runnable memRefreshTask = new Runnable() {
     @Override public void run() {
-      if (b == null || closedActivity() || uiState != S_RECENTS) return;
+      if (b == null || closedActivity() || !activityResumed || uiState != S_RECENTS) return;
       refreshRecentsMem();
       mainHandler.postDelayed(this, 4000L);
     }
@@ -180,18 +175,8 @@ public class RemoteLauncherActivity extends LcActivity {
   private static final float HANDLE_ALPHA_ACTIVE = 0.68f;
   private static final float HANDLE_ALPHA_IDLE = 0.30f;
   private static final long BAR_IDLE_DIM_MS = 3000L;
-  private final Runnable barIdleDimTask = new Runnable() {
-    @Override public void run() {
-      if (b == null || closedActivity() || menuOpen || barDragging) return;
-      if (b.launcherNavBar.getVisibility() == View.VISIBLE && navGlass != null) {
-        navGlass.animateGlassAlpha(BAR_ALPHA_IDLE, 280L);
-      }
-      if (b.navEdgeHandle.getVisibility() == View.VISIBLE) {
-        b.navEdgeHandle.animate().cancel();
-        b.navEdgeHandle.animate().alpha(HANDLE_ALPHA_IDLE).setDuration(280L).start();
-      }
-    }
-  };
+  private final top.saymzx.easycontrol.app.ui.NavPillDimmer barDimmer = new top.saymzx.easycontrol.app.ui.NavPillDimmer(
+    mainHandler, BAR_ALPHA_ACTIVE, BAR_ALPHA_IDLE, HANDLE_ALPHA_ACTIVE, HANDLE_ALPHA_IDLE, BAR_IDLE_DIM_MS);
 
   private final Runnable hideSplashTask = this::dismissSplashCover;
 
@@ -389,17 +374,15 @@ public class RemoteLauncherActivity extends LcActivity {
     b.navHide.setBackground(UiTheme.rippleBorderless(UiTheme.color(this, R.color.ui_ripple_neutral)));
 
     // 悬浮胶囊外观 + 阴影 + 圆角裁剪
-    navGlass = new top.saymzx.easycontrol.app.ui.FrostedGlassDrawable(this, UiTheme.dp(this, 24f));
+    navGlass = new top.saymzx.easycontrol.app.ui.FrostedGlassDrawable(this, UiTheme.dp(this, 14f)); // 匹配 44dp 胶囊高度，收紧两侧弧度
     for (int id : new int[]{R.id.nav_hide, R.id.nav_back, R.id.nav_home, R.id.nav_recents, R.id.nav_menu}) { android.view.View v = b.getRoot().findViewById(id); if (v instanceof android.widget.ImageView) ((android.widget.ImageView) v).setImageTintList(android.content.res.ColorStateList.valueOf(UiTheme.text(this))); }
     navGlass.setCornerRadius(UiTheme.dp(this, 999f));
     b.launcherNavBar.setBackground(navGlass);
     b.launcherNavBar.setElevation(UiTheme.dp(this, 12f));
     b.launcherNavBar.setClipToOutline(true);
     b.menuScrim.setOnClickListener(v -> dismissMenuPopup());
-    // 吸附手柄低存在感设计：中性半透明深灰磨砂底 + 细浅描边 + 柔和浅白箭头（不再用显眼品牌蓝）
-    b.navEdgeHandle.setBackground(UiTheme.roundStroke(UiTheme.surface(this), UiTheme.dp(this, 8f), UiTheme.glassBorder(this), UiTheme.strokePx(this, 1f)));
-    b.navEdgeHandle.setImageTintList(android.content.res.ColorStateList.valueOf(android.graphics.Color.argb(215, 255, 255, 255)));
-    b.navEdgeHandle.setPadding(UiTheme.dp(this, 2f), UiTheme.dp(this, 3f), UiTheme.dp(this, 2f), UiTheme.dp(this, 3f));
+    // 吸附手柄样式与镜像/小窗完全统一：同材质玻璃底 + 与胶囊图标同色（UiTheme.text）的箭头
+    top.saymzx.easycontrol.app.ui.NavEdgeHandleStyle.apply(this, b.navEdgeHandle);
     b.navEdgeHandle.setOnClickListener(v -> restoreNavBarFromEdge());
     b.navEdgeHandle.setOnTouchListener(this::onEdgeHandleTouch);
     b.launcherNavBar.setAlpha(1f);
@@ -558,6 +541,7 @@ public class RemoteLauncherActivity extends LcActivity {
   public void onConfigurationChanged(android.content.res.Configuration newConfig) {
     super.onConfigurationChanged(newConfig);
     ViewTools.setFullScreen(this);
+    top.saymzx.easycontrol.app.ui.NavEdgeHandleStyle.applyTheme(this, b.navEdgeHandle);
     applyGridSpan();
     b.appGrid.post(this::updateRecentCardSizes);
     b.appGrid.postDelayed(this::sendSurfaceMaxSize, 120L);
@@ -1211,7 +1195,7 @@ public class RemoteLauncherActivity extends LcActivity {
 
     batteryStatusIcon = new top.saymzx.easycontrol.app.client.view.BatteryNumView(this);
     batteryStatusIcon.setOnClickListener(v -> showDeviceInfoDialog());
-    LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(UiTheme.dp(this, 40f), UiTheme.dp(this, 30f));
+    LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, UiTheme.dp(this, 30f));
     bLp.leftMargin = UiTheme.dp(this, 2f);
     b.deviceStatusBar.addView(batteryStatusIcon, bLp);
 
@@ -1233,7 +1217,7 @@ public class RemoteLauncherActivity extends LcActivity {
     if (b == null || batteryStatusIcon == null || screenStatusIcon == null || s == null) return;
     menuLightOn = s.awake;
     if (launcherPanel != null) launcherPanel.setLightState(menuLightOn, this);
-    batteryStatusIcon.setState(s.batteryPct, s.charging || s.fullOnPlug);
+    batteryStatusIcon.setState(s.batteryPct, s.charging || s.fullOnPlug, s.batteryPowerW);
     batteryStatusIcon.setContentDescription(top.saymzx.easycontrol.app.helper.LauncherDeviceStatus.batteryLabel(this, s));
     screenStatusIcon.setImageResource(s.awake ? R.drawable.ui_ic_sun : R.drawable.ui_ic_moon);
     screenStatusIcon.setContentDescription(getString(s.awake ? R.string.ui_dev_st_awake : R.string.ui_dev_st_asleep));
@@ -1264,392 +1248,15 @@ public class RemoteLauncherActivity extends LcActivity {
     });
   }
 
-  // ===== 目标设备完整信息弹窗：点击状态图标打开，单条 ADB 命令批量拉取所有只读信息 =====
+  // ===== 目标设备完整信息弹窗：由 LauncherDeviceInfoDialog 自包含管理 UI 与生命周期 =====
+  private LauncherDeviceInfoDialog deviceInfoDialog;
+
   private void showDeviceInfoDialog() {
     if (closedActivity()) return;
-    if (infoDialog != null && infoDialog.isShowing()) return;
-    infoValViews.clear();
-    top.saymzx.easycontrol.app.ui.UiBottomSheetDialog sheet =
-      new top.saymzx.easycontrol.app.ui.UiBottomSheetDialog(this, false)
-        .setTitle(device != null ? device.name : getString(R.string.ui_dinfo_title))
-        .setSubtitle(getString(R.string.ui_dinfo_title))
-        .setCloseVisible(true);
-
-    android.widget.ImageView refreshIv = new android.widget.ImageView(this);
-    refreshIv.setImageResource(R.drawable.ui_ic_refresh);
-    refreshIv.setColorFilter(UiTheme.textSecondary(this));
-    refreshIv.setPadding(UiTheme.dp(this, 8f), UiTheme.dp(this, 8f), UiTheme.dp(this, 8f), UiTheme.dp(this, 8f));
-    refreshIv.setBackground(UiTheme.rippleBorderless(UiTheme.color(this, R.color.ui_ripple_neutral)));
-    refreshIv.setContentDescription(getString(R.string.ui_dinfo_refresh));
-    refreshIv.setOnClickListener(v -> loadDeviceFullInfo());
-    sheet.addHeaderAction(refreshIv);
-
-    LinearLayout root = new LinearLayout(this);
-    root.setOrientation(LinearLayout.VERTICAL);
-
-    infoLoadingRow = new LinearLayout(this);
-    infoLoadingRow.setOrientation(LinearLayout.HORIZONTAL);
-    infoLoadingRow.setGravity(Gravity.CENTER_VERTICAL);
-    infoLoadingRow.setPadding(UiTheme.dp(this, 4f), UiTheme.dp(this, 2f), UiTheme.dp(this, 4f), UiTheme.dp(this, 8f));
-    android.widget.ProgressBar pb = new android.widget.ProgressBar(this);
-    pb.setIndeterminate(true);
-    pb.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(UiTheme.primary(this)));
-    LinearLayout.LayoutParams pbLp = new LinearLayout.LayoutParams(UiTheme.dp(this, 18f), UiTheme.dp(this, 18f));
-    pbLp.setMarginEnd(UiTheme.dp(this, 8f));
-    infoLoadingRow.addView(pb, pbLp);
-    infoLoadingText = new TextView(this);
-    infoLoadingText.setTextSize(12f);
-    infoLoadingText.setTextColor(UiTheme.textSecondary(this));
-    infoLoadingText.setText(R.string.ui_dinfo_loading);
-    infoLoadingRow.addView(infoLoadingText);
-    root.addView(infoLoadingRow);
-
-    // 先用当前已知状态/缓存预填电池/网络/屏幕，加载完成后补全所有详情
-    top.saymzx.easycontrol.app.helper.LauncherDeviceStatus.Status cached =
-      top.saymzx.easycontrol.app.helper.LauncherDeviceStatus.getCached(device != null ? device.getOriginUuid() : null);
-
-    LinearLayout sysCard = addInfoCard(root, getString(R.string.ui_dinfo_sec_sys));
-    addInfoRow(sysCard, "brand", getString(R.string.ui_dinfo_l_brand));
-    addInfoRow(sysCard, "code", getString(R.string.ui_dinfo_l_code));
-    addInfoRow(sysCard, "android", getString(R.string.ui_dinfo_l_android));
-    addInfoRow(sysCard, "patch", getString(R.string.ui_dinfo_l_patch));
-    addInfoRow(sysCard, "build", getString(R.string.ui_dinfo_l_build));
-    addInfoRow(sysCard, "cpu", getString(R.string.ui_dinfo_l_cpu));
-    addInfoRow(sysCard, "uptime", getString(R.string.ui_dinfo_l_uptime));
-
-    LinearLayout scrCard = addInfoCard(root, getString(R.string.ui_dinfo_sec_screen));
-    addInfoRow(scrCard, "scrstate", getString(R.string.ui_dinfo_l_scrstate));
-    addInfoRow(scrCard, "res", getString(R.string.ui_dinfo_l_res));
-    addInfoRow(scrCard, "dpi", getString(R.string.ui_dinfo_l_dpi));
-    addInfoRow(scrCard, "inch", getString(R.string.ui_dinfo_l_inch));
-
-    LinearLayout batCard = addInfoCard(root, getString(R.string.ui_dinfo_sec_bat));
-    addInfoRow(batCard, "batlevel", getString(R.string.ui_dinfo_l_batlevel));
-    addInfoRow(batCard, "batsrc", getString(R.string.ui_dinfo_l_batsrc));
-    addInfoRow(batCard, "bathealth", getString(R.string.ui_dinfo_l_bathealth));
-    addInfoRow(batCard, "batvt", getString(R.string.ui_dinfo_l_batvt));
-    addInfoRow(batCard, "battech", getString(R.string.ui_dinfo_l_battech));
-    if (cached != null) {
-      setInfoVal("batlevel", getString(R.string.ui_dinfo_l_batlevel), cached.batteryPct + "%" + (cached.charging ? " · " + getString(R.string.ui_dinfo_v_charging) : (cached.fullOnPlug ? " · " + getString(R.string.ui_dinfo_v_full) : "")));
-      setInfoVal("scrstate", getString(R.string.ui_dinfo_l_scrstate), getString(cached.awake ? R.string.ui_dev_st_awake : R.string.ui_dev_st_asleep));
-    }
-
-    LinearLayout netCard = addInfoCard(root, getString(R.string.ui_dinfo_sec_net));
-    addInfoRow(netCard, "nettype", getString(R.string.ui_dinfo_l_nettype));
-    addInfoRow(netCard, "wifiinfo", getString(R.string.ui_dinfo_l_wifiinfo));
-    addInfoRow(netCard, "gsm", getString(R.string.ui_dinfo_l_gsm));
-    addInfoRow(netCard, "ipv4", getString(R.string.ui_dinfo_l_ipv4));
-    addInfoRow(netCard, "ipv6", getString(R.string.ui_dinfo_l_ipv6));
-
-    LinearLayout memCard = addInfoCard(root, getString(R.string.ui_dinfo_sec_mem));
-    addInfoRow(memCard, "ram", getString(R.string.ui_dinfo_l_ram));
-    addInfoRow(memCard, "storage", getString(R.string.ui_dinfo_l_storage));
-    top.saymzx.easycontrol.app.helper.LauncherMemStats.Snapshot ms = device != null
-      ? top.saymzx.easycontrol.app.helper.LauncherMemStats.getCached(device.getOriginUuid()) : null;
-    if (ms != null) {
-      setInfoVal("ram", getString(R.string.ui_dinfo_l_ram),
-        String.format(java.util.Locale.ROOT, "%.1f / %.1f GB（可用 %.1f GB）",
-          ms.usedKb / 1048576f, ms.totalKb / 1048576f, Math.max(0f, (ms.totalKb - ms.usedKb) / 1048576f)));
-    }
-
-    sheet.setScrollContent(root, 520f);
-    sheet.setOnDismissListener(d -> {
-      infoDialog = null;
-      infoValViews.clear();
-    });
-    infoDialog = sheet;
-    sheet.show();
-    loadDeviceFullInfo();
+    if (deviceInfoDialog == null) deviceInfoDialog = new LauncherDeviceInfoDialog(this, device);
+    deviceInfoDialog.show();
   }
 
-  private LinearLayout addInfoCard(LinearLayout parent, String title) {
-    LinearLayout card = new LinearLayout(this);
-    card.setOrientation(LinearLayout.VERTICAL);
-    card.setPadding(UiTheme.dp(this, 12f), UiTheme.dp(this, 8f), UiTheme.dp(this, 12f), UiTheme.dp(this, 8f));
-    card.setBackground(UiTheme.roundStroke(UiTheme.surface(this), UiTheme.dp(this, 14f),
-      UiTheme.divider(this), UiTheme.strokePx(this, 1f)));
-    LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-    clp.setMargins(0, UiTheme.dp(this, 4f), 0, UiTheme.dp(this, 6f));
-    parent.addView(card, clp);
-    TextView t = new TextView(this);
-    t.setText(title);
-    t.setTextSize(12f);
-    t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-    t.setTextColor(UiTheme.primaryText(this));
-    t.setPadding(0, 0, 0, UiTheme.dp(this, 4f));
-    card.addView(t);
-    return card;
-  }
-
-  private void addInfoRow(LinearLayout card, String key, String label) {
-    LinearLayout row = new LinearLayout(this);
-    row.setOrientation(LinearLayout.HORIZONTAL);
-    row.setGravity(Gravity.TOP);
-    row.setPadding(0, UiTheme.dp(this, 4f), 0, UiTheme.dp(this, 4f));
-    TextView l = new TextView(this);
-    l.setText(label);
-    l.setTextSize(12f);
-    l.setTextColor(UiTheme.textSecondary(this));
-    l.setSingleLine(true);
-    LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(UiTheme.dp(this, 96f), ViewGroup.LayoutParams.WRAP_CONTENT);
-    row.addView(l, llp);
-    TextView v = new TextView(this);
-    v.setText("…");
-    v.setTextSize(12f);
-    v.setTextColor(UiTheme.text(this));
-    v.setGravity(Gravity.RIGHT);
-    v.setLineSpacing(0f, 1.15f);
-    row.addView(v, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-    card.addView(row);
-    infoValViews.put(key, v);
-  }
-
-  private void setInfoVal(String key, String label, String value) {
-    TextView tv = infoValViews.get(key);
-    if (tv != null) tv.setText(value == null || value.isEmpty() ? "—" : value);
-  }
-
-  private void loadDeviceFullInfo() {
-    if (device == null || deviceInfoLoading || closedActivity()) return;
-    deviceInfoLoading = true;
-    if (infoLoadingRow != null) infoLoadingRow.setVisibility(View.VISIBLE);
-    if (infoLoadingText != null) {
-      infoLoadingText.setText(R.string.ui_dinfo_loading);
-      infoLoadingText.setTextColor(UiTheme.textSecondary(this));
-    }
-    final Device dev = device;
-    new Thread(() -> {
-      top.saymzx.easycontrol.app.adb.Adb adb = null;
-      String out = null;
-      try {
-        adb = top.saymzx.easycontrol.app.client.tools.AdbTools.newAdb(dev);
-        String cmd = "echo __GP__; getprop; "
-          + "echo __BAT__; dumpsys battery; "
-          + "echo __NET__; dumpsys wifi | grep -m 1 'mWifiInfo'; dumpsys connectivity | grep -m 1 'NetworkAgentInfo{'; "
-          + "ip -o -4 addr show 2>/dev/null; ip -o -6 addr show scope global 2>/dev/null; "
-          + "echo __SCR__; wm size; wm density; dumpsys power | grep -m 1 'mWakefulness='; dumpsys display | grep -m 1 'mBaseDisplayInfo'; "
-          + "echo __MEM__; cat /proc/meminfo | head -n 4; df -k /data | tail -n 1; cat /proc/uptime";
-        out = adb.runAdbCmd(cmd);
-      } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); } finally {
-        if (adb != null) try { adb.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
-      }
-      final String data = out;
-      runOnUiThread(() -> {
-        deviceInfoLoading = false;
-        if (infoDialog == null || !infoDialog.isShowing() || closedActivity()) return;
-        if (data == null || data.trim().isEmpty()) {
-          if (infoLoadingText != null) {
-            infoLoadingText.setText(R.string.ui_dinfo_fail);
-            infoLoadingText.setTextColor(UiTheme.color(this, R.color.ui_error));
-          }
-          return;
-        }
-        populateDeviceInfo(data);
-        if (infoLoadingRow != null) infoLoadingRow.setVisibility(View.GONE);
-      });
-    }, "lc-full-dev-info").start();
-  }
-
-  private static String propOrEmpty(java.util.Map<String, String> props, String key, String def) {
-    String v = props.get(key);
-    return v != null ? v : def;
-  }
-
-  private void populateDeviceInfo(String out) {
-    java.util.Map<String, String> props = new java.util.HashMap<>();
-    for (String l : LauncherTextUtils.secText(out, "__GP__", "__BAT__").split("\\r?\\n")) {
-      java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\[([^\\]]+)\\]: \\[(.*)\\]").matcher(l.trim());
-      if (m.find()) props.put(m.group(1), m.group(2));
-    }
-    String brandS = propOrEmpty(props, "ro.product.brand", ""), modelS = propOrEmpty(props, "ro.product.model", ""), manu = propOrEmpty(props, "ro.product.manufacturer", "");
-    String brandModel = (brandS + " " + modelS).trim();
-    if (!manu.isEmpty() && !brandS.equalsIgnoreCase(manu)) brandModel += "（" + manu + "）";
-    setInfoVal("brand", "", brandModel);
-    setInfoVal("code", "", propOrEmpty(props, "ro.product.device", ""));
-    String sdkS = propOrEmpty(props, "ro.build.version.sdk", "");
-    setInfoVal("android", "", "Android " + propOrEmpty(props, "ro.build.version.release", "") + (sdkS.isEmpty() ? "" : "（API " + sdkS + "）"));
-    setInfoVal("patch", "", propOrEmpty(props, "ro.build.version.security_patch", ""));
-    String bid = propOrEmpty(props, "ro.build.display.id", propOrEmpty(props, "ro.build.version.incremental", ""));
-    setInfoVal("build", "", bid);
-    String plat = propOrEmpty(props, "ro.board.platform", "");
-    if (plat.isEmpty()) plat = propOrEmpty(props, "ro.hardware.chipname", "");
-    setInfoVal("cpu", "", propOrEmpty(props, "ro.product.cpu.abi", "") + (plat.isEmpty() ? "" : " · " + plat));
-
-    // 电池
-    String bPart = LauncherTextUtils.secText(out, "__BAT__", "__NET__");
-    int level = -1, scale = 100, status = -1, health = -1, voltage = -1, temp = -1;
-    boolean ac = false, usb = false, wl = false;
-    String tech = "";
-    for (String l : bPart.split("\\r?\\n")) {
-      String s = l.trim();
-      if (s.startsWith("level:")) level = LauncherTextUtils.firstInt(s);
-      else if (s.startsWith("scale:")) { int v = LauncherTextUtils.firstInt(s); if (v > 0) scale = v; }
-      else if (s.startsWith("status:")) status = LauncherTextUtils.firstInt(s);
-      else if (s.startsWith("health:")) health = LauncherTextUtils.firstInt(s);
-      else if (s.startsWith("voltage:")) voltage = LauncherTextUtils.firstInt(s);
-      else if (s.startsWith("temperature:")) temp = LauncherTextUtils.firstInt(s);
-      else if (s.startsWith("AC powered:")) ac = s.contains("true");
-      else if (s.startsWith("USB powered:")) usb = s.contains("true");
-      else if (s.startsWith("Wireless powered:")) wl = s.contains("true");
-      else if (s.startsWith("technology:")) tech = s.substring(11).trim();
-    }
-    if (level >= 0) {
-      int pct = Math.max(0, Math.min(100, Math.round(level * 100f / scale)));
-      String st = status == 5 ? getString(R.string.ui_dinfo_v_full) : (status == 2 ? getString(R.string.ui_dinfo_v_charging) : "");
-      setInfoVal("batlevel", "", pct + "%" + (st.isEmpty() ? "" : "（" + st + "）"));
-      java.util.List<String> src = new ArrayList<>();
-      if (ac) src.add(getString(R.string.ui_dinfo_v_ac));
-      if (usb) src.add(getString(R.string.ui_dinfo_v_usb));
-      if (wl) src.add(getString(R.string.ui_dinfo_v_wireless));
-      setInfoVal("batsrc", "", src.isEmpty() ? getString(R.string.ui_dinfo_v_unplugged) : android.text.TextUtils.join(" + ", src));
-    }
-    String healthS = "—";
-    if (health == 2) healthS = getString(R.string.ui_dinfo_v_good);
-    else if (health == 3) healthS = getString(R.string.ui_dinfo_v_overheat);
-    else if (health == 4 || health == 5) healthS = getString(R.string.ui_dinfo_v_damage);
-    setInfoVal("bathealth", "", healthS);
-    String vt = (voltage > 0 ? String.format(java.util.Locale.ROOT, "%.2f V", voltage / 1000f) : "") +
-      (temp > 0 ? (voltage > 0 ? " · " : "") + String.format(java.util.Locale.ROOT, "%.1f ℃", temp / 10f) : "");
-    setInfoVal("batvt", "", vt);
-    setInfoVal("battech", "", tech);
-
-    // 屏幕
-    String sPart = LauncherTextUtils.secText(out, "__SCR__", "__MEM__");
-    String wake = "";
-    int physW = 0, physH = 0, physDpi = 0, overW = 0, overH = 0, overDpi = 0;
-    String baseInfo = "";
-    for (String l : sPart.split("\\r?\\n")) {
-      String s = l.trim();
-      if (s.contains("mWakefulness=")) {
-        int idx = s.indexOf("mWakefulness=");
-        String w = s.substring(idx + "mWakefulness=".length());
-        int sp = w.indexOf(' ');
-        wake = sp > 0 ? w.substring(0, sp) : w;
-      } else if (s.startsWith("Physical size:") || s.startsWith("Override size:")) {
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+)\\s*x\\s*(\\d+)").matcher(s);
-        if (m.find()) {
-          int w = Integer.parseInt(m.group(1)), h = Integer.parseInt(m.group(2));
-          if (s.startsWith("Override")) { overW = w; overH = h; } else { physW = w; physH = h; }
-        }
-      } else if (s.startsWith("Physical density:") || s.startsWith("Override density:")) {
-        int d = LauncherTextUtils.firstInt(s);
-        if (s.startsWith("Override")) overDpi = d; else physDpi = d;
-      } else if (s.contains("mBaseDisplayInfo=") && baseInfo.isEmpty()) {
-        baseInfo = s;
-      }
-    }
-    boolean awake = "Awake".equalsIgnoreCase(wake);
-    top.saymzx.easycontrol.app.helper.LauncherDeviceStatus.Status cs =
-      top.saymzx.easycontrol.app.helper.LauncherDeviceStatus.getCached(device != null ? device.getOriginUuid() : null);
-    if (wake.isEmpty() && cs != null) awake = cs.awake;
-    setInfoVal("scrstate", "", wake.isEmpty() ? getString(awake ? R.string.ui_dev_st_awake : R.string.ui_dev_st_asleep)
-      : (awake ? getString(R.string.ui_dev_st_awake) : getString(R.string.ui_dev_st_asleep) + "（" + wake + "）"));
-    int rw = overW > 0 ? overW : physW, rh = overH > 0 ? overH : physH;
-    setInfoVal("res", "", rw > 0 ? rw + " × " + rh : "");
-    int rd = overDpi > 0 ? overDpi : physDpi;
-    setInfoVal("dpi", "", rd > 0 ? rd + " dpi" : "");
-    if (physW > 0 && physH > 0 && physDpi > 0) {
-      double inch = Math.sqrt(physW * (double) physW + physH * (double) physH) / physDpi;
-      setInfoVal("inch", "", String.format(java.util.Locale.ROOT, "%.2f", inch) + (getString(R.string.ui_dinfo_l_inch).contains("Size") ? " in" : " 英寸"));
-    }
-
-    // 网络
-    String nPart = LauncherTextUtils.secText(out, "__NET__", "__SCR__");
-    String agentLine = "", wifiLine = "", gsm = "";
-    java.util.List<String> ipv4 = new ArrayList<>(), ipv6 = new ArrayList<>();
-    for (String l : nPart.split("\\r?\\n")) {
-      String s = l.trim();
-      if (s.startsWith("mWifiInfo")) { wifiLine = s; continue; }
-      if (s.startsWith("NetworkAgentInfo{")) { agentLine = s; continue; }
-      if (s.contains(" inet ")) {
-        String iface = "";
-        java.util.regex.Matcher im = java.util.regex.Pattern.compile("\\d+:\\s+(\\S+)").matcher(s);
-        if (im.find()) iface = im.group(1);
-        if ("lo".equals(iface)) continue;
-        java.util.regex.Matcher am = java.util.regex.Pattern.compile("inet\\s+(\\S+)").matcher(s);
-        if (am.find()) ipv4.add(iface + ": " + am.group(1));
-      } else if (s.contains(" inet6 ") && !s.contains(" fe80::")) {
-        String iface = "";
-        java.util.regex.Matcher im = java.util.regex.Pattern.compile("\\d+:\\s+(\\S+)").matcher(s);
-        if (im.find()) iface = im.group(1);
-        if ("lo".equals(iface)) continue;
-        java.util.regex.Matcher am = java.util.regex.Pattern.compile("inet6\\s+([^\\s/]+)(/\\d+)?").matcher(s);
-        if (am.find()) ipv6.add(iface + ": " + am.group(1));
-      } else if (s.matches("[A-Z0-9_,\\-]+") && !s.contains(" ")) {
-        gsm = s;
-      }
-    }
-    String netKind = getString(R.string.ui_dinfo_l_nettype);
-    if (!agentLine.isEmpty()) {
-      if (agentLine.contains("WIFI")) netKind = "WiFi";
-      else if (agentLine.contains("MOBILE") || agentLine.contains("CELLULAR")) {
-        netKind = (gsm.contains("NR") || gsm.contains("5G")) ? "移动数据 5G" : (gsm.contains("LTE") ? "移动数据 4G" : "移动数据");
-      } else if (agentLine.contains("ETHERNET")) netKind = "以太网";
-    }
-    setInfoVal("nettype", "", netKind);
-    String wifiDetail = wifiLine;
-    if (!wifiLine.isEmpty()) {
-      String ssid = "", rssi = "", speed = "";
-      java.util.regex.Matcher sm = java.util.regex.Pattern.compile("SSID:\\s*\"?([^,\"]+)\"?").matcher(wifiLine);
-      if (sm.find()) ssid = sm.group(1);
-      java.util.regex.Matcher rm = java.util.regex.Pattern.compile("RSSI:\\s*(-?\\d+)").matcher(wifiLine);
-      if (rm.find()) rssi = rm.group(1) + " dBm";
-      java.util.regex.Matcher lm = java.util.regex.Pattern.compile("Link speed:\\s*(\\d+\\s*Mbps)").matcher(wifiLine);
-      if (lm.find()) speed = lm.group(1);
-      java.util.List<String> parts = new ArrayList<>();
-      if (!ssid.isEmpty() && !"<unknown ssid>".equals(ssid)) parts.add(ssid);
-      if (!rssi.isEmpty()) parts.add(rssi);
-      if (!speed.isEmpty()) parts.add(speed);
-      if (!parts.isEmpty()) wifiDetail = android.text.TextUtils.join(" · ", parts);
-      else if (wifiLine.length() > 90) wifiDetail = wifiLine.substring(0, 90) + "…";
-    }
-    setInfoVal("wifiinfo", "", wifiDetail);
-    setInfoVal("gsm", "", gsm);
-    setInfoVal("ipv4", "", android.text.TextUtils.join("\n", ipv4));
-    setInfoVal("ipv6", "", android.text.TextUtils.join("\n", ipv6));
-
-    // 内存与存储
-    String mPart = LauncherTextUtils.secText(out, "__MEM__", null);
-    long ramTotal = 0, ramAvail = 0, diskTotal = 0, diskUsed = 0, diskAvail = 0;
-    double upSec = -1;
-    for (String l : mPart.split("\\r?\\n")) {
-      String s = l.trim();
-      if (s.startsWith("MemTotal:")) ramTotal = kbNum(s);
-      else if (s.startsWith("MemAvailable:")) ramAvail = kbNum(s);
-      else if (s.startsWith("/dev/") || s.startsWith("/mnt/") || s.contains("/data")) {
-        String[] cols = s.split("\\s+");
-        if (cols.length >= 4 && cols[1].matches("\\d+")) {
-          diskTotal = Long.parseLong(cols[1]);
-          diskUsed = Long.parseLong(cols[2]);
-          diskAvail = Long.parseLong(cols[3]);
-        }
-      } else if (upSec < 0 && s.matches("[\\d.]+\\s+[\\d.]+")) {
-        upSec = Double.parseDouble(s.split("\\s+")[0]);
-      }
-    }
-    if (ramTotal > 0) {
-      long used = Math.max(0, ramTotal - ramAvail);
-      setInfoVal("ram", "", String.format(java.util.Locale.ROOT, "已用 %s / 共 %s（可用 %s）",
-        LauncherTextUtils.fmtGbFromKb(used), LauncherTextUtils.fmtGbFromKb(ramTotal), LauncherTextUtils.fmtGbFromKb(ramAvail)));
-    }
-    if (diskTotal > 0) {
-      setInfoVal("storage", "", String.format(java.util.Locale.ROOT, "已用 %s / 共 %s（可用 %s）",
-        LauncherTextUtils.fmtGbFromKb(diskUsed), LauncherTextUtils.fmtGbFromKb(diskTotal), LauncherTextUtils.fmtGbFromKb(diskAvail)));
-    }
-    if (upSec >= 0) {
-      long mins = (long) (upSec / 60);
-      long d = mins / 1440, h = (mins % 1440) / 60, m = mins % 60;
-      setInfoVal("uptime", "", d > 0 ? getString(R.string.ui_dinfo_v_dayhour, (int) d, (int) h, (int) m)
-        : (h > 0 ? getString(R.string.ui_dinfo_v_hourmin, (int) h, (int) m) : getString(R.string.ui_dinfo_v_min, (int) m)));
-    }
-  }
-
-  private static long kbNum(String s) {
-    try {
-      java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\d+").matcher(s);
-      return m.find() ? Long.parseLong(m.group()) : 0L;
-    } catch (Exception e) { return 0L; }
-  }
 
 
   // ===== 扩展屏管理：列出被控所有非主屏扩展屏，支持切换当前桌面会话使用的屏 / 关闭空闲的轻控驻留屏 =====
@@ -2187,22 +1794,18 @@ public class RemoteLauncherActivity extends LcActivity {
   }
 
   // ===== 悬浮导航栏：透明度计时 / 拖动 / 菜单 / 边缘吸附与还原 =====
+  private boolean canBarIdleDim() {
+    return b != null && !closedActivity() && !menuOpen && !barDragging;
+  }
+
   private void scheduleBarIdleDim() {
-    mainHandler.removeCallbacks(barIdleDimTask);
-    mainHandler.postDelayed(barIdleDimTask, BAR_IDLE_DIM_MS);
+    if (b == null) return;
+    barDimmer.schedule(b.launcherNavBar, b.navEdgeHandle, null, navGlass, this::canBarIdleDim);
   }
 
   private void touchBarKeepAwake() {
     if (b == null) return;
-    if (b.launcherNavBar.getAlpha() != 1f) b.launcherNavBar.setAlpha(1f);
-    if (navGlass != null && navGlass.getGlassAlpha() < BAR_ALPHA_ACTIVE - 0.02f) {
-      navGlass.animateGlassAlpha(BAR_ALPHA_ACTIVE, 140L);
-    }
-    if (b.navEdgeHandle.getAlpha() < HANDLE_ALPHA_ACTIVE - 0.02f) {
-      b.navEdgeHandle.animate().cancel();
-      b.navEdgeHandle.animate().alpha(HANDLE_ALPHA_ACTIVE).setDuration(140L).start();
-    }
-    scheduleBarIdleDim();
+    barDimmer.touch(b.launcherNavBar, b.navEdgeHandle, null, navGlass, this::canBarIdleDim);
   }
 
   private boolean onBarDragTouch(View v, MotionEvent e) {
@@ -2289,15 +1892,16 @@ public class RemoteLauncherActivity extends LcActivity {
     float targetTx = hCx - (bar.getLeft() + bar.getWidth() / 2f);
     float targetTy = hCy - (bar.getTop() + bar.getHeight() / 2f);
 
-    mainHandler.removeCallbacks(barIdleDimTask);
+    barDimmer.cancel();
     navCollapseAnimating = true;
 
     // 小手柄稍后交叉淡入放大，胶囊同时向目标边缘移动、缩小并淡出
+    top.saymzx.easycontrol.app.ui.NavEdgeHandleStyle.applyTheme(this, handle);
     handle.setAlpha(0f);
     handle.setScaleX(0.55f);
     handle.setScaleY(0.55f);
     handle.setVisibility(View.VISIBLE);
-    handle.animate().alpha(HANDLE_ALPHA_ACTIVE).scaleX(1f).scaleY(1f)
+    handle.animate().alpha(1f).scaleX(1f).scaleY(1f)
       .setStartDelay(110L).setDuration(190L).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
 
     bar.animate().translationX(targetTx).translationY(targetTy).scaleX(0.55f).scaleY(0.55f).alpha(0f)
@@ -2313,7 +1917,7 @@ public class RemoteLauncherActivity extends LcActivity {
         bar.setScaleY(1f);
         bar.setAlpha(1f);
         if (navGlass != null) navGlass.setGlassAlpha(BAR_ALPHA_ACTIVE);
-        handle.setAlpha(HANDLE_ALPHA_ACTIVE);
+        handle.setAlpha(1f);
         scheduleBarIdleDim();
       }).start();
   }
@@ -2669,6 +2273,8 @@ public class RemoteLauncherActivity extends LcActivity {
       mainHandler.postDelayed(statusFallbackTask, 3000L);
     }
     if (b != null) { rebuildFilteredApps(); touchBarKeepAwake(); }
+    mainHandler.removeCallbacks(memRefreshTask);
+    if (uiState == S_RECENTS) mainHandler.postDelayed(memRefreshTask, 400L);
     try { ScreenOnManager.start(ScreenOnManager.MODE_FULL); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
   }
 
@@ -2676,7 +2282,8 @@ public class RemoteLauncherActivity extends LcActivity {
   protected void onPause() {
     activityResumed = false;
     mainHandler.removeCallbacks(deviceStatusTask);
-    mainHandler.removeCallbacks(barIdleDimTask);
+    barDimmer.cancel();
+    mainHandler.removeCallbacks(memRefreshTask);
     try { ScreenOnManager.release(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     super.onPause();
   }
@@ -2720,7 +2327,9 @@ public class RemoteLauncherActivity extends LcActivity {
     cancelRecentCenterAnimator();
     dismissMenuPopup();
     mainHandler.removeCallbacksAndMessages(null);
-    try { if (vdDialog != null) vdDialog.dismiss(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+    try { if (vdDialog != null) vdDialog.dismissImmediately(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+    vdDialog = null;
+    if (deviceInfoDialog != null) { try { deviceInfoDialog.dismiss(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); } deviceInfoDialog = null; }
     if (clientController != null) clientController.clearLauncherFullView(this);
     if (!keepSessionOnDestroy) {
       if (device != null) Client.unregisterLauncherCallback(device.getOriginUuid());

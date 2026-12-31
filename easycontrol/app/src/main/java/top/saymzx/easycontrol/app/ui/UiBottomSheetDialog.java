@@ -497,6 +497,26 @@ public class UiBottomSheetDialog {
     dismissAnimated();
   }
 
+  // 立即关闭（无 250ms 关闭动画）：用于宿主 Activity onDestroy / 窗口切换销毁路径，防止 WindowLeaked
+  public void dismissImmediately() {
+    if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+      new android.os.Handler(android.os.Looper.getMainLooper()).post(this::dismissImmediately);
+      return;
+    }
+    closingAnimated = true;
+    if (enterPreDraw != null) {
+      if (b.getRoot().getViewTreeObserver().isAlive()) {
+        b.getRoot().getViewTreeObserver().removeOnPreDrawListener(enterPreDraw);
+      }
+      enterPreDraw = null;
+    }
+    b.getRoot().animate().cancel();
+    android.animation.ValueAnimator anim = closeAnimator;
+    closeAnimator = null;
+    if (anim != null) try { anim.cancel(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+    try { dialog.dismissNow(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+  }
+
   public boolean isShowing() { return dialog.isShowing(); }
 
   public Dialog rawDialog() { return dialog; }

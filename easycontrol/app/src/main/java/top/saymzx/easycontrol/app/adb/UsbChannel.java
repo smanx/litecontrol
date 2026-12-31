@@ -100,10 +100,21 @@ public class UsbChannel implements AdbChannel {
     }
   }
 
+  // 默认握手阶段 15s 超时；Adb 握手完成后改为 0（无限等待），避免 USB 空闲 20s 误判断连杀掉共享会话
+  private volatile int readTimeoutMs = 15000;
+
+  public void setReadTimeout(int timeoutMs) {
+    this.readTimeoutMs = timeoutMs;
+  }
+
   @Override
   public ByteBuffer read(int size) throws InterruptedException, IOException {
     try {
-      return sourceBuffer.readWithTimeout(size, 20000L);
+      int t = readTimeoutMs;
+      return t > 0 ? sourceBuffer.readWithTimeout(size, t) : sourceBuffer.read(size, null);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new IOException("USB ADB 读取被中断", e);
     } catch (IOException e) {
       throw new IOException("USB ADB 响应超时或断开：请解锁被控手机，检查是否弹出了「允许 USB 调试吗」授权框并点击允许", e);
     }
