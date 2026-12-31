@@ -25,7 +25,7 @@ public class Device {
   // 已废弃：旧版“码流最大宽度”字段（仅保留数据库/备份兼容，读取时合并进 maxSize 并清零）
   public int streamMaxWidth = 0;
   public int maxFps = 60;
-  public int maxVideoBit = 10;
+  public int maxVideoBit = 8;
   // 旧布尔开关仅作数据库/备份兼容保留；新代码统一用 videoCodec（"h264"/"h265"/"av1"），空串表示按 useH265 迁移或默认 h264
   public boolean useH265 = false;
   public String videoCodec = "";

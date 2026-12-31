@@ -296,6 +296,11 @@ public class Client {
           // 扩展屏/单应用自定义分辨率：由虚拟屏 new_display 尺寸决定
           targetW = device.customResolutionWidth;
           targetH = device.customResolutionHeight;
+        } else if (device.launcherHosted) {
+          // 桌面投屏未配置自定义宽高：虚拟屏使用本机分辨率
+          android.util.DisplayMetrics localDm = top.saymzx.easycontrol.app.helper.PublicTools.getScreenSize();
+          targetW = localDm.widthPixels;
+          targetH = localDm.heightPixels;
         } else {
           // 镜像 / 未配置自定义分辨率的虚拟屏：读被控端主屏真实宽高
           // （wm size 输出如 "Physical size: 1080x2400" / "Override size: ..."）
@@ -450,7 +455,7 @@ public class Client {
         try { vdId = client.clientStream.getScrcpyStream().residentVdDisplayId; } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       }
       final int finalVdId = vdId;
-      android.util.Log.i("Easycontrol_launcher", "launcher switchApp pkg=" + targetPkg + " targetVd=" + finalVdId);
+      top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_launcher", "launcher switchApp pkg=" + targetPkg + " targetVd=" + finalVdId);
       client.getTaskSwitchDaemon().request(targetPkg, finalVdId, moved -> {
         if (!moved && !client.isClosed) {
           new Thread(() -> {
@@ -461,7 +466,7 @@ public class Client {
               }
               if (finalVdId > 0) ensurePackageTaskOnVd(client, targetPkg, finalVdId);
             } catch (Exception e) {
-              android.util.Log.w("Easycontrol_launcher", "launcher START_APP failed: " + e);
+              top.saymzx.easycontrol.app.helper.AppLog.w("Easycontrol_launcher", "launcher START_APP failed: " + e);
             }
           }, "lc-launcher-start-on-vd").start();
         }
@@ -505,19 +510,19 @@ public class Client {
           }
         }
         if (taskIdOnVd != null) {
-          android.util.Log.i("Easycontrol_launcher", "launcher task already on vd: pkg=" + pkg + " taskId=" + taskIdOnVd + " vd=" + vdId);
+          top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_launcher", "launcher task already on vd: pkg=" + pkg + " taskId=" + taskIdOnVd + " vd=" + vdId);
           return;
         }
         if (taskIdOnMain != null) {
           String out = adb.runAdbCmd("am display move-stack " + taskIdOnMain + " " + vdId);
-          android.util.Log.i("Easycontrol_launcher", "move-stack pkg=" + pkg + " taskId=" + taskIdOnMain + " from=0 -> vd=" + vdId + " out=" + out);
+          top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_launcher", "move-stack pkg=" + pkg + " taskId=" + taskIdOnMain + " from=0 -> vd=" + vdId + " out=" + out);
           return;
         }
         // 前几轮都没找到任务时检测被控是否处于屏幕固定/锁定任务模式（会抛 Attempted Lock Task Mode violation 拦截新屏启动）
         if (i == 3 || i == 11) {
           String lt = adb.runAdbCmd("dumpsys activity | grep -m 1 mLockTaskModeState");
           if (lt != null && lt.contains("mLockTaskModeState=") && !lt.contains("mLockTaskModeState=NONE")) {
-            android.util.Log.w("Easycontrol_launcher", "app launch on vd blocked by lock task/pinning: " + lt.trim());
+            top.saymzx.easycontrol.app.helper.AppLog.w("Easycontrol_launcher", "app launch on vd blocked by lock task/pinning: " + lt.trim());
             top.saymzx.easycontrol.app.entity.AppData.uiHandler.post(() -> {
               if (!client.isClosed) {
                 android.widget.Toast.makeText(top.saymzx.easycontrol.app.entity.AppData.applicationContext,
@@ -529,9 +534,9 @@ public class Client {
           }
         }
       }
-      android.util.Log.w("Easycontrol_launcher", "ensurePackageTaskOnVd task not found after retries: pkg=" + pkg + " vd=" + vdId);
+      top.saymzx.easycontrol.app.helper.AppLog.w("Easycontrol_launcher", "ensurePackageTaskOnVd task not found after retries: pkg=" + pkg + " vd=" + vdId);
     } catch (Exception e) {
-      android.util.Log.w("Easycontrol_launcher", "ensurePackageTaskOnVd err: " + e);
+      top.saymzx.easycontrol.app.helper.AppLog.w("Easycontrol_launcher", "ensurePackageTaskOnVd err: " + e);
     } finally {
       if (adb != null) try { adb.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     }
@@ -548,14 +553,14 @@ public class Client {
         boolean streamCtlReady = client != null && client.device != null && client.device.launcherHosted
           && client.clientStream != null && client.clientStream.getScrcpyStream() != null;
         if (client != null && (client.clientPlayer != null || streamCtlReady)) {
-          android.util.Log.i("Easycontrol_launcher", "switchAppWhenReady -> do switchApp pkg=" + pkg);
+          top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_launcher", "switchAppWhenReady -> do switchApp pkg=" + pkg);
           switchApp(uuid, pkg);
           if (onSentUi != null) AppData.uiHandler.post(onSentUi);
           return;
         }
         try { Thread.sleep(250L); } catch (InterruptedException e) { return; }
       }
-      android.util.Log.w("Easycontrol_launcher", "switchAppWhenReady TIMEOUT waiting clientPlayer pkg=" + pkg);
+      top.saymzx.easycontrol.app.helper.AppLog.w("Easycontrol_launcher", "switchAppWhenReady TIMEOUT waiting clientPlayer pkg=" + pkg);
     }, "lc-launcher-switch-ready").start();
   }
 

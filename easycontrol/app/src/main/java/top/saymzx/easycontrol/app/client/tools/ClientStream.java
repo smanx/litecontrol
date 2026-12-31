@@ -76,6 +76,7 @@ public class ClientStream {
       try {
         Thread.sleep(timeoutDelay);
         if (finished.compareAndSet(false, true)) {
+          top.saymzx.easycontrol.app.helper.LogManager.e("Easycontrol_stream", "connect timeout after " + timeoutDelay + "ms device=" + device.address);
           PublicTools.logToast("stream", AppData.applicationContext.getString(R.string.toast_timeout), true);
           closeScrcpyStreamQuietly();
           if (connectThread != null) connectThread.interrupt();
@@ -109,21 +110,25 @@ public class ClientStream {
         boolean firstFailure = finished.compareAndSet(false, true);
         closeScrcpyStreamQuietly();
         if (!firstFailure) return;
+        final String stamp = scrcpyStream != null && scrcpyStream.serverLaunchStamp != null && !scrcpyStream.serverLaunchStamp.isEmpty()
+          ? scrcpyStream.serverLaunchStamp : connectStartStamp;
+        top.saymzx.easycontrol.app.helper.AppLog.e("Easycontrol_stream",
+          "connect failed device=" + device.address + " mode=" + (device.castMode == top.saymzx.easycontrol.app.entity.CastMode.MIRROR ? "mirror" : "virtual")
+            + " codec=" + device.getVideoCodec() + " audio=" + device.isAudio + ": " + e, e);
         // 优先诊断是否为被控端不支持所选编码格式（服务端编码器初始化失败）
-        String codecErr = StreamCodecErrorHelper.findTargetCodecError(adb,
-          scrcpyStream != null && scrcpyStream.serverLaunchStamp != null && !scrcpyStream.serverLaunchStamp.isEmpty()
-            ? scrcpyStream.serverLaunchStamp : connectStartStamp);
+        String codecErr = StreamCodecErrorHelper.findTargetCodecError(adb, stamp);
         if (codecErr != null) {
           lastCodecError = device.getVideoCodec();
-          android.util.Log.w("Easycontrol_stream", "target codec unsupported detected: " + codecErr);
+          top.saymzx.easycontrol.app.helper.AppLog.w("Easycontrol_stream", "target codec unsupported detected: " + codecErr);
           // 不弹通用 "stream:java.lang.Exception..." 原始异常 Toast，由 Client 统一弹明确提示框
           handle.run(false);
           return;
         }
+        StreamCodecErrorHelper.dumpTargetStreamLogs(adb, stamp);
         // 虚拟屏模式失败时只弹友好提示（由 Client 回调），不叠加原始异常
         if (device.castMode == top.saymzx.easycontrol.app.entity.CastMode.MIRROR)
           PublicTools.logToast("stream", e.toString(), true);
-        else android.util.Log.e("Easycontrol_stream", e.toString());
+        else top.saymzx.easycontrol.app.helper.AppLog.e("Easycontrol_stream", e.toString(), e);
         handle.run(false);
       } finally {
         timeOutThread.interrupt();

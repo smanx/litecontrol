@@ -273,13 +273,16 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
       b.onlineBadge.setTextColor(UiTheme.error(ctx));
     }
 
-    // 编码与配置帧率（真实配置值，不虚构数据）
+    // 编码与配置帧率
     String codecRaw = device.getVideoCodec();
     String codecLabel = "h265".equals(codecRaw) ? "H.265" : ("av1".equals(codecRaw) ? "AV1" : "H.264");
     String meta = codecLabel + (device.maxFps > 0 ? " · " + device.maxFps + "fps" : "");
     b.metaText.setText(meta);
-    b.metaText.setVisibility(View.VISIBLE);
-    b.metaText.setTextColor(UiTheme.textSecondary(ctx));
+    b.metaText.setTextColor(UiTheme.text(ctx));
+
+    bindResolutionPpiColumn(device, ctx, b);
+    b.bitrateValueText.setText(device.maxVideoBit + " " + ctx.getString(R.string.ui_bitrate_suffix));
+    b.statsStrip.setBackground(UiTheme.round(UiTheme.surfaceSubtle(ctx), UiTheme.dp(ctx, 12f)));
 
     int borderColor = casting ? UiTheme.primary(ctx) : UiTheme.divider(ctx);
     int borderWidth = UiTheme.strokePx(ctx, casting ? 1.4f : 1f);
@@ -321,7 +324,7 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
       b.moveDownBtn.setOnClickListener(v -> moveDevice(device, 1));
     }
 
-    b.cardDivider.setVisibility(sortMode ? View.GONE : View.VISIBLE);
+    b.statsStrip.setVisibility(sortMode ? View.GONE : View.VISIBLE);
     b.quickActions.setVisibility(sortMode ? View.GONE : View.VISIBLE);
     UiButtons.applyContainerStyle(b.btnMirror, UiButtons.QUICK_PRIMARY);
     UiButtons.applyContainerStyle(b.btnExtend, UiButtons.QUICK);
@@ -332,6 +335,34 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
 
     b.btnMirror.setOnClickListener(v -> launchMode(device, CastMode.MIRROR));
     b.btnExtend.setOnClickListener(v -> { if (!sortMode) openNewDesktopCast(device); });
+
+    // 「桌面投屏」按钮图标：全屏配置保持默认图标，窗口配置换成窗口图标
+    b.btnExtendIcon.setImageResource(device.changeToFullOnConnect ? R.drawable.ui_ic_apps : R.drawable.ui_ic_small_win);
+    b.btnExtendIcon.setColorFilter(UiTheme.textSecondary(ctx));
+  }
+
+  // 只展示配置数值：优先取配置的宽高与 PPI，配置留空回退本机默认值；跟随本机用独立手机小图标标记并垂直居中
+  private void bindResolutionPpiColumn(Device device, Context ctx, ItemDevicesItemBinding b) {
+    android.util.DisplayMetrics dm = PublicTools.getScreenSize();
+    int dpi = device.ppi > 0 ? device.ppi : dm.densityDpi;
+    boolean hasCustomSize = device.customResolutionOnConnect
+      && device.customResolutionWidth > 0 && device.customResolutionHeight > 0 && !device.dragResize;
+    int w = device.customResolutionWidth > 0 ? device.customResolutionWidth : dm.widthPixels;
+    int h = device.customResolutionHeight > 0 ? device.customResolutionHeight : dm.heightPixels;
+    b.resValueText.setText(w + "×" + h + " · " + dpi);
+    b.resFollowIcon.setVisibility(hasCustomSize ? View.GONE : View.VISIBLE);
+    if (!hasCustomSize) {
+      String followText = ctx.getString(R.string.ui_card_follow_host);
+      b.resFollowIcon.setColorFilter(UiTheme.primaryText(ctx));
+      b.resValueText.setContentDescription(w + "×" + h + "，" + dpi + "，" + followText);
+      b.resValueText.setOnLongClickListener(v -> {
+        Toast.makeText(ctx, followText, Toast.LENGTH_SHORT).show();
+        return true;
+      });
+    } else {
+      b.resValueText.setContentDescription(null);
+      b.resValueText.setOnLongClickListener(null);
+    }
   }
 
   /** 桌面投屏入口：进入单块共享虚拟屏的本地启动器桌面模式（RemoteLauncherActivity）。 */

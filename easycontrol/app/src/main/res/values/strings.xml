@@ -129,7 +129,7 @@
   <string name="device_max_fps">最大帧率</string>
   <string name="device_max_fps_detail">最大帧率限制，值越低画面越卡顿</string>
   <string name="device_max_video_bit">最大码率</string>
-  <string name="device_max_video_bit_detail">码率越大视频损失越小体积越大，建议设置为10，过高会导致延迟增加</string>
+  <string name="device_max_video_bit_detail">码率越大视频损失越小体积越大，建议设置为8，过高会导致延迟增加</string>
   <string name="device_video_codec">编码格式</string>
   <string name="toast_codec_fallback_h264">本机不支持 %1$s 解码，本次投屏已回退使用 H.264</string>
   <string name="codec_unsupported_title">目标不支持当前编码格式</string>

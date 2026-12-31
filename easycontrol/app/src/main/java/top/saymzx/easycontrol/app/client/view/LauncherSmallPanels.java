@@ -449,7 +449,7 @@ public class LauncherSmallPanels {
     homeScale = scale;
     if (Math.abs(scale - lastLoggedHomeScale) > 0.01f) {
       lastLoggedHomeScale = scale;
-      android.util.Log.i("Easycontrol_launcher", "home scale hostW=" + w + " hostH=" + h + " refW=" + refW + " scale=" + scale);
+      top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_launcher", "home scale hostW=" + w + " hostH=" + h + " refW=" + refW + " scale=" + scale);
     }
     FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(refW, refH, Gravity.TOP | Gravity.START);
     homeRoot.setLayoutParams(lp);

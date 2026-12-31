@@ -5,7 +5,6 @@ import android.content.Intent;
 import android.net.Uri;
 import android.util.Base64;
 import android.util.DisplayMetrics;
-import android.util.Log;
 import android.util.Pair;
 import android.view.Display;
 import android.widget.Toast;
@@ -113,8 +112,10 @@ public class PublicTools {
 
   // 日志
   public static void logToast(String type, String msg, boolean showToast) {
-    Log.e("Easycontrol_" + type, msg);
-    if (showToast) AppData.uiHandler.post(() -> Toast.makeText(AppData.applicationContext, type + ":" + msg, Toast.LENGTH_SHORT).show());
+    AppLog.e("Easycontrol_" + type, msg);
+    if (showToast && AppData.applicationContext != null) {
+      AppData.uiHandler.post(() -> Toast.makeText(AppData.applicationContext, type + ":" + msg, Toast.LENGTH_SHORT).show());
+    }
   }
 
   // 获取密钥文件

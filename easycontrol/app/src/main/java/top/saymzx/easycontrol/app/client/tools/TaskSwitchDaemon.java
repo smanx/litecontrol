@@ -74,7 +74,7 @@ public final class TaskSwitchDaemon {
         connectAndServe();
         if (!stopped) failRounds++;
       } catch (Throwable t) {
-        android.util.Log.w("Easycontrol_launcher", "task switch daemon round error: " + t.getMessage());
+        top.saymzx.easycontrol.app.helper.AppLog.w("Easycontrol_launcher", "task switch daemon round error: " + t.getMessage());
         failRounds++;
       }
       closeShellQuietly();
@@ -128,7 +128,7 @@ public final class TaskSwitchDaemon {
       lineReader.reset();
       String hello = lineReader.readLine(sh, 10000L);
       if (!"READY".equals(hello)) throw new Exception("daemon not ready: " + hello);
-      android.util.Log.i("Easycontrol_launcher", "task switch daemon READY for session device=" + device.address);
+      top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_launcher", "task switch daemon READY for session device=" + device.address);
 
       while (!stopped) {
         if (sh.isClosed()) throw new Exception("shell closed");
@@ -140,7 +140,7 @@ public final class TaskSwitchDaemon {
         String resp = lineReader.readLine(sh, 1500L); // 非交互流纯输出，正常 10~50ms 内返回 OK / NO
         long rtt = System.currentTimeMillis() - t0;
         boolean ok = "OK".equals(resp);
-        android.util.Log.i("Easycontrol_launcher", "fast task switch " + r.pkg + " vd=" + r.dispId + " -> " + resp + " rtt=" + rtt + "ms");
+        top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_launcher", "fast task switch " + r.pkg + " vd=" + r.dispId + " -> " + resp + " rtt=" + rtt + "ms");
         postResult(r.cb, ok);
       }
     } finally {

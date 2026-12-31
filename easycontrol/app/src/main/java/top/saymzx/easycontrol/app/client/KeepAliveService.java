@@ -61,7 +61,7 @@ public class KeepAliveService extends Service {
       else
         context.startService(intent);
     } catch (Exception e) {
-      android.util.Log.w("Easycontrol_keepalive", "start service failed", e);
+      top.saymzx.easycontrol.app.helper.AppLog.w("Easycontrol_keepalive", "start service failed", e);
     }
   }
 
@@ -69,7 +69,7 @@ public class KeepAliveService extends Service {
     try {
       context.stopService(new Intent(context, KeepAliveService.class));
     } catch (Exception e) {
-      android.util.Log.w("Easycontrol_keepalive", "stop service failed", e);
+      top.saymzx.easycontrol.app.helper.AppLog.w("Easycontrol_keepalive", "stop service failed", e);
     }
   }
 
@@ -105,7 +105,7 @@ public class KeepAliveService extends Service {
         wakeLock.acquire();
       }
     } catch (Exception e) {
-      android.util.Log.w("Easycontrol_keepalive", "acquire wake lock failed", e);
+      top.saymzx.easycontrol.app.helper.AppLog.w("Easycontrol_keepalive", "acquire wake lock failed", e);
     }
     try {
       WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
@@ -117,7 +117,7 @@ public class KeepAliveService extends Service {
         wifiLock.acquire();
       }
     } catch (Exception e) {
-      android.util.Log.w("Easycontrol_keepalive", "acquire wifi lock failed", e);
+      top.saymzx.easycontrol.app.helper.AppLog.w("Easycontrol_keepalive", "acquire wifi lock failed", e);
     }
   }
 

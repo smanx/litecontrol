@@ -409,4 +409,32 @@
   <string name="ui_vd_mgr_name_app_fmt">%1$s 驻留屏</string>
   <string name="ui_vd_mgr_name_temp">临时扩展屏</string>
   <string name="ui_vd_mgr_close_confirm_btn">关闭扩展屏</string>
+
+  <!-- 日志管理系统 -->
+  <string name="ui_log_section">日志</string>
+  <string name="ui_log_entry_title">应用日志</string>
+  <string name="ui_log_entry_sub">查看、导出或复制运行日志</string>
+  <string name="ui_log_max_size_title">日志最大大小</string>
+  <string name="ui_log_max_size_hint">超过上限自动清理最旧日志（1~50 MB，默认 1 MB）</string>
+  <string name="ui_log_size_error">请输入 1~50 之间的整数</string>
+  <string name="ui_log_title">应用日志</string>
+  <string name="ui_log_subtitle_fmt">当前 %1$s / 上限 %2$d MB</string>
+  <string name="ui_log_refresh">刷新日志</string>
+  <string name="ui_log_copy">复制日志</string>
+  <string name="ui_log_export">导出日志</string>
+  <string name="ui_log_clear">清空日志</string>
+  <string name="ui_log_empty">暂无日志</string>
+  <string name="ui_log_clear_title">清空应用日志？</string>
+  <string name="ui_log_clear_msg">将删除本地保存的全部运行日志，此操作不可撤销。确定清空吗？</string>
+  <string name="ui_log_cleared">日志已清空</string>
+  <string name="ui_log_clear_failed">清空日志失败</string>
+  <string name="ui_log_copied">日志已复制到剪贴板</string>
+  <string name="ui_log_copy_empty">暂无日志可复制</string>
+  <string name="ui_log_export_success">日志导出成功</string>
+  <string name="ui_log_export_failed">日志导出失败</string>
+  <string name="ui_log_cancel">取消</string>
+  <string name="ui_log_preview_truncated">…（页面仅预览最近部分日志，完整内容请复制或导出）…</string>
+  <string name="ui_card_follow_host">跟随本机</string>
+  <string name="ui_card_mode_full">全屏</string>
+  <string name="ui_card_mode_window">窗口</string>
 </resources>

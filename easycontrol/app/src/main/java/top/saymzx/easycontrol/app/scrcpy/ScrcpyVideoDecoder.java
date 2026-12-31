@@ -416,7 +416,7 @@ public class ScrcpyVideoDecoder {
       cachedHwMeta = hw;
       OnDecoderMetaListener ml = metaListener;
       if (ml != null) ml.onDecoderMeta(cachedCodecMeta, cachedHwMeta);
-      android.util.Log.i("Easycontrol_stream", "video decoder=" + (actualName == null || actualName.isEmpty() ? mime : actualName)
+      top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_stream", "video decoder=" + (actualName == null || actualName.isEmpty() ? mime : actualName)
         + " decodeMode=" + decodeMode + " lowLatencyFormat=" + built.lowLatency + " maxInFlight=" + maxInFlightFrames);
       return;
     }
@@ -537,7 +537,7 @@ public class ScrcpyVideoDecoder {
       createDecoder(this.csd0Copy, this.csd1Copy);
       return true;
     } catch (Exception e) {
-      android.util.Log.w("Easycontrol_stream", "video decoder reset failed: " + e);
+      top.saymzx.easycontrol.app.helper.AppLog.w("Easycontrol_stream", "video decoder reset failed: " + e);
       top.saymzx.easycontrol.app.helper.AppLog.ignored(e);
       return false;
     }
@@ -623,7 +623,7 @@ public class ScrcpyVideoDecoder {
       if (maxInFlightFrames > 0 && watchNowNs - lastOutputNs > 1_000_000_000L && nowMs - lastStallResetMs > 3000L) {
         synchronized (lock) {
           if (decodec == codec && inFlightFrames >= maxInFlightFrames && watchNowNs - lastOutputNs > 1_000_000_000L) {
-            android.util.Log.w("Easycontrol_stream", "video decoder stall watchdog rebuilding codec (inFlight timeout)");
+            top.saymzx.easycontrol.app.helper.AppLog.w("Easycontrol_stream", "video decoder stall watchdog rebuilding codec (inFlight timeout)");
             // 用完整重建替代 codec.flush()：flush 会回收全部输入索引所有权并异步重发回调，与残留队列索引交错时
             // 会触发 getInputBuffer "index is not owned by client" 返回 null，导致关键帧迟迟喂不进解码器。
             // 完整 reset 先让 decodec=null 并 stop/release 旧解码器（旧索引随之失效销毁），再全新 configure+start 新解码器，

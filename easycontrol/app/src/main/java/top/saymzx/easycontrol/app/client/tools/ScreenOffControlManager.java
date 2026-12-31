@@ -112,9 +112,9 @@ public final class ScreenOffControlManager {
           sh.write(ByteBuffer.wrap((mode + "\n").getBytes(StandardCharsets.UTF_8)));
         }
       }
-      android.util.Log.i("Easycontrol_keepoff", "started mode=" + mode + " for " + device.address);
+      top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_keepoff", "started mode=" + mode + " for " + device.address);
     } catch (Exception e) {
-      android.util.Log.w("Easycontrol_keepoff", "start failed: " + e);
+      top.saymzx.easycontrol.app.helper.AppLog.w("Easycontrol_keepoff", "start failed: " + e);
       failAndStop(localShell, localAdb);
     }
   }

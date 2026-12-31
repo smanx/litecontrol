@@ -533,7 +533,7 @@ public final class LauncherBridge {
         }
       } catch (Throwable ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       final List<TaskItem> result = list;
-      android.util.Log.i("Easycontrol_launcher", "listTasks vd=" + displayId + " count=" + result.size());
+      top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_launcher", "listTasks vd=" + displayId + " count=" + result.size());
       AppData.uiHandler.post(() -> cb.onResult(result));
     });
   }
@@ -575,7 +575,7 @@ public final class LauncherBridge {
         }
         if (args.length() > 0) {
           List<String> res = requestRemove(device, args.toString());
-          android.util.Log.i("Easycontrol_launcher", "remove tokens=" + args.length() + " result=" + res.size());
+          top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_launcher", "remove tokens=" + args.length() + " result=" + res.size());
         }
       } catch (Throwable ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       if (onDone != null) AppData.uiHandler.post(onDone);

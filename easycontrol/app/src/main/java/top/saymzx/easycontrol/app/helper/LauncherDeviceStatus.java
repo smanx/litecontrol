@@ -81,7 +81,7 @@ public final class LauncherDeviceStatus {
       if (Long.valueOf(stamp).equals(INFLIGHT_AT.get(key))) INFLIGHT_AT.remove(key);
       if (st != null) CACHE.put(key, st);
       final Status res = st;
-      if (res != null) android.util.Log.i("Easycontrol_launcher", "device status fetched ok battery=" + res.batteryPct + " awake=" + res.awake);
+      if (res != null) top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_launcher", "device status fetched ok battery=" + res.batteryPct + " awake=" + res.awake);
       AppData.uiHandler.post(() -> { if (res != null) cb.onStatus(res); });
     }, "lc-dev-status").start();
   }

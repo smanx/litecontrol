@@ -402,4 +402,32 @@
   <string name="ui_vd_mgr_name_app_fmt">%1$s resident</string>
   <string name="ui_vd_mgr_name_temp">Temporary display</string>
   <string name="ui_vd_mgr_close_confirm_btn">Close display</string>
+
+  <!-- Log management -->
+  <string name="ui_log_section">Logs</string>
+  <string name="ui_log_entry_title">App logs</string>
+  <string name="ui_log_entry_sub">View, export or copy runtime logs</string>
+  <string name="ui_log_max_size_title">Max log size</string>
+  <string name="ui_log_max_size_hint">Oldest logs are trimmed automatically over limit (1–50 MB, default 1 MB)</string>
+  <string name="ui_log_size_error">Enter an integer between 1 and 50</string>
+  <string name="ui_log_title">App logs</string>
+  <string name="ui_log_subtitle_fmt">Current %1$s / Limit %2$d MB</string>
+  <string name="ui_log_refresh">Refresh logs</string>
+  <string name="ui_log_copy">Copy logs</string>
+  <string name="ui_log_export">Export logs</string>
+  <string name="ui_log_clear">Clear logs</string>
+  <string name="ui_log_empty">No logs yet</string>
+  <string name="ui_log_clear_title">Clear app logs?</string>
+  <string name="ui_log_clear_msg">This deletes all locally saved runtime logs and cannot be undone. Continue?</string>
+  <string name="ui_log_cleared">Logs cleared</string>
+  <string name="ui_log_clear_failed">Failed to clear logs</string>
+  <string name="ui_log_copied">Logs copied to clipboard</string>
+  <string name="ui_log_copy_empty">No logs to copy</string>
+  <string name="ui_log_export_success">Logs exported</string>
+  <string name="ui_log_export_failed">Failed to export logs</string>
+  <string name="ui_log_cancel">Cancel</string>
+  <string name="ui_log_preview_truncated">… (Showing recent logs only; copy or export for full logs) …</string>
+  <string name="ui_card_follow_host">Local screen</string>
+  <string name="ui_card_mode_full">Full</string>
+  <string name="ui_card_mode_window">Window</string>
 </resources>

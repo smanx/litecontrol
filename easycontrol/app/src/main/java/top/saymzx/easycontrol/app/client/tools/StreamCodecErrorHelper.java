@@ -34,19 +34,52 @@ public final class StreamCodecErrorHelper {
    * 在被控端 logcat 的 scrcpy 标签里查找 sinceStamp（MM-DD HH:MM:SS，可空）之后的编码器初始化错误。
    * 返回匹配到的关键日志行；未匹配或读取失败返回 null。
    */
+  /** 失败时把本次启动之后目标端 scrcpy 相关的告警/错误尾部写入应用日志，便于离线诊断。 */
+  public static void dumpTargetStreamLogs(top.saymzx.easycontrol.app.adb.Adb adb, String sinceStamp) {
+    if (adb == null) return;
+    try {
+      String out = adb.runAdbCmd("logcat -d -v time -t 400 -s scrcpy AndroidRuntime:E *:S");
+      if (out == null || out.trim().isEmpty()) {
+        out = adb.runAdbCmd("logcat -d -v time -t 150");
+      }
+      if (out == null || out.isEmpty()) return;
+      String sinceSec = normalizeStamp(sinceStamp);
+      java.util.ArrayList<String> tail = new java.util.ArrayList<>();
+      for (String rawLine : out.split("\n")) {
+        String line = rawLine == null ? "" : rawLine.trim();
+        if (line.length() < 14 || line.startsWith("---")) continue;
+        if (!sinceSec.isEmpty() && line.substring(0, 14).compareTo(sinceSec) < 0) continue;
+        if (line.length() > 400) line = line.substring(0, 400);
+        tail.add(line);
+        if (tail.size() > 50) tail.remove(0);
+      }
+      if (!tail.isEmpty()) {
+        StringBuilder sb = new StringBuilder();
+        for (String l : tail) sb.append('\n').append(l);
+        top.saymzx.easycontrol.app.helper.LogManager.w("Easycontrol_stream",
+          "target logcat tail (" + tail.size() + " lines since " + sinceSec + "):" + sb);
+      }
+    } catch (Exception ignored) {
+    }
+  }
+
+  private static String normalizeStamp(String stamp) {
+    if (stamp == null) return "";
+    String s = stamp.trim();
+    return s.length() > 14 ? s.substring(0, 14) : s;
+  }
+
   public static String findTargetCodecError(top.saymzx.easycontrol.app.adb.Adb adb, String sinceStamp) {
     if (adb == null) return null;
     try {
       String out = adb.runAdbCmd("logcat -d -v time -t 200 -s scrcpy");
       if (out == null || out.isEmpty()) return null;
+      String sinceSec = normalizeStamp(sinceStamp);
       String found = null;
       for (String rawLine : out.split("\n")) {
         String line = rawLine == null ? "" : rawLine.trim();
         if (line.length() < 14 || line.startsWith("---")) continue;
-        if (sinceStamp != null && !sinceStamp.isEmpty()) {
-          String ts = line.substring(0, 14);
-          if (ts.compareTo(sinceStamp) < 0) continue;
-        }
+        if (!sinceSec.isEmpty() && line.substring(0, 14).compareTo(sinceSec) < 0) continue;
         String lower = line.toLowerCase(Locale.ROOT);
         boolean hit =
           (lower.contains("failed to initialize") && (lower.contains("video/") || lower.contains("codec") || lower.contains("encoder")))

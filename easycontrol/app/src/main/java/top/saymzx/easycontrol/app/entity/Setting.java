@@ -175,4 +175,15 @@ public final class Setting {
     avSyncEnabled = value;
     sharedPreferences.edit().putBoolean("avSyncEnabled", value).apply();
   }
+
+  public int getLogMaxSizeMb() {
+    return top.saymzx.easycontrol.app.helper.LogManager.clampSizeMb(
+      sharedPreferences.getInt("logMaxSizeMb", top.saymzx.easycontrol.app.helper.LogManager.DEFAULT_SIZE_MB));
+  }
+
+  public void setLogMaxSizeMb(int value) {
+    int mb = top.saymzx.easycontrol.app.helper.LogManager.clampSizeMb(value);
+    sharedPreferences.edit().putInt("logMaxSizeMb", mb).apply();
+    top.saymzx.easycontrol.app.helper.LogManager.setMaxSizeMb(mb);
+  }
 }

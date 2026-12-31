@@ -119,7 +119,7 @@ public class RemoteLauncherActivity extends LcActivity {
   // APP 列表新鲜拉取完成后（或 3s 兜底超时）再启动状态栏电量轮询与 SDK 预取，避免开屏并发 ADB 抢占应用列表通道
   private void kickDeviceStatusAndSdkNow() {
     if (b == null || closedActivity()) return;
-    android.util.Log.i("Easycontrol_launcher", "status+sdk kicked after apps, costFromCreate=" + (System.currentTimeMillis() - onCreateStartMs) + "ms");
+    top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_launcher", "status+sdk kicked after apps, costFromCreate=" + (System.currentTimeMillis() - onCreateStartMs) + "ms");
     mainHandler.removeCallbacks(statusFallbackTask);
     if (!statusLoopStarted) {
       statusLoopStarted = true;
@@ -130,7 +130,7 @@ public class RemoteLauncherActivity extends LcActivity {
   private final Runnable deviceStatusTask = new Runnable() {
     @Override public void run() {
       if (!canRunStatusPoll()) { mainHandler.removeCallbacks(deviceStatusTask); return; }
-      android.util.Log.i("Easycontrol_launcher", "status poll tick on home");
+      top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_launcher", "status poll tick on home");
       refreshDeviceStatus();
       mainHandler.postDelayed(this, STATUS_POLL_INTERVAL_MS);
     }
@@ -569,7 +569,7 @@ public class RemoteLauncherActivity extends LcActivity {
     if (appsRefreshing || b == null || b.refreshAppsBtn == null) return;
     appsRefreshing = true;
     refreshSpinStartAtMs = System.currentTimeMillis();
-    android.util.Log.i("Easycontrol_launcher", "refresh spin START enabled=false");
+    top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_launcher", "refresh spin START enabled=false");
     b.refreshAppsBtn.setEnabled(false);
     b.refreshAppsBtn.setClickable(false);
     b.refreshAppsBtn.setPivotX(b.refreshAppsBtn.getWidth() / 2f);
@@ -590,7 +590,7 @@ public class RemoteLauncherActivity extends LcActivity {
   // 刷新完成/失败/超时统一入口：停止旋转并复位角度、恢复可点击
   private void stopAppsRefreshSpin() {
     if (!appsRefreshing && refreshBtnAnimator == null) return;
-    if (appsRefreshing) android.util.Log.i("Easycontrol_launcher", "refresh spin STOP enabled=true elapsed=" + (System.currentTimeMillis() - refreshSpinStartAtMs) + "ms");
+    if (appsRefreshing) top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_launcher", "refresh spin STOP enabled=true elapsed=" + (System.currentTimeMillis() - refreshSpinStartAtMs) + "ms");
     mainHandler.removeCallbacks(stopRefreshSpinTimeoutTask);
     if (refreshBtnAnimator != null) {
       try { refreshBtnAnimator.cancel(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
@@ -647,7 +647,7 @@ public class RemoteLauncherActivity extends LcActivity {
     final int loadToken = ++appLoadSeq;
     AppsRender firstRender = (apps, kickAfter) -> {
       if (isFinishing() || isDestroyed() || b == null || loadToken != appLoadSeq) return;
-      android.util.Log.i("Easycontrol_launcher", "apps grid rendered count=" + (apps != null ? apps.size() : 0) + " kick=" + kickAfter + " costFromCreate=" + (System.currentTimeMillis() - onCreateStartMs) + "ms");
+      top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_launcher", "apps grid rendered count=" + (apps != null ? apps.size() : 0) + " kick=" + kickAfter + " costFromCreate=" + (System.currentTimeMillis() - onCreateStartMs) + "ms");
       appsLoaded = true;
       allApps.clear();
       allApps.addAll(apps);
@@ -2168,7 +2168,7 @@ public class RemoteLauncherActivity extends LcActivity {
       if (sessionUuid != null && streamConnected) Client.sendAction(sessionUuid, "buttonBack", null, 0);
     } else {
       // 桌面 APP 列表主页按返回不退出投屏：与主页键一致只给图标轻晃反馈，不做其它操作
-      android.util.Log.i("Easycontrol_launcher", "back on desktop home -> icon jiggle only, session kept");
+      top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_launcher", "back on desktop home -> icon jiggle only, session kept");
       playHomeAlreadyFeedback();
     }
   }

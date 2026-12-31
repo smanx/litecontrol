@@ -64,7 +64,33 @@ public final class AppLog {
         slot[1]++;
       }
       Log.w(TAG, "ignored @" + key + ": " + t, t);
+      LogManager.w(TAG, "ignored @" + key + ": " + t, t);
     } catch (Throwable ignored) {
     }
+  }
+
+  public static void i(String tag, String msg) {
+    Log.i(tag, msg);
+    LogManager.i(tag, msg);
+  }
+
+  public static void w(String tag, String msg) {
+    Log.w(tag, msg);
+    LogManager.w(tag, msg);
+  }
+
+  public static void w(String tag, String msg, Throwable tr) {
+    Log.w(tag, msg, tr);
+    LogManager.w(tag, msg, tr);
+  }
+
+  public static void e(String tag, String msg) {
+    Log.e(tag, msg);
+    LogManager.e(tag, msg);
+  }
+
+  public static void e(String tag, String msg, Throwable tr) {
+    Log.e(tag, msg, tr);
+    LogManager.e(tag, msg, tr);
   }
 }

@@ -543,7 +543,7 @@ public final class KeyboardImeHelper {
           ensureJar(adb, key);
           adb.runAdbCmd("app_process -Djava.class.path=" + JAR_PATH
             + " / top.saymzx.easycontrol.server.helper.ImePolicyHelper " + curDisp + " 0");
-          android.util.Log.i("Easycontrol_ime", "restoreRemoteIme set LOCAL(0) on vd=" + curDisp);
+          top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_ime", "restoreRemoteIme set LOCAL(0) on vd=" + curDisp);
         }
       }
       activeLocalAddresses.remove(device.address);
@@ -570,16 +570,16 @@ public final class KeyboardImeHelper {
           Thread.sleep(500L);
         }
         if (vdId <= 0) {
-          android.util.Log.w("Easycontrol_ime", "ensureVdLocalImePolicy skip: vdId unresolved");
+          top.saymzx.easycontrol.app.helper.AppLog.w("Easycontrol_ime", "ensureVdLocalImePolicy skip: vdId unresolved");
           return;
         }
         adb = AdbTools.newAdb(device);
         ensureJar(adb, device.uuid != null ? device.uuid : device.getOriginUuid());
         String out = adb.runAdbCmd("app_process -Djava.class.path=" + JAR_PATH
           + " / top.saymzx.easycontrol.server.helper.ImePolicyHelper " + vdId + " 0");
-        android.util.Log.i("Easycontrol_ime", "ensure LOCAL(0) on vd=" + vdId + " -> " + (out != null ? out.trim() : ""));
+        top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_ime", "ensure LOCAL(0) on vd=" + vdId + " -> " + (out != null ? out.trim() : ""));
       } catch (Exception e) {
-        android.util.Log.w("Easycontrol_ime", "ensureVdLocalImePolicy failed: " + e.getMessage());
+        top.saymzx.easycontrol.app.helper.AppLog.w("Easycontrol_ime", "ensureVdLocalImePolicy failed: " + e.getMessage());
       } finally {
         closeAdb(adb);
       }

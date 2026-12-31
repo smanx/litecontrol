@@ -674,14 +674,14 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
       if (!sig.equals(lastActiveIconSig.get(instanceUuid))) {
         lastActiveIconSig.put(instanceUuid, sig);
         if (top.saymzx.easycontrol.app.BuildConfig.ENABLE_DEBUG_FEATURE)
-          android.util.Log.i("Easycontrol_active_card", "icon state " + sig);
+          top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_active_card", "icon state " + sig);
       }
     } else {
       String sig = instanceUuid + "|" + (isLauncherSession ? "launcher_home" : (isMirror ? "mirror" : "other")) + "|ui=" + (cc != null ? cc.launcherUiState : -1);
       if (!sig.equals(lastActiveIconSig.get(instanceUuid))) {
         lastActiveIconSig.put(instanceUuid, sig);
         if (top.saymzx.easycontrol.app.BuildConfig.ENABLE_DEBUG_FEATURE)
-          android.util.Log.i("Easycontrol_active_card", "icon state " + sig);
+          top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_active_card", "icon state " + sig);
       }
     }
     boolean showRealAppIcon = desktopInApp;

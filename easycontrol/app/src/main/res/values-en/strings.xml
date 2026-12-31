@@ -129,7 +129,7 @@
   <string name="device_max_fps">FPS</string>
   <string name="device_max_fps_detail">Frame per seconds</string>
   <string name="device_max_video_bit">Bitrate</string>
-  <string name="device_max_video_bit_detail">Set stream bitrate. Suggested = 10, high value may increases latency.</string>
+  <string name="device_max_video_bit_detail">Set stream bitrate. Suggested = 8, high value may increases latency.</string>
   <string name="device_video_codec">Codec</string>
   <string name="toast_codec_fallback_h264">This device cannot decode %1$s; falling back to H.264 for this session</string>
   <string name="codec_unsupported_title">Target does not support current codec</string>

@@ -34,6 +34,10 @@ public class ScrcpyStream {
   // 音频单独走独立 ADB 连接：避免大流量视频帧挤占同一 handleIn/TCP，降低音频抖动
   private Adb audioAdb;
   private BufferStream serverShell;
+  // 握手/启动阶段标记与传输方式：失败写入日志便于区分 server 未启动、直连失败还是握手半途 EOF
+  public volatile String connectStage = "init";
+  public volatile String transportUsed = "adb-tunnel";
+  private volatile Thread serverLogThread;
   public volatile ByteStream videoStream;
   public volatile ByteStream audioStream;
   public volatile ByteStream controlStream;
@@ -228,8 +232,9 @@ public class ScrcpyStream {
         android.widget.Toast.LENGTH_LONG).show());
     }
     this.effectiveVideoCodec = effectiveCodec;
-    android.util.Log.i("Easycontrol_stream", "video_codec requested=" + requestedCodec + " effective=" + effectiveCodec);
+    top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_stream", "video_codec requested=" + requestedCodec + " effective=" + effectiveCodec);
 
+    connectStage = "prepare-server-cmd";
     StringBuilder cmd = new StringBuilder();
     cmd.append("CLASSPATH=").append(remotePath).append(" app_process / com.genymobile.scrcpy.Server ")
        .append(SERVER_VERSION).append(" ")
@@ -291,15 +296,20 @@ public class ScrcpyStream {
        .append("send_frame_meta=true ")
        .append("send_dummy_byte=false ");
     if (!isMirror) {
-      int dpi = device.ppi > 0 ? device.ppi
-        : top.saymzx.easycontrol.app.helper.PublicTools.getScreenSize().densityDpi;
+      android.util.DisplayMetrics localDm = top.saymzx.easycontrol.app.helper.PublicTools.getScreenSize();
+      int dpi = device.ppi > 0 ? device.ppi : localDm.densityDpi;
+      // 自定义宽高为空/不完整时，桌面投屏（launcherHosted）虚拟屏回退使用本机分辨率（PPI 上方已回退本机 PPI）
+      boolean customSize = device.customResolutionOnConnect
+        && device.customResolutionWidth > 0 && device.customResolutionHeight > 0;
+      int localFallbackW = (!customSize && device.launcherHosted) ? localDm.widthPixels : 0;
+      int localFallbackH = (!customSize && device.launcherHosted) ? localDm.heightPixels : 0;
       boolean residentOk = false;
       // 桌面投屏（launcherHosted）：走独立 holder 驻留虚拟屏，关闭投屏仅断开 scrcpy 镜像不销毁虚拟屏，
       // 屏上的设置/应用继续留在该虚拟屏内运行；holder 空闲满 15 分钟未被镜像才 release 虚拟屏（届时任务才退回主屏）。
       if (!residentOk && device.launcherHosted && !device.dragResize) {
         try {
-          int rw = (device.customResolutionOnConnect && device.customResolutionWidth > 0) ? device.customResolutionWidth : 0;
-          int rh = (device.customResolutionOnConnect && device.customResolutionHeight > 0) ? device.customResolutionHeight : 0;
+          int rw = customSize ? device.customResolutionWidth : localFallbackW;
+          int rh = customSize ? device.customResolutionHeight : localFallbackH;
           long idleMs = 15L * 60L * 1000L; // 15 分钟空闲超时
           String holderKey = (device.launcherVdKey != null && !device.launcherVdKey.isEmpty())
             ? device.launcherVdKey : top.saymzx.easycontrol.app.scrcpy.VdHolderManager.LAUNCHER_VD_KEY;
@@ -308,12 +318,12 @@ public class ScrcpyStream {
           cmd.append("display_id=").append(vdId).append(" ");
           residentVdDisplayId = vdId;
           residentOk = true;
-          android.util.Log.i("Easycontrol_stream", "launcher resident mode: key=" + holderKey + " display_id=" + vdId + " idleTimeoutMs=" + idleMs);
+          top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_stream", "launcher resident mode: key=" + holderKey + " display_id=" + vdId + " idleTimeoutMs=" + idleMs);
         } catch (InterruptedException ie) {
           Thread.currentThread().interrupt();
           throw ie;
         } catch (Exception e) {
-          android.util.Log.w("Easycontrol_stream", "launcher resident vd failed, fallback to new_display: " + e, e);
+          top.saymzx.easycontrol.app.helper.AppLog.w("Easycontrol_stream", "launcher resident vd failed, fallback to new_display: " + e, e);
         }
       }
       if (!residentOk) {
@@ -321,11 +331,12 @@ public class ScrcpyStream {
         cmd.append("vd_destroy_content=false ");
         StringBuilder nd = new StringBuilder("new_display=");
         if (device.dragResize) {
-          android.util.DisplayMetrics metrics = top.saymzx.easycontrol.app.helper.PublicTools.getScreenSize();
-          nd.append(metrics.widthPixels).append('x').append(metrics.heightPixels);
+          nd.append(localDm.widthPixels).append('x').append(localDm.heightPixels);
           cmd.append("flex_display=true ");
-        } else if (device.customResolutionOnConnect && device.customResolutionWidth > 0 && device.customResolutionHeight > 0) {
+        } else if (customSize) {
           nd.append(device.customResolutionWidth).append('x').append(device.customResolutionHeight);
+        } else if (localFallbackW > 0 && localFallbackH > 0) {
+          nd.append(localFallbackW).append('x').append(localFallbackH);
         }
         if (dpi > 0) nd.append('/').append(dpi);
         cmd.append(nd).append(" ");
@@ -356,14 +367,21 @@ public class ScrcpyStream {
       }
     } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     // 用持续 shell 写入启动（保持 shell 连接打开，server 才能存活），这是本项目验证过的方式
+    connectStage = "start-server-shell";
     serverShell = adb.getShell();
+    startServerShellLogger(serverShell);
     // 毫秒级启动时间戳已在前面合并命令里随 SDK/屏幕状态一次取回，直接使用即可
     serverShell.write(ByteBuffer.wrap((cmd.toString() + " \n").getBytes()));
+    top.saymzx.easycontrol.app.helper.LogManager.i("Easycontrol_stream",
+      "server launched device=" + device.address + " mode=" + (isMirror ? "mirror" : "virtual")
+        + " socket=" + socketName + " directPort=" + directPort + " maxSize=" + maxSize
+        + " audio=" + withAudio + " useDirect=" + useDirect);
 
     // 4. 等待 server 起来并接受三个连接（server 接受顺序：video, audio, control）
     // 直连 TCP：主控端直接连接被控端 IP 的 directPort，绕开 adbd/ADB 协议中转；
     // 若直连不可达（模拟器 NAT、端口转发环境等），自动回退到 localabstract ADB 隧道。
     // 服务端同时监听两种入口，按连接先后接受，因此混合/回退都能工作。
+    connectStage = "connect-video";
     String directKey = device.address + ":" + device.adbPort;
     if (useDirect && !DIRECT_FAILED_DEVICES.contains(directKey)) {
       String host = top.saymzx.easycontrol.app.helper.PublicTools.getIp(device.address);
@@ -373,7 +391,7 @@ public class ScrcpyStream {
       try {
         v = connectDirectWithRetry(host, directPort, VIDEO_DIRECT_RECV_BUFFER, 1800);
       } catch (Exception e) {
-        android.util.Log.i("Easycontrol_stream", "direct tcp unavailable, fallback to adb tunnel: " + e.getMessage());
+        top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_stream", "direct tcp unavailable, fallback to adb tunnel: " + e.getMessage());
       }
       if (v == null) {
         DIRECT_FAILED_DEVICES.add(directKey);
@@ -382,6 +400,8 @@ public class ScrcpyStream {
         c = connectWithRetry(0, controlAdb);
       } else {
         DIRECT_FAILED_DEVICES.remove(directKey);
+        transportUsed = "direct-tcp";
+        connectStage = "connect-audio";
         if (withAudio) {
           try {
             a = connectDirectWithRetry(host, directPort, AUDIO_DIRECT_RECV_BUFFER, 800);
@@ -390,6 +410,7 @@ public class ScrcpyStream {
           }
         }
         try {
+          connectStage = "connect-control";
           c = connectDirectWithRetry(host, directPort, CONTROL_DIRECT_RECV_BUFFER, 800);
         } catch (Exception e) {
           c = connectWithRetry(0, controlAdb);
@@ -405,34 +426,103 @@ public class ScrcpyStream {
       controlStream = connectWithRetry(0, controlAdb);
     }
     // 5. 读设备元信息：64 字节设备名（UTF-8，0 填充）
+    connectStage = "handshake-device-meta";
     byte[] deviceName = videoStream.readByteArray(64).array();
 
     // 6. 读视频流头：4 字节 codec id
+    connectStage = "handshake-codec-header";
     ByteBuffer codecHeader = readIntBytes(videoStream, 4);
     videoCodecId = codecHeader.getInt();
 
     // 7. 读视频 session meta：8 字节 flags+? —— 实际是 [int flags][int width][int height]
+    connectStage = "handshake-session-meta";
     ByteBuffer sessionMeta = readIntBytes(videoStream, 12);
     sessionMeta.getInt(); // flags
     videoWidth = sessionMeta.getInt();
     videoHeight = sessionMeta.getInt();
 
     // 8. 读音频流头（若启用）
+    connectStage = "handshake-audio-header";
     if (withAudio) {
       ByteBuffer audioHeader = readIntBytes(audioStream, 4);
       audioCodecId = audioHeader.getInt();
     } else {
       audioCodecId = 0;
     }
+    connectStage = "connected";
     // 握手完成，清除直连 socket 的握手读超时，正常串流阶段阻塞读由 TCP 背压控制
     if (videoStream instanceof SocketByteStream) ((SocketByteStream) videoStream).setReadTimeout(0);
     if (audioStream instanceof SocketByteStream) ((SocketByteStream) audioStream).setReadTimeout(0);
     if (controlStream instanceof SocketByteStream) ((SocketByteStream) controlStream).setReadTimeout(0);
     } catch (Exception e) {
+      top.saymzx.easycontrol.app.helper.AppLog.e("Easycontrol_stream",
+        "ScrcpyStream init failed stage=" + connectStage + " transport=" + transportUsed + ": " + e, e);
       // 构造中途失败（超时/中断/握手失败）时清理已经建立的连接与流，避免句柄和线程泄漏
       close();
       throw e;
     }
+  }
+
+  // 持续消费 serverShell 的 stdout/stderr：既把服务端崩溃栈留在应用日志里，又避免 PTY 缓冲积压卡死服务端
+  private void startServerShellLogger(BufferStream shell) {
+    Thread t = new Thread(() -> {
+      byte[] buf = new byte[4096];
+      StringBuilder pending = new StringBuilder();
+      try {
+        while (!isClosed && !shell.isClosed() && !Thread.currentThread().isInterrupted()) {
+          int avail = shell.getSize();
+          if (avail <= 0) {
+            Thread.sleep(60L);
+            continue;
+          }
+          int n = Math.min(avail, buf.length);
+          shell.readInto(buf, 0, n);
+          String chunk = new String(buf, 0, n, java.nio.charset.StandardCharsets.UTF_8)
+            .replaceAll("\\u001B\\[[;?0-9]*[a-zA-Z]", "");
+          synchronized (pending) {
+            pending.append(chunk);
+            if (pending.length() > 8000) {
+              String s = pending.substring(0, 4000);
+              pending.delete(0, 4000);
+              emitServerLine(s);
+            }
+            flushPendingServerLines(pending, false);
+          }
+        }
+      } catch (Throwable ignored) {
+      } finally {
+        synchronized (pending) {
+          flushPendingServerLines(pending, true);
+        }
+      }
+    }, "scrcpy-server-log-reader");
+    t.setDaemon(true);
+    serverLogThread = t;
+    t.start();
+  }
+
+  private static void flushPendingServerLines(StringBuilder pending, boolean flushAll) {
+    int lastNl = pending.lastIndexOf("\n");
+    if (lastNl < 0) {
+      if (flushAll && pending.length() > 0) {
+        String s = pending.toString().trim();
+        pending.setLength(0);
+        emitServerLine(s);
+      }
+      return;
+    }
+    String part = pending.substring(0, lastNl);
+    pending.delete(0, lastNl + 1);
+    for (String line : part.split("\n")) emitServerLine(line);
+  }
+
+  private static void emitServerLine(String raw) {
+    String s = raw == null ? "" : raw.replace('\r', ' ').trim();
+    if (s.isEmpty()) return;
+    // 过滤交互 shell 的命令回显与提示符噪音
+    if (s.contains("CLASSPATH=") && s.contains("app_process") && s.length() > 200) return;
+    if (s.matches(".*[#$] *$")) return;
+    top.saymzx.easycontrol.app.helper.LogManager.i("scrcpy-server", s.length() > 600 ? s.substring(0, 600) : s);
   }
 
   // 视频流接收侧背压水位：读取线程阻塞在解码时，超过该字节数即挂起 ADB OKAY，

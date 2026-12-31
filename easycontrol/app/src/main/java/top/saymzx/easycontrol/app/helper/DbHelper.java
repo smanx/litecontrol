@@ -605,7 +605,7 @@ public class DbHelper extends SQLiteOpenHelper {
       d.maxSize = d.maxSize > 0 ? Math.min(d.maxSize, legacyStreamMaxWidth) : legacyStreamMaxWidth;
     }
     d.maxFps = o.optInt("maxFps", 60);
-    d.maxVideoBit = o.optInt("maxVideoBit", 10);
+    d.maxVideoBit = o.optInt("maxVideoBit", 8);
     d.useH265 = o.optBoolean("useH265", false);
     String vc = o.optString("videoCodec", "");
     d.setVideoCodec(vc.isEmpty() ? (d.useH265 ? "h265" : "h264") : vc);

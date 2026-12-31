@@ -291,7 +291,7 @@ public class AdbTools {
             Thread.sleep(1000);
             Adb cur = adbRef.get();
             if (cur != null && System.currentTimeMillis() - lastProgressMs.get() > PULL_STALL_TIMEOUT_MS) {
-              android.util.Log.e("Easycontrol_pull", "pull stalled > " + PULL_STALL_TIMEOUT_MS + "ms, closing: " + pkg);
+              top.saymzx.easycontrol.app.helper.AppLog.e("Easycontrol_pull", "pull stalled > " + PULL_STALL_TIMEOUT_MS + "ms, closing: " + pkg);
               cur.close();
               break;
             }
@@ -304,7 +304,7 @@ public class AdbTools {
       Adb adb = null;
       boolean ok = false;
       try {
-        android.util.Log.i("Easycontrol_pull", "start pkg=" + pkg);
+        top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_pull", "start pkg=" + pkg);
         // 拉取连接开启 25s SO_TIMEOUT：握手/等 pm path/等 sync 数据时长时间无任何字节直接超时异常，
         // 不会卡死在 channel.read 上（看门狗是第二道兜底）。
         adb = newAdb(device, 0, 0, 25000);
@@ -312,17 +312,17 @@ public class AdbTools {
         lastProgressMs.set(System.currentTimeMillis());
         long tPath = System.currentTimeMillis();
         String path = parseApkPath(adb.runAdbCmd("pm path " + pkg));
-        android.util.Log.i("Easycontrol_pull", "pm path (" + (System.currentTimeMillis() - tPath) + "ms): " + path);
+        top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_pull", "pm path (" + (System.currentTimeMillis() - tPath) + "ms): " + path);
         if (path == null || path.isEmpty()) {
-          android.util.Log.e("Easycontrol_pull", "pm path empty for " + pkg);
+          top.saymzx.easycontrol.app.helper.AppLog.e("Easycontrol_pull", "pm path empty for " + pkg);
         } else {
           lastProgressMs.set(System.currentTimeMillis());
           adb.pullFile(path, out, null, () -> lastProgressMs.set(System.currentTimeMillis()));
           ok = true;
-          android.util.Log.i("Easycontrol_pull", "pull success pkg=" + pkg);
+          top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_pull", "pull success pkg=" + pkg);
         }
       } catch (Throwable e) {
-        android.util.Log.e("Easycontrol_pull", "pullApk failed: " + pkg, e);
+        top.saymzx.easycontrol.app.helper.AppLog.e("Easycontrol_pull", "pullApk failed: " + pkg, e);
       } finally {
         finished.set(true);
         watchdog.interrupt();

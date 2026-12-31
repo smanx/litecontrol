@@ -257,9 +257,19 @@ public class SetActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     // 从「外观与主题」二级页返回时同步外观行右侧当前模式文本
     if (appearanceRow != null) appearanceRow.setValue(
       top.saymzx.easycontrol.app.ui.ThemeHelper.modeLabel(this, AppData.setting.getThemeMode()));
+    if (logEntryRow != null) {
+      new Thread(() -> {
+        final String sizeText = top.saymzx.easycontrol.app.helper.LogManager.formatSize(
+          top.saymzx.easycontrol.app.helper.LogManager.getSizeBytes());
+        runOnUiThread(() -> {
+          if (!isFinishing() && !isDestroyed() && logEntryRow != null) logEntryRow.setValue(sizeText);
+        });
+      }, "log-size-peek").start();
+    }
   }
 
   private SettingChoiceRow appearanceRow;
+  private SettingChoiceRow logEntryRow;
   private TextView hudPreviewLabel;
   private LinearLayout hudPreviewContent;
 
@@ -427,6 +437,39 @@ public class SetActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     general.addRow(choiceRow(getString(R.string.set_other_ip), null, "", v -> startActivity(new Intent(this, IpActivity.class))));
     general.addRow(choiceRow(getString(R.string.set_cache_title), getString(R.string.set_cache_detail), "", v -> showCacheDialog()));
     UiSections.addSection(container, general, R.drawable.ui_ic_backup, getString(R.string.set_backup_title));
+
+    // ===== 日志管理（查看/导出/复制/清空入口 + 最大日志大小配置） =====
+    UiCardGroup logCard = new UiCardGroup(this);
+    logEntryRow = choiceRow(getString(R.string.ui_log_entry_title), getString(R.string.ui_log_entry_sub), "",
+      v -> startActivity(new Intent(this, LogActivity.class)));
+    logCard.addRow(logEntryRow);
+    SettingInputRow logSizeRow = new SettingInputRow(this)
+      .setTitle(getString(R.string.ui_log_max_size_title))
+      .setSuffix("MB")
+      .setHelper(getString(R.string.ui_log_max_size_hint))
+      .numeric(false);
+    logSizeRow.setText(String.valueOf(AppData.setting.getLogMaxSizeMb()));
+    logSizeRow.addWatcher(new TextWatcher() {
+      public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+      public void afterTextChanged(Editable s) {}
+      public void onTextChanged(CharSequence s, int a, int bb, int c) {
+        String t = s.toString().trim();
+        try {
+          int v = Integer.parseInt(t);
+          if (v >= top.saymzx.easycontrol.app.helper.LogManager.MIN_SIZE_MB
+              && v <= top.saymzx.easycontrol.app.helper.LogManager.MAX_SIZE_MB) {
+            logSizeRow.setError(null);
+            AppData.setting.setLogMaxSizeMb(v);
+          } else {
+            logSizeRow.setError(getString(R.string.ui_log_size_error));
+          }
+        } catch (Exception ignored) {
+          logSizeRow.setError(t.isEmpty() ? null : getString(R.string.ui_log_size_error));
+        }
+      }
+    });
+    logCard.addRow(logSizeRow);
+    UiSections.addSection(container, logCard, R.drawable.ui_ic_info, getString(R.string.ui_log_section));
 
     // ===== 关于 =====
     UiCardGroup about = new UiCardGroup(this);

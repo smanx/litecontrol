@@ -131,7 +131,7 @@ public class ClientPlayer {
                 if (prev == null || prev.equals(instanceUuid)) {
                   vdId = candidate;
                   this.virtualDisplayId = candidate;
-                  android.util.Log.i("Easycontrol_stream", "claimed vd display id=" + vdId + " for instance=" + instanceUuid);
+                  top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_stream", "claimed vd display id=" + vdId + " for instance=" + instanceUuid);
                 }
               }
             }
@@ -162,21 +162,21 @@ public class ClientPlayer {
           if (taskId == null) continue;
 
           if (vdId.equals(taskCurDisplay)) {
-            android.util.Log.i("Easycontrol_stream", "single-app task on vd ok: taskId=" + taskId + " vd=" + vdId);
+            top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_stream", "single-app task on vd ok: taskId=" + taskId + " vd=" + vdId);
             return;
           }
 
           if (!"0".equals(taskCurDisplay)) {
             // 任务已经在其它非主屏显示器上：可能正被另一个活跃投屏会话使用，不抢占，交由服务端 START_APP 处理
-            android.util.Log.i("Easycontrol_stream", "skip move task on other display: pkg=" + pkg + " curDisplay=" + taskCurDisplay + " ownVd=" + vdId);
+            top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_stream", "skip move task on other display: pkg=" + pkg + " curDisplay=" + taskCurDisplay + " ownVd=" + vdId);
             return;
           }
 
           adb.runAdbCmd("am display move-stack " + taskId + " " + vdId);
-          android.util.Log.i("Easycontrol_stream", "move-stack exec: pkg=" + pkg + " taskId=" + taskId + " from=0 -> vd=" + vdId);
+          top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_stream", "move-stack exec: pkg=" + pkg + " taskId=" + taskId + " from=0 -> vd=" + vdId);
         }
       } catch (Exception e) {
-        android.util.Log.w("Easycontrol_stream", "reuse task restore stopped: " + e.getMessage());
+        top.saymzx.easycontrol.app.helper.AppLog.w("Easycontrol_stream", "reuse task restore stopped: " + e.getMessage());
       } finally {
         if (adb != null) {
           try { adb.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }

@@ -176,10 +176,10 @@ public final class VdHolderManager {
             if (alive != null && alive.contains("ALIVE")) {
               if (ow == reqW && oh == reqH && odpi == reqDpi) {
                 adb.runAdbCmd("echo " + idleTimeoutMillis + " > " + sf + ".cfg");
-                android.util.Log.i("Easycontrol_stream", "reuse resident vd: pkg=" + pkg + " vdId=" + vdId + " pid=" + pid);
+                top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_stream", "reuse resident vd: pkg=" + pkg + " vdId=" + vdId + " pid=" + pid);
                 return vdId;
               }
-              android.util.Log.i("Easycontrol_stream", "resident vd config changed, recreate: pkg=" + pkg
+              top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_stream", "resident vd config changed, recreate: pkg=" + pkg
                 + " old=" + ow + "x" + oh + "/" + odpi + " new=" + reqW + "x" + reqH + "/" + reqDpi);
               stopHolderProcesses(adb, pkg, pid);
             } else {
@@ -213,7 +213,7 @@ public final class VdHolderManager {
         if (Thread.currentThread().isInterrupted()) throw new InterruptedException("interrupted");
         long tL = System.currentTimeMillis();
         adb.runAdbCmd(launchCmd);
-        android.util.Log.i("Easycontrol_stream", "holder handshake launcher returned cost=" + (System.currentTimeMillis() - tL)
+        top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_stream", "holder handshake launcher returned cost=" + (System.currentTimeMillis() - tL)
           + "ms total=" + (System.currentTimeMillis() - tEnter) + "ms pkg=" + pkg);
 
         String readyCmd = "s=$(cat " + sf + " 2>/dev/null); set -- $s; if [ -n \"$1\" ] && [ -n \"$2\" ] && [ -d \"/proc/$1\" ] "
@@ -224,7 +224,7 @@ public final class VdHolderManager {
           if (st != null && st.trim().startsWith("OK ")) {
             try {
               int vdId = Integer.parseInt(st.trim().substring(3).trim());
-              android.util.Log.i("Easycontrol_stream", "created resident vd ok: pkg=" + pkg + " vdId=" + vdId
+              top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_stream", "created resident vd ok: pkg=" + pkg + " vdId=" + vdId
                 + " size=" + reqW + "x" + reqH + "/" + reqDpi + " totalCost=" + (System.currentTimeMillis() - tEnter) + "ms");
               return vdId;
             } catch (NumberFormatException ignored) {}
@@ -328,7 +328,7 @@ public final class VdHolderManager {
       if (evicted >= toEvict) break;
       String victimPkg = entry[1];
       if (protecting.contains(victimPkg)) continue;
-      android.util.Log.i("Easycontrol_stream", "LRU release resident display (app kept alive): " + victimPkg + " to make room for " + newPkg);
+      top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_stream", "LRU release resident display (app kept alive): " + victimPkg + " to make room for " + newPkg);
       stopHolderProcesses(adb, victimPkg, null);
       adb.runAdbCmd("rm -f " + stateFile(victimPkg)
         + " " + stateFile(victimPkg) + ".active " + stateFile(victimPkg) + ".cfg " + logFile(victimPkg));

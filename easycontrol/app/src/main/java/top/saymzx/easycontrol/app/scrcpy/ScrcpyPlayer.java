@@ -237,7 +237,7 @@ public class ScrcpyPlayer {
       audioDecoder = tmpAudio;
       // 音画同步：视频解码器输出时读取扬声器当前播放的远端音频 PTS 做对齐（无音频时返回 MIN_VALUE 自动走即时渲染）
       videoDecoder.setAudioClock(this::getCalibratedAudioPtsUs);
-      android.util.Log.i("Easycontrol_stream", "video transport="
+      top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_stream", "video transport="
         + (stream.videoStream instanceof SocketByteStream ? "directTcp" : "adbTunnel")
         + " audioCodecId=" + stream.audioCodecId + " withAudio=" + withAudio);
 
@@ -299,7 +299,7 @@ public class ScrcpyPlayer {
         }
         if (biasSampleCount >= 30 || System.currentTimeMillis() - playerStartMs > 2500L) {
           audioBiasLocked = true;
-          android.util.Log.i("Easycontrol_perf", "AV clock bias calibrated: " + (audioClockBiasUs / 1000.0) + "ms");
+          top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_perf", "AV clock bias calibrated: " + (audioClockBiasUs / 1000.0) + "ms");
         }
       }
     }
@@ -344,7 +344,7 @@ public class ScrcpyPlayer {
           long nowMs = System.currentTimeMillis();
           if (f.isKeyFrame()) {
             avCatchUpDropping = false;
-            android.util.Log.i("Easycontrol_perf", "AV catch-up resume at keyframe");
+            top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_perf", "AV catch-up resume at keyframe");
           } else {
             // resetVideo 最多补发 2 次、总丢弃时长硬上限 1.5 秒；绝不无限丢帧或反复重置服务端编码器导致采集停摆
             if (avCatchUpResetCount < 2 && nowMs - avCatchUpLastReqMs > 800L) {
@@ -355,7 +355,7 @@ public class ScrcpyPlayer {
             if (nowMs - avCatchUpStartMs > 1500L) {
               avCatchUpDropping = false;
               lastAvCatchUpMs = nowMs;
-              android.util.Log.w("Easycontrol_perf", "AV catch-up reached 1.5s cap, resume normal decoding");
+              top.saymzx.easycontrol.app.helper.AppLog.w("Easycontrol_perf", "AV catch-up reached 1.5s cap, resume normal decoding");
             } else {
               videoStats.addDroppedFrame();
               continue;
@@ -402,7 +402,7 @@ public class ScrcpyPlayer {
         boolean queued = videoDecoder.decode(f.dataBuffer, f.pts());
         if (queued && waitingKf) {
           videoDecoder.clearWaitingForKeyFrame();
-          android.util.Log.i("Easycontrol_stream", "stall recovery: keyframe queued, decoding resumed");
+          top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_stream", "stall recovery: keyframe queued, decoding resumed");
         }
         if (videoDecoder.consumeStallResetFlag()) {
           lastKeyRetryMs = System.currentTimeMillis();
@@ -640,7 +640,7 @@ public class ScrcpyPlayer {
         long avDiffUs = videoStats.getLastAvDiffUs();
         double avDiffMs = avDiffUs == Long.MIN_VALUE ? Double.NaN : avDiffUs / 1000.0;
         if (top.saymzx.easycontrol.app.BuildConfig.ENABLE_DEBUG_FEATURE) {
-          android.util.Log.i("Easycontrol_perf", String.format(java.util.Locale.ROOT,
+          top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_perf", String.format(java.util.Locale.ROOT,
             "inFps=%.1f outFps=%.1f mbps=%.2f decodeMs=%d q=%d decQ=%s dropped=%d avDiff=%.1fms",
             inFps, outFps, lastMbps, videoStats.getDecodeLatencyMs(), stream.videoStream != null ? stream.videoStream.getSize() : -1,
             videoStats.takeQueueLatencyStats(), videoStats.getDroppedFrames(), avDiffMs));
