@@ -87,6 +87,11 @@ public class UiBottomSheetDialog {
   private float dragStartRawY, dragLastRawY;
   private long dragStartTime;
   private boolean sheetDragging = false;
+  private int keyboardInsetPx = 0;
+  private int baseBottomGapPx = -1;
+  private android.view.ViewTreeObserver.OnGlobalLayoutListener imeLayoutListener;
+  private android.view.ViewTreeObserver.OnGlobalFocusChangeListener imeFocusListener;
+  private android.view.View.OnAttachStateChangeListener attachCleanupListener;
 
   /** 顶部横条把手真实可拖：向下拉跟手移动，松手超过位移阈值或快速下甩则滑出并关闭，否则回弹原位。 */
   @android.annotation.SuppressLint("ClickableViewAccessibility")
@@ -245,7 +250,128 @@ public class UiBottomSheetDialog {
     }
     int bottomMargin = UiTheme.dp(context, 16f);
     int cap = Math.min(usableH - bottomMargin, (int) (usableH * 0.92f));
+    // 软键盘弹出时：把弹窗总高收敛到键盘上方剩余空间，让内部滚动区接管并把聚焦输入框滚动到可见位置
+    if (keyboardInsetPx > 0) {
+      int screenH = Math.max(usableH, dm.heightPixels);
+      int aboveKeyboard = screenH - keyboardInsetPx - UiTheme.dp(context, 24f);
+      cap = Math.min(cap, Math.max(UiTheme.dp(context, 170f), aboveKeyboard));
+    }
     return Math.max(UiTheme.dp(context, 170f), cap);
+  }
+
+  private int computeBottomGapPx() {
+    Window window = dialog.getWindow();
+    if (window == null) return 0;
+    android.graphics.Rect r = new android.graphics.Rect();
+    window.getDecorView().getWindowVisibleDisplayFrame(r);
+    int screenH = context.getResources().getDisplayMetrics().heightPixels;
+    return Math.max(0, screenH - r.bottom);
+  }
+
+  private int detectKeyboardInsetPx() {
+    Window window = dialog.getWindow();
+    if (window == null) return 0;
+    android.view.View decor = window.getDecorView();
+    int ime = 0;
+    try {
+      android.view.WindowInsets wi = decor.getRootWindowInsets();
+      if (wi != null) {
+        if (Build.VERSION.SDK_INT >= 30) {
+          ime = wi.getInsets(android.view.WindowInsets.Type.ime()).bottom;
+        }
+        if (ime <= 0) {
+          int sysBottom = wi.getSystemWindowInsetBottom();
+          int stableBottom = wi.getStableInsetBottom();
+          ime = Math.max(0, sysBottom - stableBottom);
+        }
+      }
+    } catch (Throwable ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+    if (ime <= 0) {
+      int gap = computeBottomGapPx();
+      if (baseBottomGapPx >= 0 && gap > baseBottomGapPx + 8) ime = gap - baseBottomGapPx;
+    }
+    return Math.max(0, ime);
+  }
+
+  private static boolean isDescendantOf(View v, View ancestor) {
+    if (v == null || ancestor == null) return false;
+    android.view.ViewParent p = v.getParent();
+    while (p != null) {
+      if (p == ancestor) return true;
+      p = p.getParent();
+    }
+    return false;
+  }
+
+  /** 键盘弹出/收起或焦点变化后，把当前聚焦的输入框滚动到内容滚动区可见位置，避免被键盘或底部按钮遮挡。 */
+  private void scrollFocusedInputIntoView() {
+    if (!dialog.isShowing() || contentScrollView == null) return;
+    View focus = b.getRoot().findFocus();
+    if (focus == null || !isDescendantOf(focus, contentScrollView)) return;
+    int viewH = contentScrollView.getHeight();
+    if (viewH <= 0) return;
+    int top = 0;
+    View v = focus;
+    while (v != null && v != contentScrollView) {
+      top += v.getTop();
+      android.view.ViewParent p = v.getParent();
+      if (!(p instanceof View)) break;
+      v = (View) p;
+    }
+    int bottom = top + focus.getHeight();
+    int scrollY = contentScrollView.getScrollY();
+    int pad = UiTheme.dp(context, 28f);
+    int target = scrollY;
+    if (bottom + pad > scrollY + viewH) target = bottom + pad - viewH;
+    else if (top - pad < scrollY) target = Math.max(0, top - pad);
+    int contentH = contentScrollView.getChildCount() > 0 ? contentScrollView.getChildAt(0).getHeight() : 0;
+    int maxScroll = Math.max(0, contentH - viewH);
+    target = Math.max(0, Math.min(maxScroll, target));
+    if (target != scrollY) contentScrollView.smoothScrollTo(0, target);
+  }
+
+  private void attachKeyboardAvoidance() {
+    if (imeLayoutListener != null) return;
+    final View root = b.getRoot();
+    baseBottomGapPx = computeBottomGapPx();
+    keyboardInsetPx = detectKeyboardInsetPx();
+    imeLayoutListener = () -> {
+      if (!dialog.isShowing()) return;
+      int ime = detectKeyboardInsetPx();
+      if (Math.abs(ime - keyboardInsetPx) > 2) {
+        keyboardInsetPx = ime;
+        applyWindowSize();
+        root.post(this::scrollFocusedInputIntoView);
+      } else if (keyboardInsetPx > 0) {
+        root.post(this::scrollFocusedInputIntoView);
+      }
+    };
+    imeFocusListener = (oldFocus, newFocus) -> root.postDelayed(this::scrollFocusedInputIntoView, 90L);
+    root.getViewTreeObserver().addOnGlobalLayoutListener(imeLayoutListener);
+    root.getViewTreeObserver().addOnGlobalFocusChangeListener(imeFocusListener);
+    attachCleanupListener = new View.OnAttachStateChangeListener() {
+      @Override public void onViewAttachedToWindow(View v) {}
+      @Override public void onViewDetachedFromWindow(View v) { detachKeyboardAvoidance(); }
+    };
+    root.addOnAttachStateChangeListener(attachCleanupListener);
+  }
+
+  private void detachKeyboardAvoidance() {
+    View root = b != null ? b.getRoot() : null;
+    if (root != null) {
+      if (imeLayoutListener != null && root.getViewTreeObserver().isAlive()) {
+        root.getViewTreeObserver().removeOnGlobalLayoutListener(imeLayoutListener);
+      }
+      if (imeFocusListener != null && root.getViewTreeObserver().isAlive()) {
+        root.getViewTreeObserver().removeOnGlobalFocusChangeListener(imeFocusListener);
+      }
+      if (attachCleanupListener != null) root.removeOnAttachStateChangeListener(attachCleanupListener);
+    }
+    imeLayoutListener = null;
+    imeFocusListener = null;
+    attachCleanupListener = null;
+    keyboardInsetPx = 0;
+    baseBottomGapPx = -1;
   }
 
   // 除内容区外其余固定部件占用的高度（拖动条 + 标题栏 + 可见副标题 + 底部按钮 + 上下 padding）
@@ -395,6 +521,7 @@ public class UiBottomSheetDialog {
     b.getRoot().setTranslationY(0f);
     dialog.show();
     applyWindowSize();
+    attachKeyboardAvoidance();
 
     // 首帧绘制前（测量完成后）先把抽屉放到下沿屏外，再启动上滑动画，避免第一帧先停在最终位置闪烁一下
     enterPreDraw = new android.view.ViewTreeObserver.OnPreDrawListener() {
@@ -440,6 +567,7 @@ public class UiBottomSheetDialog {
 
   private void dismissAnimated() {
     if (closingAnimated) return;
+    detachKeyboardAvoidance();
     if (!dialog.isShowing()) {
       try { dialog.dismissNow(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       return;
@@ -515,6 +643,7 @@ public class UiBottomSheetDialog {
       new android.os.Handler(android.os.Looper.getMainLooper()).post(this::dismissImmediately);
       return;
     }
+    detachKeyboardAvoidance();
     closingAnimated = true;
     if (enterPreDraw != null) {
       if (b.getRoot().getViewTreeObserver().isAlive()) {

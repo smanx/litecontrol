@@ -464,8 +464,10 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     list.setOrientation(LinearLayout.HORIZONTAL);
     android.widget.HorizontalScrollView hsv = new android.widget.HorizontalScrollView(this);
     hsv.setHorizontalScrollBarEnabled(false);
-    hsv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+    hsv.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
     hsv.setClipToPadding(false);
+    int rowPad = UiTheme.dp(this, 16f);
+    hsv.setPadding(rowPad, 0, rowPad, 0);
     hsv.addView(list, new android.widget.FrameLayout.LayoutParams(
       ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     activeCardsRow = list;
