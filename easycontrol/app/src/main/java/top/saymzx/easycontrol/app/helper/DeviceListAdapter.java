@@ -288,10 +288,7 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
     int borderWidth = UiTheme.strokePx(ctx, casting ? 1.4f : 1f);
     b.getRoot().setBackground(UiTheme.cardRipple(ctx, borderColor, borderWidth));
 
-    b.getRoot().setOnClickListener(v -> {
-      if (sortMode) return;
-      openDesktopCast(device); // 点整张卡片：恢复上次的桌面投屏会话，未创建则新建
-    });
+    b.getRoot().setOnClickListener(v -> onDeviceCardClick(device));
     b.getRoot().setOnLongClickListener(v -> {
       if (sortMode) return true;
       showDeviceMenu(device);
@@ -334,7 +331,8 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
     b.btnExtendIcon.setColorFilter(UiTheme.textSecondary(ctx));
 
     b.btnMirror.setOnClickListener(v -> launchMode(device, CastMode.MIRROR));
-    b.btnExtend.setOnClickListener(v -> { if (!sortMode) openNewDesktopCast(device); });
+    // 桌面投屏按钮与整张卡片共用同一个点击事件：优先打开已存在的桌面投屏会话，没有则新建
+    b.btnExtend.setOnClickListener(v -> onDeviceCardClick(device));
 
     // 「桌面投屏」按钮图标：全屏配置保持默认图标，窗口配置换成窗口图标
     b.btnExtendIcon.setImageResource(device.changeToFullOnConnect ? R.drawable.ui_ic_apps : R.drawable.ui_ic_small_win);
@@ -363,6 +361,12 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
       b.resValueText.setContentDescription(null);
       b.resValueText.setOnLongClickListener(null);
     }
+  }
+
+  /** 卡片/桌面投屏按钮共用点击事件：默认优先打开已存在的桌面投屏链接，没有则新建。 */
+  private void onDeviceCardClick(Device device) {
+    if (sortMode) return;
+    openDesktopCast(device);
   }
 
   /** 桌面投屏入口：进入单块共享虚拟屏的本地启动器桌面模式（RemoteLauncherActivity）。 */
@@ -394,7 +398,7 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
     openDesktopCastInSmallWindow(device, null);
   }
 
-  /** 首页设备卡「桌面投屏」按钮：每次都新建一个桌面投屏会话（不恢复上次的窗口/Mini/小窗）。 */
+  /** 强制新建一个全新的桌面投屏会话（不恢复已有会话/窗口形态），供三点菜单「新建桌面投屏」使用。 */
   private void openNewDesktopCast(Device device) {
     Device fresh = AppData.dbHelper.getByUUID(device.uuid);
     boolean openFull = fresh != null ? fresh.changeToFullOnConnect : device.changeToFullOnConnect;
@@ -575,6 +579,8 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
       .setSubtitle(device.isNetworkDevice() ? device.address + ":" + device.adbPort : device.address);
     android.widget.LinearLayout rows = new android.widget.LinearLayout(activity);
     rows.setOrientation(android.widget.LinearLayout.VERTICAL);
+    UiMenuRows.addAction(rows, R.drawable.ui_ic_extend, false, activity.getString(R.string.ui_action_new_desktop_cast), null,
+      false, true, () -> { sheet.dismiss(); openNewDesktopCast(device); });
     UiMenuRows.addAction(rows, R.drawable.ui_ic_edit, false, activity.getString(R.string.ui_action_edit), null,
       false, true, () -> {
         sheet.dismiss();

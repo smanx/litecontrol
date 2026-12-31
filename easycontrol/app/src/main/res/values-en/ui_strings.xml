@@ -196,6 +196,7 @@
   <string name="ui_usb_authorize_first">USB debugging not authorized yet</string>
   <string name="ui_action_edit">Edit settings</string>
   <string name="ui_action_send_file">Send file to device</string>
+  <string name="ui_action_new_desktop_cast">New desktop cast</string>
   <string name="ui_action_enable_wireless">Enable wireless ADB</string>
   <string name="ui_action_open_tcpip5555">Enable direct connection</string>
   <string name="ui_usb_5555_confirm_title">Enable direct connection</string>
@@ -285,6 +286,10 @@
   <string name="ui_panel_quick_switch">Switch app</string>
   <string name="ui_panel_close_menu">Close menu</string>
   <string name="ui_panel_open_menu">Controls</string>
+  <string name="ui_panel_follow_rotation_on">Follow system rotation: on</string>
+  <string name="ui_panel_follow_rotation_off">Follow system rotation: off</string>
+  <string name="toast_follow_rotation_on">Follow system rotation enabled</string>
+  <string name="toast_follow_rotation_off">Follow system rotation disabled, orientation locked</string>
 
   <string name="ui_ip_subtitle">View local IP addresses. Tap any item to copy.</string>
   <string name="ui_ip_v4_label">IPv4 addresses</string>

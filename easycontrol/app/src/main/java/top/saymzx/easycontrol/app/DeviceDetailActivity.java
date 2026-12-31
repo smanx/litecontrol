@@ -309,6 +309,7 @@ public class DeviceDetailActivity extends top.saymzx.easycontrol.app.ui.LcActivi
       .append('|').append(device.isAudio).append('|').append(device.listenClip)
       .append('|').append(device.wakeOnConnect).append('|').append(device.lightOffOnConnect)
       .append('|').append(device.showNavBarOnConnect).append('|').append(device.changeToFullOnConnect)
+      .append('|').append(device.followSystemRotation)
       .append('|').append(device.keepWakeOnRunning).append('|').append(device.dragResize)
       .append('|').append(device.smallToMiniOnRunning).append('|').append(device.fullToMiniOnRunning)
       .append('|').append(device.miniTimeoutOnRunning).append('|').append(device.connectOnStart)
@@ -454,6 +455,8 @@ public class DeviceDetailActivity extends top.saymzx.easycontrol.app.ui.LcActivi
     UiCardGroup runtime = addSection(page, getString(R.string.ui_cfg_runtime_section), R.drawable.ui_ic_mirror);
     addSwitch(runtime, R.string.device_change_to_full_on_connect, R.string.device_change_to_full_on_connect_detail,
       device.changeToFullOnConnect, v -> device.changeToFullOnConnect = v);
+    addSwitch(runtime, R.string.device_follow_system_rotation, R.string.device_follow_system_rotation_detail,
+      device.followSystemRotation, v -> device.followSystemRotation = v);
     addSwitch(runtime, R.string.device_keep_wake_on_running, R.string.device_keep_wake_on_running_detail,
       device.keepWakeOnRunning, v -> device.keepWakeOnRunning = v);
     addSwitch(runtime, R.string.device_listen_clip_on_running, R.string.device_listen_clip_on_running_detail,
@@ -1004,6 +1007,7 @@ public class DeviceDetailActivity extends top.saymzx.easycontrol.app.ui.LcActivi
     d.isAudio = cfg.isAudio; d.listenClip = cfg.listenClip;
     d.wakeOnConnect = cfg.wakeOnConnect; d.lightOffOnConnect = cfg.lightOffOnConnect;
     d.showNavBarOnConnect = cfg.showNavBarOnConnect; d.changeToFullOnConnect = cfg.changeToFullOnConnect;
+    d.followSystemRotation = cfg.followSystemRotation;
     d.keepWakeOnRunning = cfg.keepWakeOnRunning; d.changeResolutionOnRunning = cfg.changeResolutionOnRunning;
     d.dragResize = cfg.dragResize;
     d.smallToMiniOnRunning = cfg.smallToMiniOnRunning; d.fullToMiniOnRunning = cfg.fullToMiniOnRunning;

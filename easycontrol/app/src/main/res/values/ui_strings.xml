@@ -197,6 +197,7 @@
   <string name="ui_usb_authorize_first">该设备尚未授权 USB 调试</string>
   <string name="ui_action_edit">修改配置</string>
   <string name="ui_action_send_file">发送文件到设备</string>
+  <string name="ui_action_new_desktop_cast">新建桌面投屏</string>
   <string name="ui_action_enable_wireless">开启无线 ADB</string>
   <string name="ui_action_open_tcpip5555">开启端口直连</string>
   <string name="ui_usb_5555_confirm_title">开启端口直连</string>
@@ -289,6 +290,10 @@
   <string name="ui_panel_quick_switch">快速切换</string>
   <string name="ui_panel_close_menu">关闭菜单</string>
   <string name="ui_panel_open_menu">控制菜单</string>
+  <string name="ui_panel_follow_rotation_on">跟随系统旋转：已开启</string>
+  <string name="ui_panel_follow_rotation_off">跟随系统旋转：已关闭</string>
+  <string name="toast_follow_rotation_on">已开启跟随系统旋转</string>
+  <string name="toast_follow_rotation_off">已关闭跟随系统旋转，当前方向已锁定</string>
 
   <!-- P4 收尾：本机 IP 页与连接加载框 -->
   <string name="ui_ip_subtitle">查看本机局域网地址，点击任意项复制</string>

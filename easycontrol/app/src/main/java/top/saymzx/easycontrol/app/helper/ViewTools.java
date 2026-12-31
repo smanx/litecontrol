@@ -3,6 +3,8 @@ package top.saymzx.easycontrol.app.helper;
 import android.app.Activity;
 import android.content.res.Configuration;
 import android.content.res.Resources;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.os.Build;
 import android.view.View;
 import android.view.ViewPropertyAnimator;
@@ -22,14 +24,40 @@ import top.saymzx.easycontrol.app.entity.MyInterface;
 public class ViewTools {
   // 全屏投屏沉浸式标志
   public static void setFullScreen(Activity context) {
-    context.getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN, WindowManager.LayoutParams.FLAG_FULLSCREEN);
-    context.getWindow().getDecorView().setSystemUiVisibility(
+    android.view.Window window = context.getWindow();
+    // 全屏下窗口/装饰层也统一用纯黑，避免旋转等过渡阶段系统栏区域露出主题白色底
+    window.setBackgroundDrawable(new ColorDrawable(Color.BLACK));
+    window.getDecorView().setBackgroundColor(Color.BLACK);
+    window.setStatusBarColor(Color.BLACK);
+    window.setNavigationBarColor(Color.BLACK);
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      window.setStatusBarContrastEnforced(false);
+      window.setNavigationBarContrastEnforced(false);
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+      WindowManager.LayoutParams lp = window.getAttributes();
+      lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+      window.setAttributes(lp);
+    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+      WindowManager.LayoutParams lp = window.getAttributes();
+      lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+      window.setAttributes(lp);
+    }
+    window.setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN, WindowManager.LayoutParams.FLAG_FULLSCREEN);
+    window.getDecorView().setSystemUiVisibility(
       View.SYSTEM_UI_FLAG_FULLSCREEN |
         View.SYSTEM_UI_FLAG_LAYOUT_STABLE |
         View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION |
         View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN |
         View.SYSTEM_UI_FLAG_HIDE_NAVIGATION |
         View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+      android.view.WindowInsetsController controller = window.getInsetsController();
+      if (controller != null) {
+        controller.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        controller.hide(android.view.WindowInsets.Type.systemBars());
+      }
+    }
   }
 
   private static final java.util.Map<Activity, String> appliedLocales =

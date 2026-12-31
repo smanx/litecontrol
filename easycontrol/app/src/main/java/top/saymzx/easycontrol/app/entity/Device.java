@@ -59,6 +59,7 @@ public class Device {
   public boolean lightOffOnConnect = false;
   public boolean showNavBarOnConnect = true;
   public boolean changeToFullOnConnect = true; // 新建设备默认勾选「默认全屏启动」（旧设备读取数据库原值覆盖）
+  public boolean followSystemRotation = true; // 全屏投屏界面是否跟随系统方向自动旋转；关闭后锁定当前方向
   public boolean keepWakeOnRunning = true;
   public boolean changeResolutionOnRunning = false;
   // 拖拽自适应：仅扩展屏/单应用生效。开启后虚拟屏分辨率=本机真实分辨率，小窗拖动时实时改虚拟屏分辨率
@@ -179,6 +180,7 @@ public class Device {
     newDevice.lightOffOnConnect = lightOffOnConnect;
     newDevice.showNavBarOnConnect = showNavBarOnConnect;
     newDevice.changeToFullOnConnect = changeToFullOnConnect;
+    newDevice.followSystemRotation = followSystemRotation;
     newDevice.keepWakeOnRunning = keepWakeOnRunning;
     newDevice.changeResolutionOnRunning = changeResolutionOnRunning;
     newDevice.dragResize = dragResize;

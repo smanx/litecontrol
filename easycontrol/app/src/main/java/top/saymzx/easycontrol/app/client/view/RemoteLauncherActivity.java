@@ -169,6 +169,9 @@ public class RemoteLauncherActivity extends LcActivity {
   private boolean barDragging = false;
   private float barDownX, barDownY, barStartTx, barStartTy;
   private int barTouchSlop = 10;
+  private boolean rotationLockedBySetting = false;
+  private int lastRemoteOrientation = android.content.res.Configuration.ORIENTATION_UNDEFINED;
+  private final ClientController.VideoSizeListener videoSizeListener = this::onRemoteVideoSizeChanged;
   // 悬浮栏两级透明度：平时半透 0.72，静置 3 秒进一步变透 0.34；触摸/拖动立即还原 0.72
   private static final float BAR_ALPHA_ACTIVE = 0.72f;
   private static final float BAR_ALPHA_IDLE = 0.34f;
@@ -424,6 +427,12 @@ public class RemoteLauncherActivity extends LcActivity {
     b.surfaceBox.addOnLayoutChangeListener((v, l, t, r, bt, ol, ot, or, ob) -> {
       if (r - l != or - ol || bt - t != ob - ot) sendSurfaceMaxSize();
     });
+    b.rootFrame.addOnLayoutChangeListener((v, l, t, r, bt, ol, ot, or, ob) -> {
+      if (r - l != or - ol || bt - t != ob - ot) {
+        b.rootFrame.post(this::clampNavBarToScreen);
+        b.rootFrame.postDelayed(this::clampNavBarToScreen, 200L);
+      }
+    });
     applyGridSpan();
     updateRecentCardSizes();
   }
@@ -579,6 +588,11 @@ public class RemoteLauncherActivity extends LcActivity {
     ViewTools.setFullScreen(this);
     top.saymzx.easycontrol.app.ui.NavEdgeHandleStyle.applyTheme(this, b.navEdgeHandle);
     applyGridSpan();
+    // 旋转后立即及布局完成后多次钳制悬浮导航条/边缘手柄，防止旧方向的平移落在新宽高之外
+    clampNavBarToScreen();
+    b.rootFrame.post(this::clampNavBarToScreen);
+    b.rootFrame.postDelayed(this::clampNavBarToScreen, 150L);
+    b.rootFrame.postDelayed(this::clampNavBarToScreen, 350L);
     // 横竖屏切换后立即按本机新方向重算多任务卡片尺寸与比例，并在布局稳定后再校正一次
     updateRecentCardSizes();
     b.appGrid.post(this::updateRecentCardSizes);
@@ -890,6 +904,7 @@ public class RemoteLauncherActivity extends LcActivity {
       currentAppPkg = clientController.launcherCurrentPkg;
       clientController.viewMode = 3;
       clientController.setLauncherFullView(this);
+      bindVideoSizeListener();
       Client.prewarmTaskSwitchDaemon(sessionUuid);
       sessionVdDisplayId = -1;
       ensureSessionVdIdResolved();
@@ -943,6 +958,7 @@ public class RemoteLauncherActivity extends LcActivity {
         if (clientController != null) {
           clientController.viewMode = 3;
           clientController.setLauncherFullView(this);
+          bindVideoSizeListener();
         }
         Client.prewarmTaskSwitchDaemon(sessionUuid);
         sessionVdDisplayId = -1;
@@ -2059,6 +2075,36 @@ public class RemoteLauncherActivity extends LcActivity {
     bar.setTranslationY(Math.max(minTy, Math.min(maxTy, ty)));
   }
 
+  /** 旋转/窗口尺寸变化后把悬浮导航条（或已收起的边缘手柄）强制限制在屏幕内，避免跑到窗口外。 */
+  private void clampNavBarToScreen() {
+    if (b == null) return;
+    int rootW = b.rootFrame.getWidth(), rootH = b.rootFrame.getHeight();
+    if (rootW <= 0 || rootH <= 0) return;
+    if (b.launcherNavBar != null && b.launcherNavBar.getVisibility() == View.VISIBLE
+      && !navCollapseAnimating && b.launcherNavBar.getWidth() > 0 && b.launcherNavBar.getHeight() > 0) {
+      applyClampedBarTranslation(b.launcherNavBar.getTranslationX(), b.launcherNavBar.getTranslationY());
+    }
+    if (b.navEdgeHandle != null && b.navEdgeHandle.getVisibility() == View.VISIBLE) {
+      android.view.ViewGroup.LayoutParams raw = b.navEdgeHandle.getLayoutParams();
+      if (raw instanceof FrameLayout.LayoutParams) {
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) raw;
+        int hw = lp.width > 0 ? lp.width : UiTheme.dp(this, 16f);
+        int hh = lp.height > 0 ? lp.height : UiTheme.dp(this, 41f);
+        int edge = UiTheme.dp(this, 2f);
+        int minTop = UiTheme.dp(this, 16f);
+        int maxTop = Math.max(minTop, rootH - hh - minTop);
+        boolean dockLeft = b.navEdgeHandle.getRotation() == 0f;
+        int left = dockLeft ? edge : Math.max(edge, rootW - hw - edge);
+        int top = Math.max(minTop, Math.min(maxTop, lp.topMargin));
+        if (lp.leftMargin != left || lp.topMargin != top) {
+          lp.leftMargin = left;
+          lp.topMargin = top;
+          b.navEdgeHandle.setLayoutParams(lp);
+        }
+      }
+    }
+  }
+
   private boolean navCollapseAnimating = false;
   private float edgeSavedTx = 0f, edgeSavedTy = 0f;
 
@@ -2206,6 +2252,9 @@ public class RemoteLauncherActivity extends LcActivity {
     if (navGlass != null) navGlass.setGlassAlpha(BAR_ALPHA_ACTIVE);
     bar.animate().translationX(targetTx).translationY(targetTy).alpha(1f).scaleX(1f).scaleY(1f)
       .setDuration(280L).setInterpolator(new android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)).start();
+    // 若收起期间发生过旋转，还原时的旧坐标/平移可能落在新屏幕外，布局完成后强制拉回屏幕内
+    bar.post(this::clampNavBarToScreen);
+    bar.postDelayed(this::clampNavBarToScreen, 300L);
     scheduleBarIdleDim();
   }
 
@@ -2298,6 +2347,7 @@ public class RemoteLauncherActivity extends LcActivity {
       }
       @Override public void onQuickSwitchApp() { /* 桌面投屏已移除快速切换按钮 */ }
       @Override public void onClosePanel() { dismissMenuPopup(); }
+      @Override public void onToggleFollowRotation() { toggleFollowSystemRotation(); }
     });
     launcherPanel.setQuickSwitchTileVisible(false); // 桌面投屏菜单不展示「快速切换」（其它面板默认仍显示）
     launcherPanel.setNavGroupVisible(false); // 胶囊自带导航键，菜单不再显示「导航与应用」整行
@@ -2458,6 +2508,79 @@ public class RemoteLauncherActivity extends LcActivity {
   @Override
   protected boolean useSoftUiSystemBars() { return false; }
 
+  // 跟随系统旋转：关闭时锁定方向并忽略本机重力感应，但目标设备主动旋转时仍跟随目标画面方向；
+  // 开启时恢复跟随系统/重力感应
+  private void bindVideoSizeListener() {
+    if (clientController == null) return;
+    clientController.setVideoSizeListener(videoSizeListener);
+    refreshRemoteOrientationFromVideoSize();
+  }
+
+  private void refreshRemoteOrientationFromVideoSize() {
+    if (clientController == null) return;
+    android.util.Pair<Integer, Integer> vs = clientController.getVideoSize();
+    if (vs == null || vs.first == null || vs.second == null || vs.first <= 0 || vs.second <= 0) return;
+    lastRemoteOrientation = vs.first > vs.second
+      ? android.content.res.Configuration.ORIENTATION_LANDSCAPE
+      : android.content.res.Configuration.ORIENTATION_PORTRAIT;
+  }
+
+  private void onRemoteVideoSizeChanged(int width, int height) {
+    if (width <= 0 || height <= 0) return;
+    int orient = width > height
+      ? android.content.res.Configuration.ORIENTATION_LANDSCAPE
+      : android.content.res.Configuration.ORIENTATION_PORTRAIT;
+    if (orient == lastRemoteOrientation) return;
+    lastRemoteOrientation = orient;
+    if (device != null && !device.followSystemRotation && b != null && !closedActivity()) {
+      // 全屏桌面投屏锁定旋转时，目标画面主动横竖屏切换，当前设备跟随切到相同方向，避免画面被拉伸
+      setRequestedOrientation(orient == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+      rotationLockedBySetting = true;
+    }
+  }
+
+  private void applyFollowRotationSetting(boolean unlockIfNeeded) {
+    if (device == null) return;
+    if (!device.followSystemRotation) {
+      if (lastRemoteOrientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) {
+        setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+      } else if (lastRemoteOrientation == android.content.res.Configuration.ORIENTATION_PORTRAIT) {
+        setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+      } else {
+        setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED);
+      }
+      rotationLockedBySetting = true;
+    } else if (unlockIfNeeded) {
+      rotationLockedBySetting = false;
+      setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+    }
+  }
+
+  private void persistFollowSystemRotation(boolean enabled) {
+    try {
+      Device dbDev = AppData.dbHelper.getByUUID(device.getOriginUuid());
+      if (dbDev != null) {
+        dbDev.followSystemRotation = enabled;
+        AppData.dbHelper.update(dbDev);
+      }
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+  }
+
+  private void toggleFollowSystemRotation() {
+    if (device == null) return;
+    final boolean target = !device.followSystemRotation;
+    device.followSystemRotation = target;
+    Device cd = clientController != null ? clientController.getDevice() : null;
+    if (cd != null) cd.followSystemRotation = target;
+    persistFollowSystemRotation(target);
+    applyFollowRotationSetting(true);
+    if (launcherPanel != null) launcherPanel.setFollowRotationState(target, this);
+    Toast.makeText(this, target ? R.string.toast_follow_rotation_on : R.string.toast_follow_rotation_off,
+      Toast.LENGTH_SHORT).show();
+  }
+
   @Override
   public void onWindowFocusChanged(boolean hasFocus) {
     super.onWindowFocusChanged(hasFocus);
@@ -2467,7 +2590,13 @@ public class RemoteLauncherActivity extends LcActivity {
   @Override
   protected void onResume() {
     super.onResume();
+    if (clientController != null) bindVideoSizeListener();
+    applyFollowRotationSetting(false);
     ViewTools.setFullScreen(this);
+    if (b != null) {
+      clampNavBarToScreen();
+      b.rootFrame.post(this::clampNavBarToScreen);
+    }
     activityResumed = true;
     setupLauncherPerfHud();
     if (statusLoopStarted) syncStatusTimer();
@@ -2517,6 +2646,7 @@ public class RemoteLauncherActivity extends LcActivity {
 
   @Override
   protected void onDestroy() {
+    if (clientController != null) clientController.setVideoSizeListener(null);
     dismissSwitchCoverNow();
     if (refreshBtnAnimator != null) { try { refreshBtnAnimator.cancel(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); } refreshBtnAnimator = null; }
     appsRefreshing = false;

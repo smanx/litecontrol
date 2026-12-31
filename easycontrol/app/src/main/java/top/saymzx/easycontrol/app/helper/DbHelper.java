@@ -24,7 +24,8 @@ public class DbHelper extends SQLiteOpenHelper {
   // 升到 38：新增 videoCodec（"h264"/"h265"/"av1"，替代旧 useH265 开关，兼容保留旧列）
   // 升到 41：新增 useLocalKeyboard（优先使用本机键盘，默认 false 远端键盘）
   // 升到 42：新增 taskSwitchAnimMs（桌面投屏多任务切换过渡动画时长，毫秒）
-  private static final int version = 42;
+  // 升到 43：新增 followSystemRotation（投屏全屏界面是否跟随系统旋转，默认 true）
+  private static final int version = 43;
   private final String tableName = "DevicesDb";
 
   public DbHelper(Context context) {
@@ -58,6 +59,7 @@ public class DbHelper extends SQLiteOpenHelper {
     stringBuilder.append("lightOffOnConnect integer,");
     stringBuilder.append("showNavBarOnConnect integer,");
     stringBuilder.append("changeToFullOnConnect integer,");
+    stringBuilder.append("followSystemRotation integer,");
     stringBuilder.append("keepWakeOnRunning integer,");
     stringBuilder.append("changeResolutionOnRunning integer,");
     stringBuilder.append("dragResize integer,");
@@ -236,6 +238,7 @@ public class DbHelper extends SQLiteOpenHelper {
     values.put("lightOffOnConnect", device.lightOffOnConnect ? 1 : 0);
     values.put("showNavBarOnConnect", device.showNavBarOnConnect ? 1 : 0);
     values.put("changeToFullOnConnect", device.changeToFullOnConnect ? 1 : 0);
+    values.put("followSystemRotation", device.followSystemRotation ? 1 : 0);
     values.put("keepWakeOnRunning", device.keepWakeOnRunning ? 1 : 0);
     values.put("changeResolutionOnRunning", device.changeResolutionOnRunning ? 1 : 0);
     values.put("dragResize", device.dragResize ? 1 : 0);
@@ -368,6 +371,10 @@ public class DbHelper extends SQLiteOpenHelper {
         }
         case "changeToFullOnConnect": {
           device.changeToFullOnConnect = cursor.getInt(i) == 1;
+          break;
+        }
+        case "followSystemRotation": {
+          device.followSystemRotation = cursor.isNull(i) || cursor.getInt(i) == 1;
           break;
         }
         case "keepWakeOnRunning": {
@@ -553,6 +560,7 @@ public class DbHelper extends SQLiteOpenHelper {
     o.put("lightOffOnConnect", d.lightOffOnConnect);
     o.put("showNavBarOnConnect", d.showNavBarOnConnect);
     o.put("changeToFullOnConnect", d.changeToFullOnConnect);
+    o.put("followSystemRotation", d.followSystemRotation);
     o.put("keepWakeOnRunning", d.keepWakeOnRunning);
     o.put("changeResolutionOnRunning", d.changeResolutionOnRunning);
     o.put("dragResize", d.dragResize);
@@ -624,6 +632,7 @@ public class DbHelper extends SQLiteOpenHelper {
     d.lightOffOnConnect = o.optBoolean("lightOffOnConnect", false);
     d.showNavBarOnConnect = o.optBoolean("showNavBarOnConnect", true);
     d.changeToFullOnConnect = o.optBoolean("changeToFullOnConnect", true);
+    d.followSystemRotation = o.optBoolean("followSystemRotation", true);
     d.keepWakeOnRunning = o.optBoolean("keepWakeOnRunning", true);
     d.changeResolutionOnRunning = o.optBoolean("changeResolutionOnRunning", false);
     d.dragResize = o.optBoolean("dragResize", false);

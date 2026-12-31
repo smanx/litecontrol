@@ -45,6 +45,7 @@ public class CastControlPanel {
     void onQuickSwitchApp();
     void onClosePanel();
     default void onToggleLocalKeyboard() {}
+    default void onToggleFollowRotation() {}
   }
 
   private static final class TileRefs {
@@ -58,6 +59,7 @@ public class CastControlPanel {
   private final Context context;
   private final LinearLayout rootView;
   private ImageView kbToggleBtn;
+  private ImageView followRotationBtn;
   private final Device panelDevice;
   private final boolean fullMode;
   private final boolean landscape;
@@ -189,6 +191,15 @@ public class CastControlPanel {
     headerSub.setVisibility(View.VISIBLE);
     titleCol.addView(headerSub);
     header.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+    // 头部右上角：跟随系统旋转快捷开关（关闭按钮左侧）
+    followRotationBtn = new ImageView(context);
+    followRotationBtn.setImageResource(R.drawable.ui_ic_auto_rotate);
+    followRotationBtn.setPadding(UiTheme.dp(context, 10f), UiTheme.dp(context, 10f), UiTheme.dp(context, 10f), UiTheme.dp(context, 10f));
+    followRotationBtn.setFocusable(false);
+    followRotationBtn.setOnClickListener(v -> listener.onToggleFollowRotation());
+    header.addView(followRotationBtn, new LinearLayout.LayoutParams(UiTheme.dp(context, 40f), UiTheme.dp(context, 40f)));
+    setFollowRotationState(device.followSystemRotation, context);
 
     // 头部右上角键盘切换按钮按要求移除显示（键盘模式功能本身保留；kbToggleBtn 保持 null 使状态同步方法安全空转）
     ImageView closeBtn = new ImageView(context);
@@ -376,6 +387,17 @@ public class CastControlPanel {
     applyTileStyle(context, navBarTile, !shown ? STYLE_ACCENT : STYLE_NORMAL);
     navBarTile.label.setText(context.getString(shown ? R.string.ui_panel_hide_nav : R.string.ui_panel_show_nav));
     navBarTile.root.setContentDescription(navBarTile.label.getText());
+  }
+
+  public void setFollowRotationState(boolean enabled, Context context) {
+    if (followRotationBtn == null) return;
+    Context c = followRotationBtn.getContext();
+    followRotationBtn.setColorFilter(enabled ? UiTheme.primaryText(c) : UiTheme.textSecondary(c));
+    followRotationBtn.setBackground(enabled
+      ? UiTheme.round(UiTheme.primarySoft(c), UiTheme.dp(c, 9f))
+      : UiTheme.rippleBorderless(UiTheme.color(c, R.color.ui_ripple_neutral)));
+    followRotationBtn.setContentDescription(c.getString(enabled
+      ? R.string.ui_panel_follow_rotation_on : R.string.ui_panel_follow_rotation_off));
   }
 
   public void setLightState(boolean lightOn, Context context) {

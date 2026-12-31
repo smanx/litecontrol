@@ -618,6 +618,22 @@ public class SmallView extends ViewOutlineProvider {
     });
   }
 
+  private void toggleFollowSystemRotation() {
+    final boolean target = !device.followSystemRotation;
+    device.followSystemRotation = target;
+    try {
+      Device dbDev = AppData.dbHelper.getByUUID(device.getOriginUuid());
+      if (dbDev != null) {
+        dbDev.followSystemRotation = target;
+        AppData.dbHelper.update(dbDev);
+      }
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+    if (controlPanel != null) controlPanel.setFollowRotationState(target, menuContext);
+    android.widget.Toast.makeText(AppData.applicationContext,
+      target ? R.string.toast_follow_rotation_on : R.string.toast_follow_rotation_off,
+      android.widget.Toast.LENGTH_SHORT).show();
+  }
+
   private void buildControlPanel() {
     controlPanel = new CastControlPanel(menuContext, device, false, new CastControlPanel.Listener() {
       @Override public void onMini() {
@@ -697,6 +713,10 @@ public class SmallView extends ViewOutlineProvider {
 
       @Override public void onToggleLocalKeyboard() {
         switchKeyboardMode();
+      }
+
+      @Override public void onToggleFollowRotation() {
+        toggleFollowSystemRotation();
       }
     });
     controlPanel.setLightState(light, menuContext);

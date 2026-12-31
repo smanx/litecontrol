@@ -142,6 +142,7 @@ public final class AppStore {
     target.lightOffOnConnect = cfg.lightOffOnConnect;
     target.showNavBarOnConnect = cfg.showNavBarOnConnect;
     target.changeToFullOnConnect = cfg.changeToFullOnConnect;
+    target.followSystemRotation = cfg.followSystemRotation;
     target.keepWakeOnRunning = cfg.keepWakeOnRunning;
     target.changeResolutionOnRunning = cfg.changeResolutionOnRunning;
     target.dragResize = cfg.dragResize;

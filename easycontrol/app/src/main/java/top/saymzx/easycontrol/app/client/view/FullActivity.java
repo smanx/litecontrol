@@ -41,6 +41,8 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
   // 拖拽自适应：全屏分辨率=本机真实分辨率，记录上次已发送的尺寸避免重复 resize
   private int lastFullResizeW = 0;
   private int lastFullResizeH = 0;
+  private boolean rotationLockedBySetting = false;
+  private int lastRemoteOrientation = android.content.res.Configuration.ORIENTATION_UNDEFINED;
   private boolean light = true;
   private PerfHud perfHud;
   private CastControlPanel controlPanel;
@@ -393,7 +395,6 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
   protected void onCreate(Bundle savedInstanceState) {
     super.onCreate(savedInstanceState);
     ViewTools.setLocale(this);
-    ViewTools.setStatusAndNavBar(this);
     ViewTools.setFullScreen(this);
     activityFullBinding = ActivityFullBinding.inflate(this.getLayoutInflater());
     setContentView(activityFullBinding.getRoot());
@@ -403,6 +404,8 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
     if (device == null || clientController == null) return;
     menuContext = this;
     clientController.setFullView(this);
+    clientController.setVideoSizeListener((w, h) -> onRemoteVideoSizeChanged(w, h));
+    refreshRemoteOrientationFromVideoSize();
     touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
     activityFullBinding.barView.setVisibility(View.GONE);
     buildControlPanel();
@@ -420,7 +423,10 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
     // 监听根容器尺寸变化（横竖屏旋转、键盘/分屏导致窗口缩放）：尺寸一变立即把悬浮按钮拉回屏幕内
     activityFullBinding.getRoot().addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
       if ((r - l) != (or - ol) || (b - t) != (ob - ot)) {
+        activityFullBinding.getRoot().post(this::applyWindowFlagsForKeyboardMode);
+        activityFullBinding.getRoot().post(this::clampFnavToScreen);
         activityFullBinding.getRoot().post(this::clampMoreButtonToScreen);
+        activityFullBinding.getRoot().postDelayed(this::clampFnavToScreen, 200L);
         activityFullBinding.getRoot().postDelayed(this::clampMoreButtonToScreen, 200L);
       }
     });
@@ -473,6 +479,21 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
 
   private final Runnable updateMaxSizeOnce = () -> { if (activityFullBinding != null) updateMaxSize(); };
 
+  private final Runnable reapplyFullscreenTask = () -> {
+    if (activityFullBinding != null) applyWindowFlagsForKeyboardMode();
+  };
+
+  // 旋转/回到前台/重新获得焦点后系统可能重置沉浸标志，立即与布局稳定后各补一次，避免状态栏区域露出白条
+  private void reapplyFullscreenAfterLayout() {
+    if (activityFullBinding == null) return;
+    applyWindowFlagsForKeyboardMode();
+    View root = activityFullBinding.getRoot();
+    root.removeCallbacks(reapplyFullscreenTask);
+    root.post(reapplyFullscreenTask);
+    root.postDelayed(reapplyFullscreenTask, 120L);
+    root.postDelayed(reapplyFullscreenTask, 350L);
+  }
+
   private void applyKeyboardAvoidance(int ignoredKbH) {
     if (activityFullBinding != null) activityFullBinding.textureViewLayout.post(this::updateMaxSize);
   }
@@ -485,12 +506,24 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
         // 隐藏系统状态栏/导航栏但不设 LAYOUT_FULLSCREEN（后者会阻止 ADJUST_RESIZE 缩放内容区），
         // 同时清掉窗口 FLAG_FULLSCREEN，实现全屏沉浸隐藏状态栏 + 画面避让键盘兼得
         getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        if (android.os.Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(true);
+        // 系统栏与窗口底统一纯黑，避免旋转过渡期间露出主题白色底
+        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK));
+        getWindow().getDecorView().setBackgroundColor(android.graphics.Color.BLACK);
+        getWindow().setStatusBarColor(android.graphics.Color.BLACK);
+        getWindow().setNavigationBarColor(android.graphics.Color.BLACK);
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+          getWindow().setStatusBarContrastEnforced(false);
+          getWindow().setNavigationBarContrastEnforced(false);
+        }
         getWindow().getDecorView().setSystemUiVisibility(
           View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
         getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
           | android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
       } else {
         ViewTools.setFullScreen(this);
+        // 非本机键盘模式：内容铺满整个屏幕（含状态栏/导航栏/刘海区域），系统栏过渡显隐时也不产生顶部留白
+        if (android.os.Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
       }
     } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
   }
@@ -546,7 +579,10 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
   protected void onDestroy() {
     cancelPendingAutoKb();
     navDimmer.cancel();
-    if (clientController != null) clientController.detachFreezeHint((android.view.ViewGroup) activityFullBinding.getRoot());
+    if (clientController != null) {
+      clientController.setVideoSizeListener(null);
+      clientController.detachFreezeHint((android.view.ViewGroup) activityFullBinding.getRoot());
+    }
     super.onDestroy();
   }
 
@@ -628,6 +664,9 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
   @Override
   protected void onResume() {
     super.onResume();
+    refreshRemoteOrientationFromVideoSize();
+    applyFollowRotationSetting(false);
+    reapplyFullscreenAfterLayout();
     if (clientController != null) clientController.attachFreezeHint((android.view.ViewGroup) activityFullBinding.getRoot());
     if (clientController != null && device != null) {
       try {
@@ -653,35 +692,44 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
   }
 
   @Override
+  public void onWindowFocusChanged(boolean hasFocus) {
+    super.onWindowFocusChanged(hasFocus);
+    if (hasFocus) reapplyFullscreenAfterLayout();
+  }
+
+  @Override
   public void onConfigurationChanged(android.content.res.Configuration newConfig) {
     super.onConfigurationChanged(newConfig);
+    // 旋转时菜单弹框不跟随重排，直接关闭，避免弹出框在屏幕中乱跑/超出屏幕
+    if (activityFullBinding != null && activityFullBinding.barView.getVisibility() == View.VISIBLE) {
+      hideMenu();
+    }
     // 加 configChanges 后旋转不再销毁 Activity/SurfaceView：Surface 与解码器保持复用，仅调整布局方向与显示尺寸
-    ViewTools.setStatusAndNavBar(this);
-    ViewTools.setFullScreen(this);
     applyWindowFlagsForKeyboardMode();
+    reapplyFullscreenAfterLayout();
     applyNavBarOrientation();
-    // 旋转后立即及布局完成后多次钳制悬浮按钮，防止旧方向的 margin 落在横屏新宽高之外导致看不见
+    // 旋转后立即及布局完成后多次钳制悬浮按钮与悬浮导航条，防止旧方向的平移/边距落在新宽高之外导致看不见
     clampMoreButtonToScreen();
+    clampFnavToScreen();
     activityFullBinding.getRoot().post(this::clampMoreButtonToScreen);
+    activityFullBinding.getRoot().post(this::clampFnavToScreen);
     activityFullBinding.getRoot().postDelayed(this::clampMoreButtonToScreen, 150L);
+    activityFullBinding.getRoot().postDelayed(this::clampFnavToScreen, 150L);
+    activityFullBinding.getRoot().postDelayed(this::clampFnavToScreen, 350L);
     // 横竖屏切换后重建控制面板，确保横屏紧凑三段抽屉与竖屏完整面板形态正确
     buildControlPanel();
     if (controlPanel != null) controlPanel.setNavBarState(true, menuContext);
     if (activityFullBinding != null) {
       activityFullBinding.textureViewLayout.post(this::updateMaxSize);
-      // 旋转前面板处于打开态时，尺寸形态已切换，必须重新按当前横竖屏测量定位，避免沿用竖屏 topMargin 溢出底部
-      if (activityFullBinding.barView.getVisibility() == View.VISIBLE) {
-        View anchor = activityFullBinding.navMenu;
-        activityFullBinding.barView.post(() -> {
-          if (activityFullBinding.barView.getVisibility() == View.VISIBLE) showMenuBeside(anchor);
-        });
-      }
     }
   }
 
   @Override
   public void onMultiWindowModeChanged(boolean isInMultiWindowMode, Configuration newConfig) {
+    reapplyFullscreenAfterLayout();
     applyNavBarOrientation();
+    clampFnavToScreen();
+    activityFullBinding.getRoot().post(this::clampFnavToScreen);
     activityFullBinding.textureViewLayout.post(this::updateMaxSize);
     super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig);
   }
@@ -797,6 +845,10 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
 
       @Override public void onToggleLocalKeyboard() {
         switchKeyboardMode();
+      }
+
+      @Override public void onToggleFollowRotation() {
+        toggleFollowSystemRotation();
       }
     });
     controlPanel.setNavGroupVisible(false); // 悬浮胶囊已含导航键，菜单隐藏「导航与应用」整行
@@ -944,6 +996,39 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
     bar.setTranslationY(Math.max(minTy, Math.min(maxTy, ty)));
   }
 
+  /** 旋转/窗口尺寸变化后把悬浮导航条（或已收起的边缘手柄）强制限制在屏幕内，避免跑到窗口外。 */
+  private void clampFnavToScreen() {
+    if (activityFullBinding == null) return;
+    View root = activityFullBinding.getRoot();
+    int rootW = root.getWidth(), rootH = root.getHeight();
+    if (rootW <= 0 || rootH <= 0) return;
+    android.widget.LinearLayout bar = activityFullBinding.launcherNavBar;
+    android.widget.ImageView handle = activityFullBinding.navEdgeHandle;
+    if (bar != null && bar.getVisibility() == View.VISIBLE && !fnavCollapseAnimating
+      && bar.getWidth() > 0 && bar.getHeight() > 0) {
+      applyClampedFnavTranslation(bar.getTranslationX(), bar.getTranslationY());
+    }
+    if (handle != null && handle.getVisibility() == View.VISIBLE) {
+      android.view.ViewGroup.LayoutParams raw = handle.getLayoutParams();
+      if (raw instanceof android.widget.FrameLayout.LayoutParams) {
+        android.widget.FrameLayout.LayoutParams lp = (android.widget.FrameLayout.LayoutParams) raw;
+        int hw = lp.width > 0 ? lp.width : UiTheme.dp(this, 16f);
+        int hh = lp.height > 0 ? lp.height : UiTheme.dp(this, 41f);
+        int edge = UiTheme.dp(this, 2f);
+        int minTop = UiTheme.dp(this, 16f);
+        int maxTop = Math.max(minTop, rootH - hh - minTop);
+        boolean dockLeft = handle.getRotation() == 0f;
+        int left = dockLeft ? edge : Math.max(edge, rootW - hw - edge);
+        int top = Math.max(minTop, Math.min(maxTop, lp.topMargin));
+        if (lp.leftMargin != left || lp.topMargin != top) {
+          lp.leftMargin = left;
+          lp.topMargin = top;
+          handle.setLayoutParams(lp);
+        }
+      }
+    }
+  }
+
   private boolean fnavCollapseAnimating = false;
   private float fnavSavedTx = 0f, fnavSavedTy = 0f;
 
@@ -1085,6 +1170,9 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
     if (fnavGlass != null) fnavGlass.setGlassAlpha(FNAV_ALPHA_ACTIVE);
     bar.animate().translationX(targetTx).translationY(targetTy).alpha(1f).scaleX(1f).scaleY(1f)
       .setDuration(280L).setInterpolator(new android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)).start();
+    // 若收起期间发生过旋转，还原时的旧坐标/平移可能落在新屏幕外，布局完成后强制拉回屏幕内
+    bar.post(this::clampFnavToScreen);
+    bar.postDelayed(this::clampFnavToScreen, 300L);
     scheduleFnavIdleDim();
   }
 
@@ -1111,6 +1199,7 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
 
   @Override
   public void onSensorChanged(SensorEvent sensorEvent) {
+    if (device == null || !device.followSystemRotation) return;
     if (Sensor.TYPE_ACCELEROMETER != sensorEvent.sensor.getType()) return;
     float[] values = sensorEvent.values;
     float x = values[0];
@@ -1131,6 +1220,73 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
   @Override
   public void onAccuracyChanged(Sensor sensor, int i) {
 
+  }
+
+  // 跟随系统旋转：关闭时锁定方向并忽略本机重力感应，但目标设备主动旋转时仍跟随目标画面方向；
+  // 开启时恢复由本机重力感应/系统方向驱动旋转
+  private void refreshRemoteOrientationFromVideoSize() {
+    if (clientController == null) return;
+    android.util.Pair<Integer, Integer> vs = clientController.getVideoSize();
+    if (vs == null || vs.first == null || vs.second == null || vs.first <= 0 || vs.second <= 0) return;
+    lastRemoteOrientation = vs.first > vs.second
+      ? android.content.res.Configuration.ORIENTATION_LANDSCAPE
+      : android.content.res.Configuration.ORIENTATION_PORTRAIT;
+  }
+
+  private void onRemoteVideoSizeChanged(int width, int height) {
+    if (width <= 0 || height <= 0) return;
+    int orient = width > height
+      ? android.content.res.Configuration.ORIENTATION_LANDSCAPE
+      : android.content.res.Configuration.ORIENTATION_PORTRAIT;
+    if (orient == lastRemoteOrientation) return;
+    lastRemoteOrientation = orient;
+    if (device != null && !device.followSystemRotation && activityFullBinding != null
+      && !isFinishing() && !isDestroyed()) {
+      // 镜像全屏锁定旋转时，目标设备主动横竖屏切换，当前设备跟随切到相同方向，避免画面在竖屏里被拉伸/挤压
+      setRequestedOrientation(orient == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+      rotationLockedBySetting = true;
+    }
+  }
+
+  private void applyFollowRotationSetting(boolean unlockIfNeeded) {
+    if (device == null) return;
+    if (!device.followSystemRotation) {
+      if (lastRemoteOrientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) {
+        setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+      } else if (lastRemoteOrientation == android.content.res.Configuration.ORIENTATION_PORTRAIT) {
+        setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+      } else {
+        setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED);
+      }
+      rotationLockedBySetting = true;
+    } else if (unlockIfNeeded) {
+      rotationLockedBySetting = false;
+      lastOrientation = -1;
+      setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+    }
+  }
+
+  private void persistFollowSystemRotation(boolean enabled) {
+    try {
+      Device dbDev = AppData.dbHelper.getByUUID(device.getOriginUuid());
+      if (dbDev != null) {
+        dbDev.followSystemRotation = enabled;
+        AppData.dbHelper.update(dbDev);
+      }
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+  }
+
+  private void toggleFollowSystemRotation() {
+    if (device == null) return;
+    final boolean target = !device.followSystemRotation;
+    device.followSystemRotation = target;
+    persistFollowSystemRotation(target);
+    applyFollowRotationSetting(true);
+    if (controlPanel != null) controlPanel.setFollowRotationState(target, menuContext);
+    Toast.makeText(this, target ? R.string.toast_follow_rotation_on : R.string.toast_follow_rotation_off,
+      Toast.LENGTH_SHORT).show();
   }
 
   // 设置键盘监听

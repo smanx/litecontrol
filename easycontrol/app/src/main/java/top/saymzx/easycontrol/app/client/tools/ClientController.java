@@ -135,6 +135,25 @@ public class ClientController implements SurfaceHolder.Callback {
   // 小窗拖拽时的自由宽高（直接指定 textureView 尺寸，绕开按比例 contain 缩放，保证跟手）
   private Pair<Integer, Integer> smallWindowSize;
 
+  public interface VideoSizeListener {
+    void onVideoSizeChanged(int width, int height);
+  }
+  private volatile VideoSizeListener videoSizeListener;
+
+  public void setVideoSizeListener(VideoSizeListener listener) {
+    this.videoSizeListener = listener;
+  }
+
+  private void notifyVideoSizeChanged(int width, int height) {
+    if (width <= 0 || height <= 0) return;
+    final VideoSizeListener listener = videoSizeListener;
+    if (listener == null) return;
+    AppData.uiHandler.post(() -> {
+      VideoSizeListener current = videoSizeListener;
+      if (current != null) current.onVideoSizeChanged(width, height);
+    });
+  }
+
   // 执行线程：触控/控制动作需要低延迟，提升到显示级优先级
   private final HandlerThread mainThread = new HandlerThread("easycontrol_client_main", Process.THREAD_PRIORITY_URGENT_DISPLAY);
   private Handler mainHandler;
@@ -458,6 +477,7 @@ public class ClientController implements SurfaceHolder.Callback {
     if (this.maxSize == null) this.maxSize = new Pair<>(width, height);
     updatePerfText();
     AppData.uiHandler.post(this::reCalculateTextureViewSize);
+    notifyVideoSizeChanged(width, height);
   }
 
   // decoder 真实输出尺寸校正：只更新视频比例，不覆盖全屏/小窗容器已设置的 maxSize，
@@ -469,6 +489,7 @@ public class ClientController implements SurfaceHolder.Callback {
     if (surfaceSize == null) this.surfaceSize = new Pair<>(width, height);
     updatePerfText();
     AppData.uiHandler.post(this::reCalculateTextureViewSize);
+    notifyVideoSizeChanged(width, height);
   }
 
   /** 当前视频画面尺寸（即被控设备按方向缩放后的宽高），用于小窗宽度适配。 */

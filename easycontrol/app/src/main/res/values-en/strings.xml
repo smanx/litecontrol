@@ -100,6 +100,8 @@
   <string name="device_light_off_on_connect_detail">Turn off remote device\'s backlight when connected</string>
   <string name="device_change_to_full_on_connect">Fullscreen mode</string>
   <string name="device_change_to_full_on_connect_detail">On: open fullscreen by default; Off: Desktop and mirror open in a small window</string>
+  <string name="device_follow_system_rotation">Follow system rotation</string>
+  <string name="device_follow_system_rotation_detail">On: fullscreen cast rotates with system orientation; Off: locks the current orientation</string>
 
   <string name="device_keep_wake_on_running">Keep remote device unlocked</string>
   <string name="device_keep_wake_on_running_detail">Remote device won\'t lock when connected</string>

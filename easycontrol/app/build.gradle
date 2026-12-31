@@ -10,8 +10,8 @@ android {
     applicationId "io.github.smanx.litecontrol"
     minSdk 21
     targetSdk 34
-    versionCode 10547
-    versionName "3.2.16"
+    versionCode 10548
+    versionName "3.2.17"
     // 保留默认中文(values)与英文(values-en)，剔除 AndroidX 依赖带入的 85 个小语种空偏移表（可减约 240KB arsc）
     resConfigs "en"
     // 纯 Java + raw 资源工程无 native 库，移除无意义的 abiFilters 配置
