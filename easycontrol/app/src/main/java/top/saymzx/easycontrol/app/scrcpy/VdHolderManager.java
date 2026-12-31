@@ -103,12 +103,31 @@ public final class VdHolderManager {
     }
   }
 
+  private static final Object HOLDER_JAR_LOCK = new Object();
+
   private static void ensureHolderJarPushed(Adb adb, byte[] jarBytes) throws Exception {
-    String check = adb.runAdbCmd("stat -c %s " + HOLDER_REMOTE_JAR + " 2>/dev/null");
-    if (check != null && check.trim().equals(String.valueOf(jarBytes.length))) return;
-    String tmp = HOLDER_REMOTE_JAR + ".tmp";
-    adb.pushFile(new ByteArrayInputStream(jarBytes), tmp, null);
-    adb.runAdbCmd("mv -f " + tmp + " " + HOLDER_REMOTE_JAR); // 原子替换，避免并发启动读到半截 jar
+    synchronized (HOLDER_JAR_LOCK) {
+      String check = adb.runAdbCmd("stat -c %s " + HOLDER_REMOTE_JAR + " 2>/dev/null");
+      if (check != null && check.trim().equals(String.valueOf(jarBytes.length))) return;
+      String tmp = HOLDER_REMOTE_JAR + "." + System.nanoTime() + ".tmp";
+      try {
+        adb.pushFile(new ByteArrayInputStream(jarBytes), tmp, null);
+        adb.runAdbCmd("mv -f " + tmp + " " + HOLDER_REMOTE_JAR); // 原子替换，避免并发启动读到半截 jar
+      } finally {
+        try { adb.runAdbCmd("rm -f " + tmp); } catch (Exception ignored) { }
+      }
+    }
+  }
+
+  private static String resizeReqFile(int vdId) {
+    return "/data/local/tmp/lc_vd_resize_" + vdId + ".req";
+  }
+
+  /** 请求 holder 原地调整指定驻留虚拟屏尺寸/DPI（VirtualDisplay.resize，不销毁虚拟屏）。 */
+  public static void writeResizeRequest(Adb adb, int vdId, int w, int h, int dpi) throws Exception {
+    String req = resizeReqFile(vdId);
+    String tmp = req + "." + System.nanoTime() + ".tmp";
+    adb.runAdbCmd("echo '" + w + " " + h + " " + dpi + "' > " + tmp + " && mv -f " + tmp + " " + req);
   }
 
   private static int[] parseMainScreenSize(Adb adb) {
@@ -135,6 +154,16 @@ public final class VdHolderManager {
    */
   public static int ensureResidentDisplay(Device device, String pkg, int reqW, int reqH, int reqDpi,
                                           String serverPackPath, long idleTimeoutMillis, int maxCount) throws Exception {
+    return ensureResidentDisplay(device, pkg, reqW, reqH, reqDpi, serverPackPath, idleTimeoutMillis, maxCount, false);
+  }
+
+  /**
+   * resizeInPlace=true（控制台驻留扩展屏）：已存在的驻留屏尺寸/DPI 与窗格不一致时，用 wm size/wm density -d 原地调整，
+   * 不杀 holder、不销毁虚拟屏，屏上应用任务始终留在原虚拟屏上继续运行。
+   */
+  public static int ensureResidentDisplay(Device device, String pkg, int reqW, int reqH, int reqDpi,
+                                          String serverPackPath, long idleTimeoutMillis, int maxCount,
+                                          boolean resizeInPlace) throws Exception {
     // 硬时间预算 7 秒：ClientStream 外层有 15 秒总超时，预留充足余量给后续 scrcpy server 启动与流握手，
     // 超预算立即回退 new_display，绝不卡住整个串流构造。
     final long tEnter = System.currentTimeMillis();
@@ -170,11 +199,47 @@ public final class VdHolderManager {
             odpi = Integer.parseInt(p[4]);
           } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
           if (vdId > 0) {
-            // 设备端 shell 内一次完成：进程存活 + mDisplayId 匹配，只回传 ALIVE 几字节
-            String alive = adb.runAdbCmd("if [ -d /proc/" + pid + " ] && dumpsys display 2>/dev/null | grep -E \"mDisplayId="
-              + vdId + "[[:space:]]*$\" >/dev/null; then echo ALIVE; fi");
+            // 设备端 shell 内一次完成：进程存活 + mDisplayId 匹配；并发建连时 dumpsys 偶发慢/失败，重试 2 次再判死
+            String aliveCmd = "if [ -d /proc/" + pid + " ] && { dumpsys display 2>/dev/null | grep -E \"mDisplayId="
+              + vdId + "[[:space:]]*$\" >/dev/null || dumpsys window displays 2>/dev/null | grep -q \"mDisplayId=" + vdId + " \"; }; then echo ALIVE; fi";
+            String alive = adb.runAdbCmd(aliveCmd);
+            for (int retry = 0; retry < 2 && (alive == null || !alive.contains("ALIVE")); retry++) {
+              Thread.sleep(450L);
+              alive = adb.runAdbCmd(aliveCmd);
+            }
             if (alive != null && alive.contains("ALIVE")) {
-              if (ow == reqW && oh == reqH && odpi == reqDpi) {
+              if (resizeInPlace) {
+                // 已存在的驻留屏直接原地调整：请求 holder 调用 VirtualDisplay.resize(w,h,dpi)，不销毁虚拟屏、不退回主屏。
+                adb.runAdbCmd("echo " + idleTimeoutMillis + " > " + sf + ".cfg");
+                boolean ok = (ow == reqW && oh == reqH && odpi == reqDpi);
+                if (!ok) {
+                  top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_stream", "resize resident vd in place: pkg=" + pkg + " vdId=" + vdId
+                    + " from " + ow + "x" + oh + "/" + odpi + " to " + reqW + "x" + reqH + "/" + reqDpi);
+                  writeResizeRequest(adb, vdId, reqW, reqH, reqDpi);
+                  long until = System.currentTimeMillis() + 2600L;
+                  while (System.currentTimeMillis() < until) {
+                    Thread.sleep(200L);
+                    String stNow = adb.runAdbCmd("cat " + sf + " 2>/dev/null");
+                    if (stNow != null) {
+                      String[] np = stNow.trim().split("\\s+");
+                      if (np.length >= 5) {
+                        try {
+                          int nw = Integer.parseInt(np[2]), nh = Integer.parseInt(np[3]), nd = Integer.parseInt(np[4]);
+                          if (nw == reqW && nh == reqH && nd == reqDpi) { ok = true; break; }
+                        } catch (Exception ignored) { }
+                      }
+                    }
+                  }
+                }
+                if (ok) {
+                  top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_stream", "reuse resident vd (in-place): pkg=" + pkg + " vdId=" + vdId + " pid=" + pid);
+                  return vdId;
+                }
+                // 旧版本 holder 不支持原地 resize 或本次请求超时：清理该 holder 后走下方新建流程
+                top.saymzx.easycontrol.app.helper.AppLog.w("Easycontrol_stream", "resident vd in-place resize timeout, recreate holder: " + pkg);
+                stopHolderProcesses(adb, pkg, pid);
+                adb.runAdbCmd("rm -f " + sf + " " + sf + ".active " + sf + ".cfg");
+              } else if (ow == reqW && oh == reqH && odpi == reqDpi) {
                 adb.runAdbCmd("echo " + idleTimeoutMillis + " > " + sf + ".cfg");
                 top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_stream", "reuse resident vd: pkg=" + pkg + " vdId=" + vdId + " pid=" + pid);
                 return vdId;
@@ -198,14 +263,19 @@ public final class VdHolderManager {
         evictLruIfNeeded(adb, device, pkg, maxCount);
       }
 
-      // 推送无竞态启动脚本（每次确保内容最新，仅几百字节）
-      byte[] scriptBytes = LAUNCHER_SCRIPT_CONTENT.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-      String scriptTmp = LAUNCHER_REMOTE_SCRIPT + "." + System.nanoTime() + ".tmp";
-      adb.pushFile(new ByteArrayInputStream(scriptBytes), scriptTmp, null);
+      // 下发无竞态启动脚本（仅几百字节纯 ASCII，走 shell base64 写入，避免 sync push 被 adbd 提前 CLSE 误报 connection is closed）
+      String scriptB64 = android.util.Base64.encodeToString(
+        LAUNCHER_SCRIPT_CONTENT.getBytes(java.nio.charset.StandardCharsets.UTF_8), android.util.Base64.NO_WRAP);
+      String scriptTmp = LAUNCHER_REMOTE_SCRIPT + "." + pkgTag(pkg) + "." + System.nanoTime() + ".tmp";
+      adb.runAdbCmd("echo " + scriptB64 + " | base64 -d > " + scriptTmp);
 
+      // 新建前兜底清理可能残留的同 key 孤儿 holder（尤其 idleTimeout=0 永不超时的控制台驻留屏）
+      stopHolderProcesses(adb, pkg, null);
       String holderCls = HOLDER_REMOTE_JAR + ":" + serverPackPath;
       String name = vdName(pkg);
-      String launchCmd = "mv -f " + scriptTmp + " " + LAUNCHER_REMOTE_SCRIPT + " && sh " + LAUNCHER_REMOTE_SCRIPT
+      // 启动脚本路径也按 holderKey 隔离，避免多窗格同时首次建 holder 时 mv 同一个公共脚本互相抢占
+      String scriptDst = LAUNCHER_REMOTE_SCRIPT + "." + pkgTag(pkg);
+      String launchCmd = "mv -f " + scriptTmp + " " + scriptDst + " && sh " + scriptDst
         + " \"" + holderCls + "\" \"" + name + "\" " + reqW + " " + reqH + " " + reqDpi
         + " \"" + sf + "\" " + idleTimeoutMillis + " \"" + pkg + "\"";
 

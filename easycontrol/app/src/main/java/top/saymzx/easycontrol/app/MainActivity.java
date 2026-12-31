@@ -21,6 +21,7 @@ import java.util.UUID;
 
 import top.saymzx.easycontrol.app.client.Client;
 import top.saymzx.easycontrol.app.client.tools.AdbTools;
+import top.saymzx.easycontrol.app.console.ConsoleActivity;
 import top.saymzx.easycontrol.app.databinding.ItemActiveSessionBinding;
 import top.saymzx.easycontrol.app.databinding.ActivityMainBinding;
 import top.saymzx.easycontrol.app.entity.AppData;
@@ -44,6 +45,7 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
   public DeviceListAdapter deviceListAdapter;
   private final MyBroadcastReceiver myBroadcastReceiver = new MyBroadcastReceiver();
   private LinearLayout homeHeaderRow;
+  private View consoleEntryBtn;
   private TextView sumPillTotal, sumPillOnline, sumPillCast;
   private LinearLayout headerTitleCol;
   private int lastPillTotal = -1, lastPillOnline = -1, lastPillCast = -1;
@@ -214,6 +216,22 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     int pad = UiTheme.dp(this, 12f); // 44dp 容器配 12dp 内边距 -> 内图标 20dp，两枚按钮完全一致
     // 主页右上角不再放主题切换（主题请到设置内修改）；按钮顺序从左到右为「添加设备」->「设置」（最右）
     // 「添加设备」按钮（紫色实心圆角方块 44dp，只显示「+」图标）
+    // 控制台入口：全屏平铺多窗（分割树 + 拖动改分辨率 + 画布保存）
+    android.widget.ImageView consoleBtn = new android.widget.ImageView(this);
+    consoleBtn.setImageResource(R.drawable.ui_ic_console);
+    consoleBtn.setColorFilter(UiTheme.primary(this));
+    consoleBtn.setPadding(pad, pad, pad, pad);
+    consoleBtn.setContentDescription(getString(R.string.console_entry));
+    LinearLayout.LayoutParams conLp = new LinearLayout.LayoutParams(UiTheme.dp(this, 44f), UiTheme.dp(this, 44f));
+    conLp.setMarginEnd(UiTheme.dp(this, 8f));
+    consoleBtn.setLayoutParams(conLp);
+    consoleBtn.setBackground(UiTheme.rippleStroke(UiTheme.surface(this), UiTheme.dp(this, 16f),
+      UiTheme.glassBorder(this), UiTheme.strokePx(this, 1f), UiTheme.color(this, R.color.ui_ripple_neutral)));
+    consoleBtn.setOnClickListener(v -> startActivity(new Intent(this, ConsoleActivity.class)));
+    consoleEntryBtn = consoleBtn;
+    consoleEntryBtn.setVisibility(hasSavedDevices() ? View.VISIBLE : View.GONE);
+    row.addView(consoleBtn);
+
     LinearLayout addBtn = new LinearLayout(this);
     addBtn.setOrientation(LinearLayout.HORIZONTAL);
     addBtn.setGravity(Gravity.CENTER);
@@ -369,6 +387,14 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
 
   private void refreshHeaderSummary() {
     applySummaryPills(false);
+    if (consoleEntryBtn != null) {
+      consoleEntryBtn.setVisibility(hasSavedDevices() ? View.VISIBLE : View.GONE);
+    }
+  }
+
+  /** 主页「控制台」入口仅在「我的设备」非空时显示（以数据库已保存设备为准，含未插线的 USB 设备配置）。 */
+  private boolean hasSavedDevices() {
+    return AppData.dbHelper != null && !AppData.dbHelper.getAll().isEmpty();
   }
 
   private void refreshEmptyState() {

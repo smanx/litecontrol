@@ -111,6 +111,8 @@ public class Device {
   public boolean ephemeral = false;
   // 由 RemoteLauncherActivity 内嵌全屏容器托管：不自动创建小窗/全屏窗口、不弹默认连接 loading、不弹悬浮窗权限引导
   public boolean launcherHosted = false;
+  // 控制台平铺宿主：由 ConsoleActivity 把本会话 SurfaceView 挂进指定窗格，不走小窗/全屏自动切换
+  public transient boolean consoleHosted = false;
   // 瞬时运行标记（不入库）：配置未开启全屏启动时，桌面投屏会话连接成功后直接进 SmallView 小窗而非全屏 Activity
   public transient boolean launcherOpenInSmall = false;
   // 独立桌面投屏的 holder 虚拟屏标识（transient 不写库）：为空走 LAUNCHER_VD_KEY 共享桌面屏；

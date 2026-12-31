@@ -43,6 +43,8 @@ public final class LiteVdHolder {
   private static volatile long sLastTouchElapsed;
   private static String sTargetPkg;
   private static VirtualDisplay sVd;
+  private static String sName;
+  private static volatile int sW, sH, sDpi;
 
   public static void main(String[] args) throws Exception {
     prepareMainLooper();
@@ -52,6 +54,10 @@ public final class LiteVdHolder {
     int w = Integer.parseInt(args[1]);
     int h = Integer.parseInt(args[2]);
     int dpi = Integer.parseInt(args[3]);
+    sName = name;
+    sW = w;
+    sH = h;
+    sDpi = dpi;
     sStateFile = args[4];
     sIdleTimeoutMs = args.length > 5 ? Long.parseLong(args[5]) : -1L;
     if (args.length > 6) {
@@ -75,19 +81,50 @@ public final class LiteVdHolder {
     sVd = createNewVirtualDisplay(name, w, h, dpi, sImageReader.getSurface(), buildFlags());
     sDisplayId = sVd.getDisplay().getDisplayId();
 
-    String state = Process.myPid() + " " + sDisplayId + " " + w + " " + h + " " + dpi + " " + name + "\n";
-    FileOutputStream fos = new FileOutputStream(sStateFile);
-    try {
-      fos.write(state.getBytes(StandardCharsets.UTF_8));
-    } finally {
-      fos.close();
-    }
+    writeState();
 
     touchActive();
     sLastActiveElapsed = SystemClock.elapsedRealtime();
     Log.i(TAG, "created vd name=" + name + " id=" + sDisplayId + " idleTimeoutMs=" + sIdleTimeoutMs);
 
     Runtime.getRuntime().addShutdownHook(new Thread(LiteVdHolder::cleanupVdAndFiles));
+
+    // 原地尺寸/DPI 调整请求：读取 /data/local/tmp/lc_vd_resize_<displayId>.req（内容 "w h dpi"）
+    // 并调用 VirtualDisplay.resize，不销毁虚拟屏、不把任务退回主屏，尺寸精确等于请求值（不走 wm size 的缩放层）。
+    final Handler resizeHandler = new Handler(Looper.getMainLooper());
+    final File resizeFile = new File("/data/local/tmp/lc_vd_resize_" + sDisplayId + ".req");
+    resizeHandler.postDelayed(new Runnable() {
+      @Override
+      public void run() {
+        try {
+          if (resizeFile.exists()) {
+            BufferedReader br = new BufferedReader(new FileReader(resizeFile));
+            String line = br.readLine();
+            br.close();
+            resizeFile.delete();
+            if (line != null) {
+              String[] p = line.trim().split("\\s+");
+              if (p.length >= 3) {
+                int rw = Integer.parseInt(p[0]);
+                int rh = Integer.parseInt(p[1]);
+                int rdpi = Integer.parseInt(p[2]);
+                if (rw > 0 && rh > 0 && rdpi > 0 && (rw != sW || rh != sH || rdpi != sDpi)) {
+                  sVd.resize(rw, rh, rdpi);
+                  sW = rw;
+                  sH = rh;
+                  sDpi = rdpi;
+                  writeState();
+                  Log.i(TAG, "resized vd in place: " + rw + "x" + rh + "/" + rdpi);
+                }
+              }
+            }
+          }
+        } catch (Exception e) {
+          Log.w(TAG, "resize request failed: " + e);
+        }
+        resizeHandler.postDelayed(this, 250L);
+      }
+    }, 250L);
 
     Handler handler = new Handler(Looper.getMainLooper());
     handler.postDelayed(new Runnable() {
@@ -115,6 +152,20 @@ public final class LiteVdHolder {
     }, 10000L);
 
     Looper.loop();
+  }
+
+  private static synchronized void writeState() {
+    try {
+      String state = Process.myPid() + " " + sDisplayId + " " + sW + " " + sH + " " + sDpi + " " + sName + "\n";
+      FileOutputStream fos = new FileOutputStream(sStateFile);
+      try {
+        fos.write(state.getBytes(StandardCharsets.UTF_8));
+      } finally {
+        fos.close();
+      }
+    } catch (Exception e) {
+      Log.w(TAG, "writeState failed: " + e);
+    }
   }
 
   /** 仅释放虚拟屏并删除 state/active/cfg 文件，绝不 force-stop 目标应用。 */

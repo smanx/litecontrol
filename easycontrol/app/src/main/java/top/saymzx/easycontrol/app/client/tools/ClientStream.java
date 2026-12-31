@@ -303,7 +303,23 @@ public class ClientStream {
       case 9: { // 指定分辨率：[type=9][int width][int height] → scrcpy TYPE_RESIZE_DISPLAY（虚拟屏 flex_display）
         int width = byteBuffer.getInt();
         int height = byteBuffer.getInt();
-        scrcpyStream.writeControl(ScrcpyProtocol.resizeDisplay(width, height));
+        if (scrcpyStream.residentVdDisplayId > 0) {
+          // 驻留扩展屏走 display_id 镜像，不支持 TYPE_RESIZE_DISPLAY（会导致服务端强转异常断开），交 holder 原生 resize
+          final int vdId = scrcpyStream.residentVdDisplayId;
+          new Thread(() -> {
+            try {
+              String ds = runShell("wm density -d " + vdId);
+              int dpi = 240;
+              if (ds != null) {
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("density:\\s*(\\d+)").matcher(ds);
+                while (m.find()) dpi = Integer.parseInt(m.group(1));
+              }
+              top.saymzx.easycontrol.app.scrcpy.VdHolderManager.writeResizeRequest(adb, vdId, width, height, dpi);
+            } catch (Exception ignored) {}
+          }, "console-resident-resize").start();
+        } else {
+          scrcpyStream.writeControl(ScrcpyProtocol.resizeDisplay(width, height));
+        }
         break;
       }
       case 5: // 按比例改分辨率：scrcpy 无对应命令，忽略
