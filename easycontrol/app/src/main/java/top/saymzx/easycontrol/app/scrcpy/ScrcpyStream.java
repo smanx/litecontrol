@@ -308,6 +308,28 @@ public class ScrcpyStream {
       int localFallbackW = (!customSize && device.launcherHosted) ? localDm.widthPixels : 0;
       int localFallbackH = (!customSize && device.launcherHosted) ? localDm.heightPixels : 0;
       boolean residentOk = false;
+      // 控制台画布（consoleHosted）：每窗格一块独立驻留扩展屏（按包名 key，空闲不超时），scrcpy 仅 display_id 镜像。
+      // 退出控制台/断开连接只结束本次镜像，扩展屏与屏上 APP 原样留在后台；下次进入优先复用并原地调整尺寸/DPI。
+      if (device.consoleHosted) {
+        try {
+          int rw = customSize ? device.customResolutionWidth : localDm.widthPixels;
+          int rh = customSize ? device.customResolutionHeight : localDm.heightPixels;
+          String holderKey = (device.startApp != null && !device.startApp.isEmpty())
+            ? device.startApp : ("__console_vd__" + Integer.toHexString(device.uuid != null ? device.uuid.hashCode() : 0));
+          int vdId = top.saymzx.easycontrol.app.scrcpy.VdHolderManager.ensureResidentDisplay(
+            device, holderKey, rw, rh, dpi, packPath, 0L, 0, true);
+          // display_id 作为启动器命令行附加参数传给 server（与桌面投屏一致，同时供虚拟屏管理从 ps 识别）
+          launcherExtraArg = "display_id=" + vdId;
+          residentVdDisplayId = vdId;
+          residentOk = true;
+          top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_stream", "console resident mode: key=" + holderKey + " display_id=" + vdId);
+        } catch (InterruptedException ie) {
+          Thread.currentThread().interrupt();
+          throw ie;
+        } catch (Exception e) {
+          top.saymzx.easycontrol.app.helper.AppLog.w("Easycontrol_stream", "console resident vd failed, fallback to new_display: " + e, e);
+        }
+      }
       // 桌面投屏（launcherHosted）：走独立 holder 驻留虚拟屏，关闭投屏仅断开 scrcpy 镜像不销毁虚拟屏，
       // 屏上的设置/应用继续留在该虚拟屏内运行；holder 空闲满 15 分钟未被镜像才 release 虚拟屏（届时任务才退回主屏）。
       if (!residentOk && device.launcherHosted && !device.dragResize) {
@@ -336,7 +358,11 @@ public class ScrcpyStream {
         cmd.append("vd_destroy_content=false ");
         StringBuilder nd = new StringBuilder("new_display=");
         if (device.dragResize) {
-          nd.append(localDm.widthPixels).append('x').append(localDm.heightPixels);
+          if (device.consoleHosted && customSize) {
+            nd.append(device.customResolutionWidth).append('x').append(device.customResolutionHeight);
+          } else {
+            nd.append(localDm.widthPixels).append('x').append(localDm.heightPixels);
+          }
           cmd.append("flex_display=true ");
         } else if (customSize) {
           nd.append(device.customResolutionWidth).append('x').append(device.customResolutionHeight);

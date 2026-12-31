@@ -318,7 +318,14 @@ public class Adb {
       long lastAckProgressMs = System.currentTimeMillis();
       while (bufferStream != null && !bufferStream.isClosed() && System.currentTimeMillis() < overallDeadline) {
         long sliceDeadline = Math.min(overallDeadline, System.currentTimeMillis() + 1500L);
-        int got = drainPushResponses(bufferStream, true, sliceDeadline);
+        int got;
+        try {
+          got = drainPushResponses(bufferStream, true, sliceDeadline);
+        } catch (java.io.IOException ioe) {
+          // adbd 处理完 DONE 后收到 QUIT 会立即 CLSE 关流；最后一包 ACK 与 CLSE 同批到达时属于正常完成
+          if (bufferStream.isClosed()) break;
+          throw ioe;
+        }
         consumedAcks += got;
         if (got > 0) lastAckProgressMs = System.currentTimeMillis();
         if (consumedAcks >= sentChunks + 1) break;

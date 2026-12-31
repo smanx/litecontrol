@@ -134,6 +134,11 @@ public class ClientController implements SurfaceHolder.Callback {
   private Pair<Integer, Integer> surfaceSize;
   // 小窗拖拽时的自由宽高（直接指定 textureView 尺寸，绕开按比例 contain 缩放，保证跟手）
   private Pair<Integer, Integer> smallWindowSize;
+  // 控制台平铺窗格固定像素尺寸（非空时 SurfaceView 尺寸不再按 maxSize 重算）
+  private Pair<Integer, Integer> consolePaneSize;
+  // 拖动分隔棒/等待远端新分辨率帧期间：强制按窗格尺寸铺满拉伸，不使用等比留边；
+  // 收到远端新画面（videoAspect 变化）后清除该标记，恢复正常适配。
+  private boolean consoleStretch = false;
 
   public interface VideoSizeListener {
     void onVideoSizeChanged(int width, int height);
@@ -247,6 +252,7 @@ public class ClientController implements SurfaceHolder.Callback {
     } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     panelOffHold = initialPanelOff;
     boolean isMirror = device.castMode == top.saymzx.easycontrol.app.entity.CastMode.MIRROR;
+    if (device.consoleHosted) return; // 控制台多窗场景不逐会话起熄屏 helper，避免多进程开销
     if (!initialPanelOff && isMirror) return; // 主屏镜像时服务端 keep_active 本就刷 display 0
     try {
       screenOffControl = new ScreenOffControlManager(device, initialPanelOff ? "off" : "awake");
@@ -482,10 +488,95 @@ public class ClientController implements SurfaceHolder.Callback {
 
   // decoder 真实输出尺寸校正：只更新视频比例，不覆盖全屏/小窗容器已设置的 maxSize，
   // 保证按容器可用空间 contain 缩放（长边完整显示，不裁切）。
+  private volatile int consolePendingVideoW = 0, consolePendingVideoH = 0;
+  private int consoleDensitySeq = 0;
+  private final Runnable clearConsoleStretchFallback = () -> {
+    if (consolePendingVideoW == 0) return;
+    consolePendingVideoW = 0;
+    consolePendingVideoH = 0;
+    consoleStretch = false;
+    reCalculateTextureViewSize();
+  };
+
+  /** 控制台窗格远端尺寸/DPI 同步：先拉伸当前画面铺满新窗格，再改驻留屏尺寸/DPI（或回退 flex 分辨率下发）。 */
+  public void consoleResizeRemote(int w, int h, int dpi, int paneW, int paneH) {
+    if (w <= 0 || h <= 0 || closed) return;
+    consolePendingVideoW = w;
+    consolePendingVideoH = h;
+    setConsoleStretchSize(paneW, paneH);
+    final int seq = ++consoleDensitySeq;
+    int residentVd = getResidentVdDisplayId();
+    if (residentVd > 0) {
+      scheduleConsoleResidentSize(residentVd, w, h, dpi, seq, 0);
+    } else {
+      handleAction("writeByteBuffer", ControlPacket.createChangeResolutionEvent(w, h), 0);
+      scheduleConsoleDensity(dpi, seq, 0);
+    }
+    AppData.uiHandler.removeCallbacks(clearConsoleStretchFallback);
+    AppData.uiHandler.postDelayed(clearConsoleStretchFallback, 2600L);
+  }
+
+  public int getResidentVdDisplayId() {
+    try {
+      if (clientStream != null && clientStream.getScrcpyStream() != null) {
+        int id = clientStream.getScrcpyStream().residentVdDisplayId;
+        if (id > 0) return id;
+      }
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+    return -1;
+  }
+
+  private void scheduleConsoleResidentSize(int vdId, int w, int h, int dpi, int seq, int attempt) {
+    if (bgHandler == null) return;
+    bgHandler.postDelayed(() -> {
+      if (closed || seq != consoleDensitySeq) return;
+      try {
+        top.saymzx.easycontrol.app.scrcpy.VdHolderManager.writeResizeRequest(clientStream.getAdb(), vdId, w, h, dpi);
+      } catch (Exception e) {
+        top.saymzx.easycontrol.app.helper.AppLog.ignored(e);
+        if (attempt < 5 && !closed && seq == consoleDensitySeq) {
+          scheduleConsoleResidentSize(vdId, w, h, dpi, seq, attempt + 1);
+        }
+      }
+    }, attempt == 0 ? 60L : 450L);
+  }
+
+  private void scheduleConsoleDensity(int dpi, int seq, int attempt) {
+    if (dpi <= 0 || bgHandler == null) return;
+    bgHandler.postDelayed(() -> {
+      if (closed || seq != consoleDensitySeq || dpi <= 0) return;
+      int dispId = getTargetImeDisplayId();
+      if (dispId <= 0) {
+        if (attempt < 14) scheduleConsoleDensity(dpi, seq, attempt + 1);
+        return;
+      }
+      try {
+        clientStream.runShell("wm density " + dpi + " -d " + dispId);
+      } catch (Exception e) {
+        top.saymzx.easycontrol.app.helper.AppLog.ignored(e);
+      }
+    }, attempt == 0 ? 220L : 500L);
+  }
+
   public void updateVideoAspect(int width, int height) {
     if (width <= 0 || height <= 0) return;
+    if (consolePendingVideoW > 0) {
+      if (Math.abs(width - consolePendingVideoW) <= 16 && Math.abs(height - consolePendingVideoH) <= 16) {
+        consolePendingVideoW = 0;
+        consolePendingVideoH = 0;
+        AppData.uiHandler.removeCallbacks(clearConsoleStretchFallback);
+        this.videoSize = new Pair<>(width, height);
+        // 远端新分辨率画面已经到达：恢复按视频比例适配（匹配则铺满）
+        if (consoleStretch) consoleStretch = false;
+        updatePerfText();
+        AppData.uiHandler.post(this::reCalculateTextureViewSize);
+      }
+      return;
+    }
     if (videoSize != null && videoSize.first == width && videoSize.second == height) return;
     this.videoSize = new Pair<>(width, height);
+    // 远端新分辨率画面已经到达：恢复按视频比例适配（匹配则铺满，应用锁定方向则等比居中）
+    if (consoleStretch) consoleStretch = false;
     if (surfaceSize == null) this.surfaceSize = new Pair<>(width, height);
     updatePerfText();
     AppData.uiHandler.post(this::reCalculateTextureViewSize);
@@ -495,6 +586,31 @@ public class ClientController implements SurfaceHolder.Callback {
   /** 当前视频画面尺寸（即被控设备按方向缩放后的宽高），用于小窗宽度适配。 */
   public Pair<Integer, Integer> getVideoSize() {
     return videoSize;
+  }
+
+  /** 控制台平铺模式：把本会话 SurfaceView 限制在指定窗格像素尺寸内，并同步触摸归一化尺寸。
+   *  若远端画面因应用锁定方向等原因与窗格比例不一致，按比例等比缩放居中显示，避免画面被拉伸变形。 */
+  public void setConsolePaneSize(int width, int height) {
+    if (width <= 0 || height <= 0) return;
+    consolePaneSize = new Pair<>(width, height);
+    surfaceSize = resolveConsoleDisplaySize();
+    AppData.uiHandler.post(this::reCalculateTextureViewSize);
+  }
+
+  /** 拖动中使用：表面视图立即按窗格尺寸铺满拉伸（不保持比例），不改变远端分辨率。 */
+  public void setConsoleStretchSize(int width, int height) {
+    if (width <= 0 || height <= 0) return;
+    consolePaneSize = new Pair<>(width, height);
+    consoleStretch = true;
+    surfaceSize = consolePaneSize;
+    AppData.uiHandler.post(this::reCalculateTextureViewSize);
+  }
+
+  private Pair<Integer, Integer> resolveConsoleDisplaySize() {
+    if (consolePaneSize == null) return null;
+    int pw = consolePaneSize.first, ph = consolePaneSize.second;
+    // 控制台窗格始终 100% 铺满整个窗格，不留黑边；分辨率同步后画面比例自然与窗格一致
+    return new Pair<>(pw, ph);
   }
 
   private volatile String liveDecoderCodec = "";
@@ -800,6 +916,20 @@ public class ClientController implements SurfaceHolder.Callback {
   }
 
   private void reCalculateTextureViewSize() {
+    if (consolePaneSize != null) {
+      applySurfaceFixedSize();
+      Pair<Integer, Integer> display = resolveConsoleDisplaySize();
+      if (display == null) return;
+      ViewGroup.LayoutParams lp = surfaceView.getLayoutParams();
+      if (lp == null) {
+        lp = new android.widget.FrameLayout.LayoutParams(display.first, display.second, android.view.Gravity.CENTER);
+      }
+      lp.width = display.first;
+      lp.height = display.second;
+      surfaceView.setLayoutParams(lp);
+      surfaceSize = display;
+      return;
+    }
     if (maxSize == null || videoSize == null) return;
     applySurfaceFixedSize();
     // 小窗自由拖拽期间，尺寸由 smallWindowSize 直接指定，不参与按比例缩放

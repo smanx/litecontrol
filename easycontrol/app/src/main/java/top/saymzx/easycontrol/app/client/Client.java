@@ -45,6 +45,18 @@ public class Client {
     return null;
   }
 
+  /** 指定设备（原始设备 uuid）上是否已有同一包名的应用投屏会话在运行（控制台画布/后台/其它投屏）。 */
+  public static boolean isAppRunningOnDevice(String originDeviceUuid, String pkg) {
+    if (originDeviceUuid == null || pkg == null || pkg.isEmpty()) return false;
+    for (Client c : allClient.values()) {
+      if (c == null || c.isClosed || c.device == null) continue;
+      if (originDeviceUuid.equals(c.device.getOriginUuid()) && pkg.equals(c.device.startApp)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   // 组件
   private top.saymzx.easycontrol.app.client.tools.TaskSwitchDaemon taskSwitchDaemon;
 
@@ -103,7 +115,7 @@ public class Client {
     // 允许同一设备多个实例：不再按 uuid 阻断
     this.device = device;
     android.app.Activity host = loadingHost != null ? loadingHost : AppData.mainActivity;
-    UiProgressDialog loading = device.launcherHosted ? null
+    UiProgressDialog loading = (device.launcherHosted || device.consoleHosted) ? null
       : (reusedLoading != null ? reusedLoading : createConnectLoading(host, device));
     if (loading != null && !loading.isShowing()) loading.show();
     // 连接
@@ -113,7 +125,7 @@ public class Client {
         currentCastMode = device.castMode;
         currentApp = device.startApp == null ? "" : device.startApp;
         // 通知调用方连接成功（launcherHosted 模式在控制器就绪后再统一回调）
-        if (!device.launcherHosted && connectCallback != null) connectCallback.run(true);
+        if (!device.launcherHosted && !device.consoleHosted && connectCallback != null) connectCallback.run(true);
         // 投屏保活：提升进程优先级，防止后台期间 ADB socket 被系统重置导致断连
         KeepAliveService.acquire(AppData.applicationContext);
         allClient.put(device.uuid, this);
@@ -142,6 +154,11 @@ public class Client {
             MyInterface.MyFunctionBoolean lcb = connectCallback != null ? connectCallback : launcherCallbacks.get(device.getOriginUuid());
             AppData.uiHandler.post(() -> { if (lcb != null) lcb.run(true); });
           }
+        } else if (device.consoleHosted) {
+          // 控制台托管：控制器就绪后回调，由 ConsoleActivity 把 SurfaceView 挂进窗格
+          clientController.viewMode = 4;
+          MyInterface.MyFunctionBoolean ccb = connectCallback;
+          AppData.uiHandler.post(() -> { if (ccb != null) ccb.run(true); });
         } else {
           Integer savedMode = reconnectViewMode.remove(device.uuid);
           if (savedMode != null && savedMode == 1) clientController.handleAction("changeToMini", null, 0);
@@ -170,7 +187,7 @@ public class Client {
           // 被控端不支持当前编码格式：弹明确提示框，不再叠加扩展屏/通用报错提示
           top.saymzx.easycontrol.app.client.tools.StreamCodecErrorHelper.showCodecUnsupportedDialog(
             host, clientStream.lastCodecError);
-        } else if (device.castMode != top.saymzx.easycontrol.app.entity.CastMode.MIRROR && !device.launcherHosted) {
+        } else if (device.castMode != top.saymzx.easycontrol.app.entity.CastMode.MIRROR && !device.launcherHosted && !device.consoleHosted) {
           // 非镜像（扩展屏/单应用）失败提示：可能与系统虚拟屏限制、权限或连接异常有关，不绑定特定安卓版本
           AppData.uiHandler.post(() -> android.widget.Toast.makeText(
             AppData.applicationContext, R.string.toast_virtual_display_fail, android.widget.Toast.LENGTH_LONG).show());
@@ -277,7 +294,7 @@ public class Client {
     // 点击投屏瞬间就显示 loading（预检需要读取被控端分辨率）
     final android.app.Activity dialogHost = host != null ? host : AppData.mainActivity;
     final UiProgressDialog[] earlyLoading = new UiProgressDialog[]{null};
-    if (!device.launcherHosted) {
+    if (!device.launcherHosted && !device.consoleHosted) {
       AppData.uiHandler.post(() -> {
         try {
           earlyLoading[0] = createConnectLoading(dialogHost, device);

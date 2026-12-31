@@ -95,6 +95,12 @@
       android:name=".client.view.FullActivity"
       android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|density"
       android:exported="false" />
+    <activity
+      android:name=".console.ConsoleActivity"
+      android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|density|uiMode"
+      android:exported="false"
+      android:launchMode="singleTop"
+      android:windowSoftInputMode="stateHidden|adjustNothing" />
   </application>
 
 </manifest>
