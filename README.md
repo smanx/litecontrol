@@ -1,3 +1,5 @@
+![轻控 LiteControl](pic/banner-zh.png)
+
 # 轻控 LiteControl
 
 **简体中文** | [English](README.en.md)

@@ -1,3 +1,5 @@
+![LiteControl](pic/banner-en.png)
+
 # LiteControl
 
 [简体中文](README.md) | **English**
