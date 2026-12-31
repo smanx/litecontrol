@@ -629,40 +629,57 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
     if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) return true;
     Uri uri = data.getData();
     String fileName = "easycontrol_push_file";
+    long fileSize = -1L;
     try (Cursor cursor = activity.getContentResolver().query(uri, null, null, null, null)) {
       if (cursor != null && cursor.moveToFirst()) {
         int nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
         if (nameIndex >= 0 && cursor.getString(nameIndex) != null) fileName = cursor.getString(nameIndex);
+        int sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE);
+        if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) fileSize = cursor.getLong(sizeIndex);
       }
     } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+    if (fileSize <= 0) {
+      android.content.res.AssetFileDescriptor afd = null;
+      try {
+        afd = activity.getContentResolver().openAssetFileDescriptor(uri, "r");
+        if (afd != null && afd.getLength() > 0) fileSize = afd.getLength();
+      } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+      finally { if (afd != null) try { afd.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); } }
+    }
     try {
       InputStream is = activity.getContentResolver().openInputStream(uri);
-      pushFile(is, fileName);
+      pushFile(is, fileName, fileSize);
     } catch (Exception e) {
       Toast.makeText(activity, R.string.toast_fail, Toast.LENGTH_SHORT).show();
     }
     return true;
   }
 
-  public void pushFile(InputStream inputStream, String fileName) {
+  public void pushFile(InputStream inputStream, String fileName, long totalBytes) {
     if (inputStream == null || sendFileDevice == null) return;
-    pushProgress = new UiProgressDialog(activity, activity.getString(R.string.ui_send_progress_title));
-    pushProgress.setProgress(0).show();
-    AdbTools.pushFile(sendFileDevice, inputStream, fileName, process ->
+    if (pushProgress != null) { try { pushProgress.dismiss(); } catch (Exception ignored) {} }
+    final UiProgressDialog dialog = new UiProgressDialog(activity, activity.getString(R.string.ui_send_progress_title));
+    pushProgress = dialog;
+    final long total = totalBytes > 0 ? totalBytes : -1L;
+    dialog.setProgress(0, CacheManager.formatProgress(0, total)).show();
+    final int[] lastPct = {-1};
+    AdbTools.pushFile(sendFileDevice, inputStream, fileName, total, (doneBytes, totalLen) -> {
+      int pct = CacheManager.progressPercent(doneBytes, totalLen);
+      if (totalLen > 0 && pct == lastPct[0]) return;
+      lastPct[0] = pct;
       AppData.uiHandler.post(() -> {
-        if (pushProgress == null) return;
-        if (process < 0) {
-          pushProgress.dismiss();
-          pushProgress = null;
-          Toast.makeText(activity, R.string.toast_fail, Toast.LENGTH_SHORT).show();
-        } else if (process == 100) {
-          pushProgress.dismiss();
-          pushProgress = null;
-          Toast.makeText(activity, R.string.toast_success, Toast.LENGTH_SHORT).show();
-        } else {
-          pushProgress.setProgress(process);
-        }
-      }));
+        if (pushProgress != dialog) return;
+        dialog.setProgress(pct, CacheManager.formatProgress(doneBytes, totalLen));
+      });
+    }, error -> {
+      if (pushProgress == dialog) pushProgress = null;
+      dialog.dismiss();
+      if (error == null || error.isEmpty()) {
+        Toast.makeText(activity, R.string.toast_success, Toast.LENGTH_SHORT).show();
+      } else {
+        UiBottomSheetDialog.showErrorDialog(activity, activity.getString(R.string.ui_file_send_failed_title), error);
+      }
+    });
   }
 
   private void restartWireless(Device device) {

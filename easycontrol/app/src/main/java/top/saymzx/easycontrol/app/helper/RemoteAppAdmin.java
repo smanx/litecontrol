@@ -278,8 +278,12 @@ public final class RemoteAppAdmin {
           String apkPath = pathOfPkg.get(pkg);
           sheet.dismiss();
           if (apkPath == null) return;
-          try { installApkStream(activity, device, new FileInputStream(apkPath), onInstalled); }
-          catch (Exception e) { Toast.makeText(activity, R.string.toast_install_apk_fail, Toast.LENGTH_SHORT).show(); }
+          File apkFile = new File(apkPath);
+          try { installApkStream(activity, device, new FileInputStream(apkFile), apkFile.length(), onInstalled); }
+          catch (Exception e) {
+            UiBottomSheetDialog.showErrorDialog(activity, activity.getString(R.string.toast_install_apk_fail),
+              AdbTools.describeError(e, null));
+          }
         });
       }
       @Override public int getItemCount() { return filtered.size(); }
@@ -346,17 +350,86 @@ public final class RemoteAppAdmin {
     SimpleRowVH(ItemCastAppBinding row) { super(row.getRoot()); this.row = row; }
   }
 
-  private static void installApkStream(Activity activity, Device device, InputStream is, Runnable onInstalled) {
-    UiProgressDialog progress = new UiProgressDialog(activity, activity.getString(R.string.device_install_apk))
-      .setIndeterminate(activity.getString(R.string.ui_console_installing));
-    progress.show();
-    AdbTools.installApk(device, is, ok -> AppData.uiHandler.post(() -> {
-      try { progress.dismiss(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
-      if (activity.isFinishing() || activity.isDestroyed()) return;
-      Toast.makeText(activity, ok ? R.string.toast_install_apk_success : R.string.toast_install_apk_fail,
-        Toast.LENGTH_SHORT).show();
-      if (ok && onInstalled != null) onInstalled.run();
-    }));
+  private static void applyFileProgress(UiProgressDialog dialog, int[] lastPct, long done, long total) {
+    int pct = CacheManager.progressPercent(done, total);
+    if (total > 0 && pct == lastPct[0]) return;
+    lastPct[0] = pct;
+    AppData.uiHandler.post(() -> {
+      if (dialog.isShowing()) dialog.setProgress(pct, CacheManager.formatProgress(done, total));
+    });
+  }
+
+  private static long queryOpenableSize(Activity activity, Uri uri) {
+    if (activity == null || uri == null) return -1L;
+    long size = -1L;
+    try (android.database.Cursor cursor = activity.getContentResolver().query(uri,
+      new String[]{android.provider.OpenableColumns.SIZE}, null, null, null)) {
+      if (cursor != null && cursor.moveToFirst()) {
+        int idx = cursor.getColumnIndex(android.provider.OpenableColumns.SIZE);
+        if (idx >= 0 && !cursor.isNull(idx)) size = cursor.getLong(idx);
+      }
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+    if (size <= 0) {
+      android.content.res.AssetFileDescriptor afd = null;
+      try {
+        afd = activity.getContentResolver().openAssetFileDescriptor(uri, "r");
+        if (afd != null && afd.getLength() > 0) size = afd.getLength();
+      } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+      finally { if (afd != null) try { afd.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); } }
+    }
+    return size;
+  }
+
+  private static String buildInstallErrorText(Activity activity, String error) {
+    String raw = error == null ? "" : error.trim();
+    String low = raw.toLowerCase(java.util.Locale.ROOT);
+    boolean timeout = low.contains("timeout") || low.contains("timed out") || low.contains("未响应")
+      || low.contains("user_restricted") || low.contains("user restricted") || low.contains("requires user action");
+    if (timeout) {
+      String hint = activity.getString(R.string.ui_install_timeout_hint);
+      return raw.isEmpty() ? hint : hint + "\n\n" + raw;
+    }
+    if (low.contains("failed to parse apk") || low.contains("failed to load asset path")) {
+      return activity.getString(R.string.ui_install_error_invalid_apk);
+    }
+    String msg = raw;
+    java.util.regex.Matcher failure = java.util.regex.Pattern.compile("Failure \\[[^\\]]+\\](?:[:：][^\\r\\n]*)?").matcher(raw);
+    if (failure.find()) {
+      msg = failure.group().trim();
+    } else if (raw.contains("\n")) {
+      // pm install 异常堆栈只保留首条有意义的错误行，避免整段堆栈塞进弹框
+      for (String line : raw.split("\\r?\\n")) {
+        String s = line.trim();
+        if (s.contains("Exception") || s.startsWith("Error:") || s.startsWith("Caused by:") || s.startsWith("java.")) {
+          msg = s;
+          break;
+        }
+      }
+    }
+    if (msg.length() > 360) msg = msg.substring(0, 360) + "…";
+    return msg.isEmpty() ? activity.getString(R.string.ui_unknown_error) : msg;
+  }
+
+  private static void installApkStream(Activity activity, Device device, InputStream is, long totalBytes, Runnable onInstalled) {
+    final UiProgressDialog progress = new UiProgressDialog(activity, activity.getString(R.string.device_install_apk));
+    progress.setProgress(0, CacheManager.formatProgress(0, totalBytes)).show();
+    final int[] lastPct = {-1};
+    AdbTools.installApk(device, is, totalBytes,
+      (done, total) -> applyFileProgress(progress, lastPct, done, total),
+      () -> AppData.uiHandler.post(() -> {
+        if (progress.isShowing()) progress.setProgressMessage(100, activity.getString(R.string.ui_install_progress_hint));
+      }),
+      error -> {
+        try { progress.dismiss(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+        if (activity.isFinishing() || activity.isDestroyed()) return;
+        if (error == null || error.isEmpty()) {
+          Toast.makeText(activity, R.string.toast_install_apk_success, Toast.LENGTH_SHORT).show();
+          if (onInstalled != null) onInstalled.run();
+        } else {
+          UiBottomSheetDialog.showErrorDialog(activity, activity.getString(R.string.toast_install_apk_fail),
+            buildInstallErrorText(activity, error));
+        }
+      });
   }
 
   // ===== APP 管理菜单 =====
@@ -592,18 +665,19 @@ public final class RemoteAppAdmin {
   }
 
   private static void installApkToLocal(Activity activity, Device device, String pkg) {
-    UiProgressDialog progress = new UiProgressDialog(activity, activity.getString(R.string.cast_install_local))
-      .setIndeterminate(activity.getString(R.string.ui_console_pulling_local));
-    progress.show();
+    final UiProgressDialog progress = new UiProgressDialog(activity, activity.getString(R.string.cast_install_local));
+    progress.setProgress(0, "").show();
+    final int[] lastPct = {-1};
     File dir = new File(activity.getExternalFilesDir(null), "exported");
     if (!dir.exists()) dir.mkdirs();
     final File apkFile = new File(dir, pkg + ".apk");
     try {
-      AdbTools.pullApk(device, pkg, new FileOutputStream(apkFile), ok -> AppData.uiHandler.post(() -> {
+      AdbTools.pullApk(device, pkg, new FileOutputStream(apkFile),
+        (done, total) -> applyFileProgress(progress, lastPct, done, total), error -> AppData.uiHandler.post(() -> {
         try { progress.dismiss(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
         if (activity.isFinishing() || activity.isDestroyed()) return;
-        if (!ok) {
-          Toast.makeText(activity, R.string.toast_export_apk_fail, Toast.LENGTH_SHORT).show();
+        if (error != null && !error.isEmpty()) {
+          UiBottomSheetDialog.showErrorDialog(activity, activity.getString(R.string.ui_install_local_failed_title), error);
           return;
         }
         pendingLocalInstallFile = apkFile;
@@ -611,12 +685,14 @@ public final class RemoteAppAdmin {
           Toast.makeText(activity, R.string.toast_install_local_started, Toast.LENGTH_SHORT).show();
         } else {
           pendingLocalInstallFile = null;
-          Toast.makeText(activity, R.string.toast_install_local_fail, Toast.LENGTH_SHORT).show();
+          UiBottomSheetDialog.showErrorDialog(activity, activity.getString(R.string.ui_install_local_failed_title),
+            activity.getString(R.string.toast_install_local_fail));
         }
       }));
     } catch (Exception e) {
       progress.dismiss();
-      Toast.makeText(activity, R.string.toast_export_apk_fail, Toast.LENGTH_SHORT).show();
+      UiBottomSheetDialog.showErrorDialog(activity, activity.getString(R.string.ui_install_local_failed_title),
+        AdbTools.describeError(e, null));
     }
   }
 
@@ -638,10 +714,13 @@ public final class RemoteAppAdmin {
       pendingInstallDevice = null;
       if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null || dev == null) return true;
       try {
-        InputStream is = activity.getContentResolver().openInputStream(data.getData());
-        installApkStream(activity, dev, is, null);
+        Uri srcUri = data.getData();
+        long size = queryOpenableSize(activity, srcUri);
+        InputStream is = activity.getContentResolver().openInputStream(srcUri);
+        installApkStream(activity, dev, is, size, null);
       } catch (Exception e) {
-        Toast.makeText(activity, R.string.toast_install_apk_fail, Toast.LENGTH_SHORT).show();
+        UiBottomSheetDialog.showErrorDialog(activity, activity.getString(R.string.toast_install_apk_fail),
+          AdbTools.describeError(e, null));
       }
       return true;
     }
@@ -657,18 +736,23 @@ public final class RemoteAppAdmin {
       pendingExportPkg = null;
       if (dev == null || pkg == null) return true;
       Uri docUri = data.getData();
-      UiProgressDialog progress = new UiProgressDialog(activity, activity.getString(R.string.cast_export_apk))
-        .setIndeterminate(activity.getString(R.string.ui_console_exporting));
-      progress.show();
+      final UiProgressDialog progress = new UiProgressDialog(activity, activity.getString(R.string.cast_export_apk));
+      progress.setProgress(0, "").show();
+      final int[] lastPct = {-1};
       try {
-        AdbTools.pullApk(dev, pkg, activity.getContentResolver().openOutputStream(docUri), ok -> AppData.uiHandler.post(() -> {
+        AdbTools.pullApk(dev, pkg, activity.getContentResolver().openOutputStream(docUri),
+          (done, total) -> applyFileProgress(progress, lastPct, done, total), error -> AppData.uiHandler.post(() -> {
           try { progress.dismiss(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
-          Toast.makeText(activity, ok ? R.string.toast_export_apk_success : R.string.toast_export_apk_fail,
-            Toast.LENGTH_SHORT).show();
+          if (error == null || error.isEmpty()) {
+            Toast.makeText(activity, R.string.toast_export_apk_success, Toast.LENGTH_SHORT).show();
+          } else {
+            UiBottomSheetDialog.showErrorDialog(activity, activity.getString(R.string.toast_export_apk_fail), error);
+          }
         }));
       } catch (Exception e) {
         progress.dismiss();
-        Toast.makeText(activity, R.string.toast_export_apk_fail, Toast.LENGTH_SHORT).show();
+        UiBottomSheetDialog.showErrorDialog(activity, activity.getString(R.string.toast_export_apk_fail),
+          AdbTools.describeError(e, null));
       }
       return true;
     }

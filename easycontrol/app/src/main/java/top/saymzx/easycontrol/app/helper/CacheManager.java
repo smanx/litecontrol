@@ -132,4 +132,19 @@ public final class CacheManager {
     return new DecimalFormat("0.##", new java.text.DecimalFormatSymbols(Locale.US)).format(value)
       + " " + units[unitIndex];
   }
+
+  /** 文件大小进度百分比：total<=0 时无法确定总量，返回 0。 */
+  public static int progressPercent(long done, long total) {
+    if (total <= 0) return 0;
+    if (done <= 0) return 0;
+    if (done >= total) return 100;
+    return (int) Math.min(100, done * 100 / total);
+  }
+
+  /** 进度说明文本：已完成 / 总大小；总量未知时仅显示已完成大小。 */
+  public static String formatProgress(long done, long total) {
+    done = Math.max(0, done);
+    if (total > 0) return formatSize(Math.min(done, total)) + " / " + formatSize(total);
+    return formatSize(done);
+  }
 }

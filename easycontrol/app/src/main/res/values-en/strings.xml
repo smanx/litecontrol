@@ -196,6 +196,13 @@
   <string name="install_from_file">Choose from file</string>
   <string name="install_from_local_app">Choose from installed apps</string>
   <string name="toast_local_apps_empty">No local apps available</string>
+  <string name="ui_file_send_failed_title">Failed to send file</string>
+  <string name="ui_install_local_failed_title">Failed to install on this device</string>
+  <string name="ui_install_progress_hint">Transfer complete, installing…\nIf it does not respond for a long time, check whether the target device needs manual confirmation (Allow installation / Continue installation)</string>
+  <string name="ui_install_timeout_hint">The target device did not respond for a long time. You may need to tap "Allow installation" or "Continue installation" on the target device and try again.</string>
+  <string name="ui_pull_apk_not_found">APK package not found for this app</string>
+  <string name="ui_install_error_invalid_apk">Failed to parse the APK. The file may be invalid or corrupted.</string>
+  <string name="ui_unknown_error">Unknown error</string>
 
   <!-- Cache detection and cleanup -->
   <string name="set_cache_title">Check cache size</string>

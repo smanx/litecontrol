@@ -196,6 +196,13 @@
   <string name="install_from_file">从文件选择</string>
   <string name="install_from_local_app">从本机应用选择</string>
   <string name="toast_local_apps_empty">没有可安装的本机应用</string>
+  <string name="ui_file_send_failed_title">发送文件失败</string>
+  <string name="ui_install_local_failed_title">安装到本机失败</string>
+  <string name="ui_install_progress_hint">已传输完成，正在安装中…\n若长时间未响应，请检查目标设备是否需要手动点击「允许安装」或「继续安装」</string>
+  <string name="ui_install_timeout_hint">目标设备长时间未响应，可能需要在目标设备上手动点击「允许安装」或「继续安装」后再试。</string>
+  <string name="ui_pull_apk_not_found">未找到该应用的安装包</string>
+  <string name="ui_install_error_invalid_apk">安装包解析失败，文件可能不是有效的 APK 或已损坏。</string>
+  <string name="ui_unknown_error">未知错误</string>
 
   <!-- 缓存检测与清理 -->
   <string name="set_cache_title">检测缓存大小</string>

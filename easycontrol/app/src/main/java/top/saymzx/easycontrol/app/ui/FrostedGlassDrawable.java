@@ -61,6 +61,9 @@ public final class FrostedGlassDrawable extends Drawable {
     if (Math.abs(this.glassAlpha - clamped) > 0.001f) {
       this.glassAlpha = clamped;
       invalidateSelf();
+      if (getCallback() instanceof android.view.View) {
+        ((android.view.View) getCallback()).invalidateOutline();
+      }
     }
   }
 
@@ -77,6 +80,28 @@ public final class FrostedGlassDrawable extends Drawable {
   @Override public void setAlpha(int alpha) { setGlassAlpha(alpha / 255f); }
   @Override public void setColorFilter(android.graphics.ColorFilter colorFilter) { }
   @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+
+  /**
+   * 旧版 Android（API &lt; 29）系统 elevation 阴影在背景半透明时会从背后透出来，出现脏内阴影。
+   * 这里让系统阴影随 glassAlpha 衰减：激活态不透明填充时正常显示阴影，静置变淡后半透明时不投射系统阴影，
+   * 避免脏阴影破坏玻璃效果；同时保留圆角 outline 裁剪。新系统保持原生表现。
+   */
+  public static void applyLegacyShadowFix(final android.view.View view) {
+    if (view == null || android.os.Build.VERSION.SDK_INT >= 29) return;
+    view.setOutlineProvider(new android.view.ViewOutlineProvider() {
+      @Override public void getOutline(android.view.View v, Outline outline) {
+        android.graphics.drawable.Drawable bg = v.getBackground();
+        if (bg != null) bg.getOutline(outline);
+        else outline.setRect(0, 0, v.getWidth(), v.getHeight());
+        float shadowAlpha = 1f;
+        if (bg instanceof FrostedGlassDrawable) {
+          float ga = ((FrostedGlassDrawable) bg).getGlassAlpha();
+          shadowAlpha = Math.max(0f, Math.min(1f, (ga - 0.44f) / 0.16f));
+        }
+        outline.setAlpha(shadowAlpha);
+      }
+    });
+  }
 
   @Override
   public void getOutline(Outline outline) {

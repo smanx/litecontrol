@@ -401,6 +401,7 @@ public class RemoteLauncherActivity extends LcActivity {
     b.launcherNavBar.setBackground(navGlass);
     b.launcherNavBar.setElevation(UiTheme.dp(this, 12f));
     b.launcherNavBar.setClipToOutline(true);
+    top.saymzx.easycontrol.app.ui.FrostedGlassDrawable.applyLegacyShadowFix(b.launcherNavBar);
     b.menuScrim.setOnClickListener(v -> dismissMenuPopup());
     // 吸附手柄样式与镜像/小窗完全统一：同材质玻璃底 + 与胶囊图标同色（UiTheme.text）的箭头
     top.saymzx.easycontrol.app.ui.NavEdgeHandleStyle.apply(this, b.navEdgeHandle);

@@ -20,4 +20,8 @@ public final class MyInterface {
   public interface MyFunctionBytes {
     void run(byte[] buffer);
   }
+
+  public interface MyFunctionProgress {
+    void run(long current, long total);
+  }
 }

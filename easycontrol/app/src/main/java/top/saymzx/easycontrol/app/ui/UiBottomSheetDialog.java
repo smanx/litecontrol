@@ -136,6 +136,18 @@ public class UiBottomSheetDialog {
 
   public UiBottomSheetDialog setTitle(CharSequence title) { b.title.setText(title); return this; }
 
+  /** 通用错误提示弹框：标题 + 原因说明 + 确定按钮。 */
+  public static void showErrorDialog(android.app.Activity activity, CharSequence title, CharSequence message) {
+    if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+    try {
+      UiBottomSheetDialog sheet = new UiBottomSheetDialog(activity, false)
+        .setTitle(title)
+        .setSubtitle(message == null || message.length() == 0 ? activity.getString(R.string.ui_unknown_error) : message);
+      sheet.addButton(activity.getString(android.R.string.ok), BUTTON_PRIMARY, (Runnable) null);
+      sheet.show();
+    } catch (Throwable ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+  }
+
   /** 在标题栏右侧、关闭按钮左侧插入紧凑操作按钮（不新增独立行，不占垂直空间）。 */
   public UiBottomSheetDialog addHeaderAction(View view) {
     if (view == null) return this;

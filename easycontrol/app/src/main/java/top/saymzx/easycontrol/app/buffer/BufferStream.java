@@ -153,10 +153,31 @@ public class BufferStream implements ByteStream {
     pollSink();
   }
 
+  /** 发送侧背压：限制 sink 待发送队列字节数，避免大文件 push 时对端 ACK 较慢导致内存无界堆积 OOM。 */
+  public void writeWithBackpressure(ByteBuffer byteBuffer, long maxQueuedBytes) throws Exception {
+    if (isClosed) throw new IOException("connection is closed");
+    if (maxQueuedBytes > 0) {
+      while (!isClosed && sink.getSizeLong() >= maxQueuedBytes) {
+        synchronized (this) {
+          try {
+            wait(200L);
+          } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+            throw ie;
+          }
+        }
+      }
+    }
+    write(byteBuffer);
+  }
+
   public synchronized void setCanWrite(boolean canWrite) throws Exception {
     if (isClosed) return;
     this.canWrite = canWrite;
-    if (canWrite) pollSink();
+    if (canWrite) {
+      pollSink();
+      notifyAll();
+    }
   }
 
   private synchronized void pollSink() throws Exception {
@@ -184,6 +205,11 @@ public class BufferStream implements ByteStream {
 
   public int getSize() {
     return source.getSize();
+  }
+
+  /** 读取关闭前已入队的残余字节；通道已关闭且缓存不足时返回 false。 */
+  public boolean readBuffered(byte[] dst, int offset, int len) {
+    return source.readBuffered(dst, offset, len);
   }
 
   public boolean isClosed() {

@@ -223,46 +223,77 @@ public class AdbTools {
     }).start();
   }
 
-  public static void pushFile(Device device, InputStream file, String fileName, MyInterface.MyFunctionInt handleProcess) {
+  public static String describeError(Throwable e, String fallback) {
+    String msg = e == null ? null : e.getMessage();
+    if (msg == null || msg.trim().isEmpty()) msg = fallback;
+    if (msg == null || msg.trim().isEmpty()) msg = AppData.applicationContext.getString(top.saymzx.easycontrol.app.R.string.ui_unknown_error);
+    return msg.trim();
+  }
+
+  public static void pushFile(Device device, InputStream file, String fileName, long totalBytes,
+                              MyInterface.MyFunctionProgress handleProgress, MyInterface.MyFunctionString handleResult) {
     new Thread(() -> {
       Adb adb = null;
+      String error = null;
       try {
         String tempFileName = fileName;
         // 临时独立 ADB 通道传输文件，避免占用常驻/投屏通道
         adb = newAdb(device);
+        // 目标目录不存在时 adb sync SEND 会在远端创建文件失败，先确保目录存在
+        try { adb.runAdbCmd("mkdir -p /sdcard/Download/Easycontrol"); } catch (Exception ignored) {}
         // 因为糟糕的ADB，如果使用中文名的话，会崩溃，所以此处使用随机名词
         if (!Pattern.compile("^[a-zA-Z0-9\\(\\)\\-\\_\\[\\]\\.]+$").matcher(tempFileName).matches()) {
           int dotIndex = tempFileName.lastIndexOf(".");
           tempFileName = UUID.randomUUID() + (dotIndex == -1 ? "" : tempFileName.substring(dotIndex));
         }
-        adb.pushFile(file, "/sdcard/Download/Easycontrol/" + tempFileName, handleProcess);
-      } catch (Exception ignored) {
-        handleProcess.run(-1);
+        adb.pushFile(file, "/sdcard/Download/Easycontrol/" + tempFileName, totalBytes, handleProgress);
+      } catch (Throwable e) {
+        error = describeError(e, null);
       } finally {
+        try { if (file != null) file.close(); } catch (Exception ignored) {}
         if (adb != null) adb.close();
       }
+      final String result = error;
+      AppData.uiHandler.post(() -> { if (handleResult != null) handleResult.run(result); });
     }).start();
   }
 
   // 安装 APK 到被控端：专用 ADB 通道推送临时文件再 pm install，完成后关闭通道
   public static void installApk(Device device, InputStream apk, MyInterface.MyFunctionBoolean handle) {
+    installApk(device, apk, -1L, null, null, result -> { if (handle != null) handle.run(result == null || result.isEmpty()); });
+  }
+
+  public static void installApk(Device device, InputStream apk, long totalBytes,
+                                MyInterface.MyFunctionProgress handleProgress, Runnable onTransferDone,
+                                MyInterface.MyFunctionString handleResult) {
     new Thread(() -> {
       Adb adb = null;
+      String error = null;
+      String remote = null;
       try {
         adb = newAdb(device);
-        String remote = "/data/local/tmp/easycontrol_install_" + UUID.randomUUID() + ".apk";
-        adb.pushFile(apk, remote, null);
+        remote = "/data/local/tmp/easycontrol_install_" + UUID.randomUUID() + ".apk";
+        adb.pushFile(apk, remote, totalBytes, handleProgress);
+        if (onTransferDone != null) onTransferDone.run();
         adb.runAdbCmd("chmod 644 " + remote);
         // -r 覆盖安装，-t 允许测试包
         String result = adb.runAdbCmd("pm install -r -t " + remote);
-        adb.runAdbCmd("rm -f " + remote);
         boolean ok = result != null && result.toLowerCase().contains("success");
-        AppData.uiHandler.post(() -> handle.run(ok));
-      } catch (Exception e) {
-        AppData.uiHandler.post(() -> handle.run(false));
+        if (!ok) {
+          String msg = result == null ? "" : result.trim();
+          error = msg.isEmpty() ? AppData.applicationContext.getString(top.saymzx.easycontrol.app.R.string.ui_unknown_error) : msg;
+        }
+      } catch (Throwable e) {
+        error = describeError(e, null);
       } finally {
-        if (adb != null) adb.close();
+        try { if (apk != null) apk.close(); } catch (Exception ignored) {}
+        if (adb != null) {
+          if (remote != null) try { adb.runAdbCmd("rm -f " + remote); } catch (Exception ignored) {}
+          adb.close();
+        }
       }
+      final String result = error;
+      AppData.uiHandler.post(() -> { if (handleResult != null) handleResult.run(result); });
     }).start();
   }
 
@@ -277,6 +308,11 @@ public class AdbTools {
 
   // 从被控端拉取某个包的 APK 到本地输出流（导出/安装到本机）：使用专用 ADB 通道，完成后关闭
   public static void pullApk(Device device, String pkg, java.io.OutputStream out, MyInterface.MyFunctionBoolean handle) {
+    pullApk(device, pkg, out, null, result -> { if (handle != null) handle.run(result == null || result.isEmpty()); });
+  }
+
+  public static void pullApk(Device device, String pkg, java.io.OutputStream out,
+                             MyInterface.MyFunctionProgress handleProgress, MyInterface.MyFunctionString handleResult) {
     new Thread(() -> {
       final long PULL_STALL_TIMEOUT_MS = 30000L;
       final java.util.concurrent.atomic.AtomicReference<Adb> adbRef = new java.util.concurrent.atomic.AtomicReference<>();
@@ -302,7 +338,7 @@ public class AdbTools {
       watchdog.setDaemon(true);
       watchdog.start();
       Adb adb = null;
-      boolean ok = false;
+      String error = null;
       try {
         top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_pull", "start pkg=" + pkg);
         // 拉取连接开启 25s SO_TIMEOUT：握手/等 pm path/等 sync 数据时长时间无任何字节直接超时异常，
@@ -315,14 +351,20 @@ public class AdbTools {
         top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_pull", "pm path (" + (System.currentTimeMillis() - tPath) + "ms): " + path);
         if (path == null || path.isEmpty()) {
           top.saymzx.easycontrol.app.helper.AppLog.e("Easycontrol_pull", "pm path empty for " + pkg);
+          error = AppData.applicationContext.getString(top.saymzx.easycontrol.app.R.string.ui_pull_apk_not_found);
         } else {
           lastProgressMs.set(System.currentTimeMillis());
-          adb.pullFile(path, out, null, () -> lastProgressMs.set(System.currentTimeMillis()));
-          ok = true;
+          long totalSize = 0L;
+          try {
+            String sz = adb.runAdbCmd("stat -c %s '" + path.replace("'", "'\\''") + "'");
+            if (sz != null) totalSize = Long.parseLong(sz.trim());
+          } catch (Throwable ignored) { totalSize = 0L; }
+          adb.pullFile(path, out, totalSize, handleProgress, () -> lastProgressMs.set(System.currentTimeMillis()));
           top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_pull", "pull success pkg=" + pkg);
         }
       } catch (Throwable e) {
         top.saymzx.easycontrol.app.helper.AppLog.e("Easycontrol_pull", "pullApk failed: " + pkg, e);
+        error = describeError(e, null);
       } finally {
         finished.set(true);
         watchdog.interrupt();
@@ -331,8 +373,8 @@ public class AdbTools {
         } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
         if (adb != null) adb.close();
       }
-      final boolean result = ok;
-      AppData.uiHandler.post(() -> handle.run(result));
+      final String result = error;
+      AppData.uiHandler.post(() -> { if (handleResult != null) handleResult.run(result); });
     }).start();
   }
 }

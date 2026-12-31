@@ -91,15 +91,32 @@ public class UiProgressDialog {
   }
 
   public UiProgressDialog setProgress(int percent) {
+    return setProgress(percent, null);
+  }
+
+  public UiProgressDialog setProgress(int percent, CharSequence detail) {
+    int clamped = showProgressBar(percent);
+    b.progressText.setText(detail == null || detail.length() == 0 ? clamped + "%" : clamped + "% · " + detail);
+    return this;
+  }
+
+  /** 进度条保持百分比，但说明文字完全自定义（可多行，用于“正在安装中 + 手动授权提示”等状态）。 */
+  public UiProgressDialog setProgressMessage(int percent, CharSequence message) {
+    showProgressBar(percent);
+    b.progressText.setText(message);
+    return this;
+  }
+
+  private int showProgressBar(int percent) {
+    int clamped = Math.max(0, Math.min(100, percent));
     b.progressRingWell.setVisibility(View.GONE);
     b.progressRing.setVisibility(View.GONE);
     b.progressBar.setVisibility(View.VISIBLE);
     b.progressBar.setIndeterminate(false);
-    b.progressBar.setProgress(Math.max(0, Math.min(100, percent)));
+    b.progressBar.setProgress(clamped);
     applyTitleMargin();
     b.progressText.setGravity(Gravity.CENTER);
-    b.progressText.setText(percent + "%");
-    return this;
+    return clamped;
   }
 
   public void show() {

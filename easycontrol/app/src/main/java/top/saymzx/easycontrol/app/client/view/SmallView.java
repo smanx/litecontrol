@@ -740,6 +740,7 @@ public class SmallView extends ViewOutlineProvider {
     smallView.navHide.setBackground(UiTheme.rippleBorderless(UiTheme.color(ctx, R.color.ui_ripple_neutral)));
     smallView.launcherNavBar.setElevation(UiTheme.dp(ctx, 14f));
     smallView.launcherNavBar.setClipToOutline(true);
+    top.saymzx.easycontrol.app.ui.FrostedGlassDrawable.applyLegacyShadowFix(smallView.launcherNavBar);
     applySnavTheme();
 
     smallView.navHide.setOnClickListener(v -> { touchSnav(); collapseSnavToEdge(); });

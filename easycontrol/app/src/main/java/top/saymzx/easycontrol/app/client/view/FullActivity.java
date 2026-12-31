@@ -852,6 +852,7 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
     activityFullBinding.launcherNavBar.setBackground(fnavGlass);
     activityFullBinding.launcherNavBar.setElevation(UiTheme.dp(this, 12f));
     activityFullBinding.launcherNavBar.setClipToOutline(true);
+    top.saymzx.easycontrol.app.ui.FrostedGlassDrawable.applyLegacyShadowFix(activityFullBinding.launcherNavBar);
     top.saymzx.easycontrol.app.ui.NavEdgeHandleStyle.apply(this, activityFullBinding.navEdgeHandle);
     activityFullBinding.navEdgeHandle.setOnClickListener(v -> restoreFnavFromEdge());
     activityFullBinding.navEdgeHandle.setOnTouchListener(this::onFnavEdgeHandleTouch);

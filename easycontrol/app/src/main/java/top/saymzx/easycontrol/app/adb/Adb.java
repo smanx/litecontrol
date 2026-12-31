@@ -255,6 +255,19 @@ public class Adb {
   private static final java.nio.charset.Charset UTF8 = java.nio.charset.StandardCharsets.UTF_8;
 
   public void pushFile(InputStream file, String remotePath, MyInterface.MyFunctionInt handleProcess) throws Exception {
+    long total = measureInputLength(file);
+    MyInterface.MyFunctionProgress cb = null;
+    if (handleProcess != null) {
+      final int[] last = {-1};
+      cb = (current, all) -> {
+        int p = all > 0 ? (int) Math.min(100, current * 100L / all) : 100;
+        if (p != last[0]) { last[0] = p; handleProcess.run(p); }
+      };
+    }
+    pushFile(file, remotePath, total, cb);
+  }
+
+  public void pushFile(InputStream file, String remotePath, long totalLength, MyInterface.MyFunctionProgress handleProgress) throws Exception {
     BufferStream bufferStream = null;
     boolean ok = false;
     try {
@@ -270,8 +283,8 @@ public class Adb {
       int chunkSize = Math.max(1024, Math.min(64 * 1024, MAX_DATA - 128));
       byte[] byteArray = new byte[chunkSize];
       long hasSendLen = 0;
-      long allNeedSendLen = measureInputLength(file);
-      int lastProcess = 0;
+      long allNeedSendLen = totalLength > 0 ? totalLength : measureInputLength(file);
+      int lastPercent = -1;
       int sentChunks = 0;
       int consumedAcks = 0;
       int len = file.read(byteArray, 0, byteArray.length);
@@ -280,18 +293,23 @@ public class Adb {
         dataPacket.put(AdbProtocol.generateSyncHeader("DATA", len));
         dataPacket.put(byteArray, 0, len);
         dataPacket.flip();
-        bufferStream.write(dataPacket);
+        bufferStream.writeWithBackpressure(dataPacket, 4L * 1024L * 1024L);
         sentChunks++;
         hasSendLen += len;
-        int newProcess = allNeedSendLen > 0 ? (int) Math.min(100, (((double) hasSendLen / allNeedSendLen) * 100)) : 100;
-        if (newProcess != lastProcess) {
-          lastProcess = newProcess;
-          if (handleProcess != null) handleProcess.run(lastProcess);
+        if (handleProgress != null) {
+          if (allNeedSendLen > 0) {
+            int pct = (int) Math.min(100, hasSendLen * 100L / allNeedSendLen);
+            if (pct != lastPercent) { lastPercent = pct; handleProgress.run(hasSendLen, allNeedSendLen); }
+          } else if (lastPercent < 0 || hasSendLen % (256L * 1024L) < len) {
+            lastPercent = 0;
+            handleProgress.run(hasSendLen, -1L);
+          }
         }
         // 主动排空已到达的 OKAY/FAIL 回包，防止远端缓冲写满导致停等互锁，并及时发现空间不足/权限错误
         consumedAcks += drainPushResponses(bufferStream, false, 0L);
         len = file.read(byteArray, 0, byteArray.length);
       }
+      if (handleProgress != null) handleProgress.run(hasSendLen, allNeedSendLen > 0 ? allNeedSendLen : hasSendLen);
       // 传输完成，为了方便，文件日期定为2024.1.1 0:0
       bufferStream.write(AdbProtocol.generateSyncHeader("DONE", 1704038400));
       bufferStream.write(AdbProtocol.generateSyncHeader("QUIT", 0));
@@ -336,7 +354,12 @@ public class Adb {
         Thread.sleep(5L);
         continue;
       }
-      bs.readInto(header, 0, 8);
+      if (!bs.readBuffered(header, 0, 8)) {
+        if (bs.isClosed()) break;
+        if (!waitSome || System.currentTimeMillis() >= deadline) break;
+        Thread.sleep(5L);
+        continue;
+      }
       String id = new String(header, 0, 4, "UTF-8");
       int arg = (header[4] & 0xFF) | ((header[5] & 0xFF) << 8) | ((header[6] & 0xFF) << 16) | ((header[7] & 0xFF) << 24);
       if ("OKAY".equals(id)) {
@@ -364,7 +387,11 @@ public class Adb {
         continue;
       }
       int chunk = Math.min(avail, n - pos);
-      bs.readInto(out, pos, chunk);
+      if (!bs.readBuffered(out, pos, chunk)) {
+        if (bs.isClosed()) break;
+        Thread.sleep(5L);
+        continue;
+      }
       pos += chunk;
     }
     return new String(out, 0, pos, UTF8);
@@ -382,6 +409,16 @@ public class Adb {
   // onActivity：每收到一块 sync DATA 就回调，用于拉取看门狗/进度保活（不能只依赖每 MB 回调，
   // 否则慢速链路上第一 MB 耗时超过看门狗阈值会被误杀，表现为流量很低或刚起步就导出失败）。
   public void pullFile(String remotePath, java.io.OutputStream out, MyInterface.MyFunctionInt handleProcess, Runnable onActivity) throws Exception {
+    pullFileInternal(remotePath, out, -1L, null, handleProcess, onActivity);
+  }
+
+  public void pullFile(String remotePath, java.io.OutputStream out, long totalLength, MyInterface.MyFunctionProgress handleProgress, Runnable onActivity) throws Exception {
+    pullFileInternal(remotePath, out, totalLength, handleProgress, null, onActivity);
+  }
+
+  private void pullFileInternal(String remotePath, java.io.OutputStream out, long totalLength,
+                                MyInterface.MyFunctionProgress handleProgress, MyInterface.MyFunctionInt handleProcess,
+                                Runnable onActivity) throws Exception {
     BufferStream bufferStream = open("sync:", false, PULL_SYNC_HIGH_WATER);
     byte[] pathBytes = (remotePath + "\0").getBytes("UTF-8");
     ByteBuffer recvPacket = ByteBuffer.allocate(8 + pathBytes.length);
@@ -391,6 +428,8 @@ public class Adb {
     bufferStream.write(recvPacket);
     long total = 0;
     int lastProcess = 0;
+    int lastPercent = -1;
+    long lastReportedBytes = 0;
     // 复用头部/数据缓冲区，避免大文件分块拉取时每块都新分配 byte[]
     byte[] header = new byte[8];
     byte[] data = new byte[64 * 1024];
@@ -409,7 +448,15 @@ public class Adb {
         }
         total += size;
         if (onActivity != null) onActivity.run();
-        if (handleProcess != null && total > 0) {
+        if (handleProgress != null) {
+          if (totalLength > 0) {
+            int pct = (int) Math.min(100, total * 100L / totalLength);
+            if (pct != lastPercent) { lastPercent = pct; handleProgress.run(total, totalLength); }
+          } else if (total - lastReportedBytes >= 256L * 1024L) {
+            lastReportedBytes = total;
+            handleProgress.run(total, -1L);
+          }
+        } else if (handleProcess != null && total > 0) {
           int p = (int) (total / 1048576); // 每 MB 回调一次进度
           if (p != lastProcess) { lastProcess = p; handleProcess.run(p); }
         }
@@ -423,6 +470,7 @@ public class Adb {
         throw new java.io.IOException("unexpected adb sync reply in pull: " + id);
       }
     }
+    if (handleProgress != null) handleProgress.run(total, totalLength > 0 ? totalLength : total);
     out.flush();
     bufferStream.write(AdbProtocol.generateSyncHeader("QUIT", 0));
     bufferStream.close();

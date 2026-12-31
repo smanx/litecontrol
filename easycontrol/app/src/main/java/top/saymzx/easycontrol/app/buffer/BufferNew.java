@@ -83,6 +83,26 @@ public class BufferNew {
     }
   }
 
+  /** 只读取关闭前已入队的缓存字节（不抛 isClosed），用于读取远端关闭前发回的最后的 sync 响应。 */
+  public synchronized boolean readBuffered(byte[] dst, int offset, int len) {
+    if (len < 0 || sizeBytes.get() < len) return false;
+    int need = len;
+    int pos = offset;
+    while (need > 0) {
+      ByteBuffer chunk = dataQueue.pollFirst();
+      if (chunk == null) break;
+      int n = Math.min(chunk.remaining(), need);
+      if (n > 0) {
+        chunk.get(dst, pos, n);
+        pos += n;
+        need -= n;
+        sizeBytes.addAndGet(-n);
+      }
+      if (chunk.hasRemaining()) dataQueue.offerFirst(chunk);
+    }
+    return need == 0;
+  }
+
   // 零拷贝读取：若当前队首块剩余字节足够，直接返回共享底层数组的 slice，不再复制到新数组；
   // 跨块时才回退到拷贝拼接。视频帧走这条路可省掉一次 memcpy。
   public synchronized ByteBuffer readByteBuffer(int len, Runnable onProgress) throws InterruptedException, IOException {
