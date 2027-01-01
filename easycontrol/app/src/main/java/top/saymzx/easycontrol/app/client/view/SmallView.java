@@ -111,6 +111,7 @@ public class SmallView extends ViewOutlineProvider {
     if (launcherPanels != null) launcherPanels.setSessionUnavailable(versionTooLow);
   }  private boolean isShow = false;
   private boolean light = true;
+  private top.saymzx.easycontrol.app.client.tools.ScreenOffControlManager standaloneScreenOff;
   private PerfHud perfHud;
   private CastControlPanel controlPanel;
   private LauncherSmallPanels launcherPanels;
@@ -273,6 +274,7 @@ public class SmallView extends ViewOutlineProvider {
   // 会话就绪后原地挂载 Surface 与控制器（保留已显示的窗口与 APP 列表面板，不打断用户）
   private void attachClientController(ClientController cc) {
     if (cc == null || smallView == null) return;
+    stopStandaloneScreenOff();
     this.clientController = cc;
     this.isBootstrap = false;
     cc.attachExistingSmallView(this);
@@ -375,7 +377,15 @@ public class SmallView extends ViewOutlineProvider {
     hide();
   }
 
+  private void stopStandaloneScreenOff() {
+    if (standaloneScreenOff != null) {
+      try { standaloneScreenOff.stop(); } catch (Exception ignored) { }
+      standaloneScreenOff = null;
+    }
+  }
+
   public void hide() {
+    stopStandaloneScreenOff();
     snavDimmer.cancel();
     if (launcherPanels != null) launcherPanels.hide();
     if (device != null) removeBootstrapIfSame(device.uuid, this);
@@ -676,14 +686,30 @@ public class SmallView extends ViewOutlineProvider {
       }
 
       @Override public void onPower() {
+        top.saymzx.easycontrol.app.helper.LauncherDeviceStatus.Status st =
+          top.saymzx.easycontrol.app.helper.LauncherDeviceStatus.getCached(device != null ? device.getOriginUuid() : null);
+        Boolean targetOn = st != null ? !st.awake : null;
         if (clientController != null) clientController.handleAction("buttonPower", null, 0);
+        else top.saymzx.easycontrol.app.client.tools.ScreenOffControlManager.runShellOnce(device, "input keyevent 26");
+        if (launcherPanels != null) launcherPanels.onScreenControlToggled(targetOn);
         hideMenu();
       }
 
       @Override public void onToggleLight() {
         light = !light;
         controlPanel.setLightState(light, menuContext);
-        if (clientController != null) clientController.handleAction(light ? "buttonLight" : "buttonLightOff", null, 0);
+        if (clientController != null) {
+          clientController.handleAction(light ? "buttonLight" : "buttonLightOff", null, 0);
+        } else {
+          // 无会话列表小窗：复用熄屏 helper 常驻 off/awake 模式，保持每秒 userActivity 防 EMUI 10s 面板超时覆盖
+          if (standaloneScreenOff == null) {
+            standaloneScreenOff = new top.saymzx.easycontrol.app.client.tools.ScreenOffControlManager(device, light ? "awake" : "off");
+            standaloneScreenOff.start();
+          } else {
+            standaloneScreenOff.setPanelOff(!light);
+          }
+        }
+        if (launcherPanels != null) launcherPanels.onScreenControlToggled(light);
         hideMenu();
       }
 

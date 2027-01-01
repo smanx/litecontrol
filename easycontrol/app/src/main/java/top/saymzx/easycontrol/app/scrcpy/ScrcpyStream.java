@@ -340,7 +340,7 @@ public class ScrcpyStream {
           String holderKey = (device.launcherVdKey != null && !device.launcherVdKey.isEmpty())
             ? device.launcherVdKey : top.saymzx.easycontrol.app.scrcpy.VdHolderManager.LAUNCHER_VD_KEY;
           int vdId = top.saymzx.easycontrol.app.scrcpy.VdHolderManager.ensureResidentDisplay(
-            device, holderKey, rw, rh, dpi, packPath, idleMs, 0);
+            device, holderKey, rw, rh, dpi, packPath, idleMs, 0, true);
           // display_id 同时作为启动器命令行附加参数传给 server，供虚拟屏管理界面从 ps 识别当前被镜像的显示
           launcherExtraArg = "display_id=" + vdId;
           residentVdDisplayId = vdId;

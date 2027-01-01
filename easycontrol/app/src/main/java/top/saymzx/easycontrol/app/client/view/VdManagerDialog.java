@@ -117,6 +117,7 @@ public final class VdManagerDialog {
       }
       final List<VdItem> items = new ArrayList<>();
       final String data = out;
+      final java.util.Set<Integer> localBusyIds = VdHolderManager.queryLocalMirroredDisplayIds(dev);
       final Map<Integer, List<String>> appsByDisp = LauncherBridge.listAllVdTasksSync(dev);
       activity.runOnUiThread(() -> {
         if (sheet == null || !sheet.isShowing() || isClosed()) return;
@@ -159,6 +160,7 @@ public final class VdManagerDialog {
           Matcher m = Pattern.compile("display_id=(\\d+)").matcher(l);
           if (m.find()) mirroredIds.add(Integer.parseInt(m.group(1)));
         }
+        mirroredIds.addAll(localBusyIds);
         for (VdItem it : byId.values()) {
           it.mirrored = mirroredIds.contains(it.id);
           if (it.holderPkg != null) {
@@ -253,7 +255,18 @@ public final class VdManagerDialog {
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
         btnRow.setGravity(Gravity.CENTER_VERTICAL | Gravity.RIGHT);
         btnRow.setPadding(0, UiTheme.dp(activity, 8f), 0, 0);
-        TextView closeBtn = makeVdActionBtn(activity.getString(R.string.ui_vd_mgr_close));
+        if (!it.mirrored) {
+          TextView castBtn = makeVdActionBtn(activity.getString(R.string.ui_vd_mgr_use_cast), true);
+          castBtn.setOnClickListener(v -> {
+            try { if (sheet != null) sheet.dismiss(); } catch (Exception ignored) { }
+            top.saymzx.easycontrol.app.helper.DeviceListAdapter.launchDesktopCastOnVd(
+              activity, device, it.holderPkg, true);
+          });
+          LinearLayout.LayoutParams castLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, UiTheme.dp(activity, 32f));
+          castLp.rightMargin = UiTheme.dp(activity, 8f);
+          btnRow.addView(castBtn, castLp);
+        }
+        TextView closeBtn = makeVdActionBtn(activity.getString(R.string.ui_vd_mgr_close), false);
         closeBtn.setOnClickListener(v -> confirmCloseVd(it));
         btnRow.addView(closeBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, UiTheme.dp(activity, 32f)));
         card.addView(btnRow);
@@ -268,14 +281,15 @@ public final class VdManagerDialog {
     }
   }
 
-  private TextView makeVdActionBtn(String text) {
+  private TextView makeVdActionBtn(String text, boolean primary) {
     TextView b = new TextView(activity);
     b.setText(text);
     b.setTextSize(11.5f);
     b.setGravity(Gravity.CENTER);
     b.setSingleLine(true);
-    b.setTextColor(UiTheme.textSecondary(activity));
-    b.setBackground(UiTheme.ripple(UiTheme.surfaceSubtle(activity), UiTheme.dp(activity, 16f),
+    b.setTextColor(primary ? UiTheme.primaryText(activity) : UiTheme.textSecondary(activity));
+    int bg = primary ? UiTheme.primarySoft(activity) : UiTheme.surfaceSubtle(activity);
+    b.setBackground(UiTheme.ripple(bg, UiTheme.dp(activity, 16f),
       UiTheme.color(activity, R.color.ui_ripple_neutral)));
     b.setPadding(UiTheme.dp(activity, 14f), 0, UiTheme.dp(activity, 14f), 0);
     return b;

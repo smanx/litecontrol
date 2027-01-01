@@ -73,6 +73,7 @@ public final class LauncherDeviceStatus {
           + "echo __I3__; service call batteryproperties 3 i32 2 2>/dev/null; "
           + "echo __P__; dumpsys power | grep -m 1 'mWakefulness='; "
           + "echo __D__; dumpsys display | grep -m 1 'Display State='; "
+          + "echo __S__; dumpsys SurfaceFlinger | grep -m 1 -E 'powerMode='; "
           + "echo __C__; top -n 1 2>/dev/null | grep -m1 -E '%cpu|CPU:'";
         String out = adb.runAdbCmd(cmd);
         if (out != null) {
@@ -95,7 +96,8 @@ public final class LauncherDeviceStatus {
     String iPart = section(out, "__I__", "__I3__");
     String i3Part = section(out, "__I3__", "__P__");
     String pPart = section(out, "__P__", "__D__");
-    String dPart = section(out, "__D__", "__C__");
+    String dPart = section(out, "__D__", "__S__");
+    String sPart = section(out, "__S__", "__C__");
     String cPart = section(out, "__C__", null);
 
     // 电池
@@ -146,14 +148,29 @@ public final class LauncherDeviceStatus {
       if (w >= 0.05 && w < 300) s.batteryPowerW = (float) w; // 只有非零且不为微小噪声的有效读数才显示
     }
 
-    // 物理背光亮灭：优先轻量的 Display State（ColorOS 熄背光后 mWakefulness 可能仍 Awake），缺失时回退 mWakefulness
+    // 物理背光亮灭：熄背光走 SurfaceControl.setDisplayPowerMode 时 EMUI 的 mWakefulness/Display State 仍为 Awake/ON，
+    // 真实面板开关只在 SurfaceFlinger powerMode（EMUI 为 2/0，ColorOS 为 On/Off）里体现，需一并纳入判断。
+    boolean baseAwake;
     if (dPart.contains("Display State=") && (dPart.contains("Display State=ON") || dPart.contains("Display State=OFF"))) {
-      s.awake = dPart.contains("Display State=ON");
+      baseAwake = dPart.contains("Display State=ON");
     } else {
-      s.awake = pPart.contains("mWakefulness=Awake");
+      baseAwake = pPart.contains("mWakefulness=Awake");
     }
+    Boolean panelOn = parseSfPanelPower(sPart);
+    s.awake = panelOn != null ? (panelOn && baseAwake) : baseAwake;
     s.cpuUsagePct = parseCpuUsagePct(cPart);
     return s;
+  }
+
+  /** 解析 SurfaceFlinger 的 powerMode 字段：2/On 为亮，0/Off 为灭，未匹配返回 null。 */
+  static Boolean parseSfPanelPower(String sPart) {
+    if (sPart == null) return null;
+    Matcher m = Pattern.compile("powerMode=(\\w+)").matcher(sPart);
+    if (!m.find()) return null;
+    String v = m.group(1);
+    if ("2".equals(v) || "On".equalsIgnoreCase(v)) return Boolean.TRUE;
+    if ("0".equals(v) || "Off".equalsIgnoreCase(v)) return Boolean.FALSE;
+    return null;
   }
 
   /** 解析 top -n 1 的汇总行：新 toybox 输出「800%cpu ... 589%idle」，旧版输出「CPU: ... 80% idle」。 */

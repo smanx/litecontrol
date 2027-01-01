@@ -123,11 +123,27 @@ public final class ScreenOffControlManager {
     setMode(panelOff ? "off" : "awake");
   }
 
+  /** 无投屏会话时通过独立 ADB 执行一次性 shell 命令（如电源键 input keyevent 26）。 */
+  public static void runShellOnce(Device device, String shellCmd) {
+    if (device == null || shellCmd == null) return;
+    final Device dev = device;
+    new Thread(() -> {
+      Adb adb = null;
+      try {
+        adb = AdbTools.newAdb(dev);
+        adb.runAdbCmd(shellCmd);
+      } catch (Throwable t) {
+        top.saymzx.easycontrol.app.helper.AppLog.w("Easycontrol_keepoff", "standalone shell failed: " + t);
+      } finally {
+        if (adb != null) try { adb.close(); } catch (Exception ignored) { }
+      }
+    }, "lc-standalone-shell").start();
+  }
+
   public void setMode(String newMode) {
     if (newMode == null) return;
-    boolean changed = !newMode.equals(mode);
     mode = newMode;
-    if (!changed && newMode.equals("awake")) return;
+    // 不跳过重发的 awake：外部电源键/超时休眠可能已改变面板状态，重复点「开启背光」必须再次下发点亮指令
     synchronized (lock) {
       try {
         if (shell != null && !stopped) {

@@ -360,7 +360,7 @@ public class SetActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
         recreate();
       }));
     avCard.addRow(langRow);
-    UiSections.addSection(container, avCard, R.drawable.ui_ic_chart, getString(R.string.ui_section_av_experience));
+    UiSections.addSection(container, avCard, R.drawable.ui_ic_volume, getString(R.string.ui_section_av_experience));
 
     // ===== 3. 性能信息 HUD（内嵌实时预览） =====
     UiCardGroup hud = new UiCardGroup(this);
@@ -526,7 +526,7 @@ public class SetActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
       }
     });
     logCard.addRow(logSizeRow);
-    UiSections.addSection(container, logCard, R.drawable.ui_ic_info, getString(R.string.ui_log_section));
+    UiSections.addSection(container, logCard, R.drawable.ui_ic_log, getString(R.string.ui_log_section));
 
     // ===== 关于 =====
     UiCardGroup about = new UiCardGroup(this);

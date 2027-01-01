@@ -90,8 +90,8 @@ public class RemoteLauncherActivity extends LcActivity {
   private top.saymzx.easycontrol.app.ui.FrostedGlassDrawable navGlass;
   private boolean launcherHudPosed = false;
   private top.saymzx.easycontrol.app.client.view.BatteryNumView batteryStatusIcon;
-  private TextView recentsCpuView;
   private android.widget.ImageView screenStatusIcon;
+  private TextView recentsCpuView;
   private top.saymzx.easycontrol.app.ui.UiBottomSheetDialog exitCastDialog;
   private boolean statusLoopStarted = false;
   private boolean activityResumed = false;
@@ -296,6 +296,16 @@ public class RemoteLauncherActivity extends LcActivity {
     b.launcherHeaderRow.setGravity(Gravity.CENTER_VERTICAL | Gravity.CENTER_HORIZONTAL);
     b.launcherHeaderRow.setPadding(UiTheme.dp(this, 8f), UiTheme.dp(this, 2f),
       UiTheme.dp(this, 8f), UiTheme.dp(this, 2f));
+    // 重排为：亮屏/息屏图标（左）+ 电池（中）+ 搜索（右），刷新按钮已移除
+    b.launcherHeaderRow.removeView(b.launcherSearchBtn);
+    b.launcherHeaderRow.removeView(b.deviceStatusBar);
+    android.widget.LinearLayout.LayoutParams statusLp = new android.widget.LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    b.launcherHeaderRow.addView(b.deviceStatusBar, statusLp);
+    b.launcherSearchBtn.setPadding(UiTheme.dp(this, 6f), UiTheme.dp(this, 6f), UiTheme.dp(this, 6f), UiTheme.dp(this, 6f));
+    b.launcherSearchBtn.setImageTintList(android.content.res.ColorStateList.valueOf(UiTheme.color(this, R.color.ui_text_secondary)));
+    b.launcherHeaderRow.addView(b.launcherSearchBtn, new android.widget.LinearLayout.LayoutParams(
+      UiTheme.dp(this, 36f), UiTheme.dp(this, 36f)));
     top.saymzx.easycontrol.app.ui.FrostedGlassDrawable headerGlass =
       new top.saymzx.easycontrol.app.ui.FrostedGlassDrawable(this, UiTheme.dp(this, 20f));
     headerGlass.setDark(UiTheme.isAppNight(this));
@@ -334,17 +344,6 @@ public class RemoteLauncherActivity extends LcActivity {
     b.appLayer.setVisibility(View.VISIBLE);
     b.appLayer.setAlpha(1f);
     b.desktopLayer.bringToFront();
-    b.refreshAppsBtn.setColorFilter(UiTheme.primaryText(this));
-    b.refreshAppsBtn.setBackground(UiTheme.rippleBorderless(UiTheme.color(this, R.color.ui_ripple_neutral)));
-    b.refreshAppsBtn.setOnClickListener(v -> {
-      if (appsRefreshing) return; // 旋转刷新期间不可重复点击
-      startAppsRefreshSpin();
-      loadAppsAndIcons(true);
-      if (device != null) LauncherBridge.listVdTasks(device, resolveVdDisplayId(), tasks -> {
-        // 手动刷新时顺带把任务卡片与远端存活任务对齐
-        if (!isFinishing()) rebuildRecentCardsFromRemote(tasks, true);
-      });
-    });
 
     // 顶部搜索按钮：点击后隐藏标题行、展开全宽搜索栏并聚焦输入，实时筛选下方应用
     b.launcherSearchBtn.setBackground(UiTheme.rippleBorderless(UiTheme.color(this, R.color.ui_ripple_neutral)));
@@ -698,53 +697,6 @@ public class RemoteLauncherActivity extends LcActivity {
 
   private interface AppsRender { void run(List<LauncherBridge.AppItem> apps, boolean kickAfter); }
 
-  private volatile boolean appsRefreshing = false;
-  private android.animation.ObjectAnimator refreshBtnAnimator = null;
-  private final Runnable stopRefreshSpinTimeoutTask = new Runnable() {
-    @Override public void run() { stopAppsRefreshSpin(); }
-  };
-
-  // 手动刷新开始：按钮绕中心匀速持续旋转且禁用点击，并设 10s 兜底超时防卡死
-  private long refreshSpinStartAtMs = 0L;
-  private void startAppsRefreshSpin() {
-    if (appsRefreshing || b == null || b.refreshAppsBtn == null) return;
-    appsRefreshing = true;
-    refreshSpinStartAtMs = System.currentTimeMillis();
-    top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_launcher", "refresh spin START enabled=false");
-    b.refreshAppsBtn.setEnabled(false);
-    b.refreshAppsBtn.setClickable(false);
-    b.refreshAppsBtn.setPivotX(b.refreshAppsBtn.getWidth() / 2f);
-    b.refreshAppsBtn.setPivotY(b.refreshAppsBtn.getHeight() / 2f);
-    try {
-      if (refreshBtnAnimator != null) refreshBtnAnimator.cancel();
-      android.animation.ObjectAnimator anim = android.animation.ObjectAnimator.ofFloat(b.refreshAppsBtn, "rotation", 0f, 360f);
-      anim.setDuration(850L);
-      anim.setInterpolator(new android.view.animation.LinearInterpolator());
-      anim.setRepeatCount(android.animation.ValueAnimator.INFINITE);
-      anim.start();
-      refreshBtnAnimator = anim;
-    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
-    mainHandler.removeCallbacks(stopRefreshSpinTimeoutTask);
-    mainHandler.postDelayed(stopRefreshSpinTimeoutTask, 10000L);
-  }
-
-  // 刷新完成/失败/超时统一入口：停止旋转并复位角度、恢复可点击
-  private void stopAppsRefreshSpin() {
-    if (!appsRefreshing && refreshBtnAnimator == null) return;
-    if (appsRefreshing) top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_launcher", "refresh spin STOP enabled=true elapsed=" + (System.currentTimeMillis() - refreshSpinStartAtMs) + "ms");
-    mainHandler.removeCallbacks(stopRefreshSpinTimeoutTask);
-    if (refreshBtnAnimator != null) {
-      try { refreshBtnAnimator.cancel(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
-      refreshBtnAnimator = null;
-    }
-    appsRefreshing = false;
-    if (b != null && b.refreshAppsBtn != null) {
-      b.refreshAppsBtn.setRotation(0f);
-      b.refreshAppsBtn.setEnabled(true);
-      b.refreshAppsBtn.setClickable(true);
-    }
-  }
-
   private void loadAppsAndIcons(boolean forceRefresh) {
     if (device == null) return;
     List<LauncherBridge.AppItem> cached = LauncherBridge.getCachedApps(device.getOriginUuid());
@@ -807,7 +759,6 @@ public class RemoteLauncherActivity extends LcActivity {
         appAdapter.notifyDataSetChanged();
       });
       if (kickAfter) kickDeviceStatusAndSdkNow();
-      if (forceRefresh || appsRefreshing) stopAppsRefreshSpin();
     };
     final boolean hadCacheAtStart = LauncherBridge.hasAnyCachedApps(device.getOriginUuid());
     LauncherBridge.loadLauncherApps(device, forceRefresh,
@@ -817,7 +768,6 @@ public class RemoteLauncherActivity extends LcActivity {
       (apps, changed) -> {
         if (changed && !apps.isEmpty()) firstRender.run(apps, false);
         kickDeviceStatusAndSdkNow();
-        stopAppsRefreshSpin();
       });
   }
 
@@ -1491,32 +1441,40 @@ public class RemoteLauncherActivity extends LcActivity {
     b.deviceStatusBar.removeAllViews();
     android.content.res.ColorStateList subTint = android.content.res.ColorStateList.valueOf(UiTheme.color(this, R.color.ui_text_secondary));
 
-    batteryStatusIcon = new top.saymzx.easycontrol.app.client.view.BatteryNumView(this);
-    batteryStatusIcon.setOnClickListener(v -> showDeviceInfoDialog());
-    LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, UiTheme.dp(this, 30f));
-    bLp.leftMargin = UiTheme.dp(this, 2f);
-    b.deviceStatusBar.addView(batteryStatusIcon, bLp);
-
     screenStatusIcon = new android.widget.ImageView(this);
     screenStatusIcon.setImageResource(R.drawable.ui_ic_sun);
     screenStatusIcon.setImageTintList(subTint);
-    screenStatusIcon.setPadding(UiTheme.dp(this, 5f), UiTheme.dp(this, 5f), UiTheme.dp(this, 5f), UiTheme.dp(this, 5f));
+    screenStatusIcon.setPadding(UiTheme.dp(this, 6f), UiTheme.dp(this, 6f), UiTheme.dp(this, 6f), UiTheme.dp(this, 6f));
     screenStatusIcon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
     screenStatusIcon.setBackground(UiTheme.rippleBorderless(UiTheme.color(this, R.color.ui_ripple_neutral)));
     screenStatusIcon.setOnClickListener(v -> showDeviceInfoDialog());
-    LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(UiTheme.dp(this, 32f), UiTheme.dp(this, 30f));
-    sLp.leftMargin = UiTheme.dp(this, 2f);
-    b.deviceStatusBar.addView(screenStatusIcon, sLp);
+    b.deviceStatusBar.setGravity(Gravity.CENTER_VERTICAL);
+    b.deviceStatusBar.addView(screenStatusIcon, new LinearLayout.LayoutParams(UiTheme.dp(this, 36f), UiTheme.dp(this, 36f)));
+
+    // 电池放在固定紧凑槽位内居中：两侧图标离电池更近且左右对称；功率文字撑宽电池时不推挤邻位也不裁切
+    android.widget.FrameLayout batSlot = new android.widget.FrameLayout(this);
+    batSlot.setClipChildren(false);
+    batSlot.setClipToPadding(false);
+    batteryStatusIcon = new top.saymzx.easycontrol.app.client.view.BatteryNumView(this);
+    batteryStatusIcon.setOnClickListener(v -> showDeviceInfoDialog());
+    batSlot.addView(batteryStatusIcon, new android.widget.FrameLayout.LayoutParams(
+      ViewGroup.LayoutParams.WRAP_CONTENT, UiTheme.dp(this, 30f), Gravity.CENTER));
+    b.deviceStatusBar.addView(batSlot, new LinearLayout.LayoutParams(UiTheme.dp(this, 50f), UiTheme.dp(this, 36f)));
 
     if (device != null) applyDeviceStatus(top.saymzx.easycontrol.app.helper.LauncherDeviceStatus.getCached(device.getOriginUuid()));
   }
 
+  private top.saymzx.easycontrol.app.client.tools.ScreenOffControlManager standaloneScreenOff;
+
   private void applyDeviceStatus(top.saymzx.easycontrol.app.helper.LauncherDeviceStatus.Status s) {
     if (b == null || batteryStatusIcon == null || screenStatusIcon == null || s == null) return;
+    // s.awake 已综合 SurfaceFlinger 面板 powerMode 与框架唤醒态，熄背光/休眠后均准确，可直接同步菜单背光文案
     menuLightOn = s.awake;
     if (launcherPanel != null) launcherPanel.setLightState(menuLightOn, this);
     batteryStatusIcon.setState(s.batteryPct, s.charging || s.fullOnPlug, s.batteryPowerW);
     batteryStatusIcon.setContentDescription(top.saymzx.easycontrol.app.helper.LauncherDeviceStatus.batteryLabel(this, s));
+    screenStatusIcon.setImageResource(s.awake ? R.drawable.ui_ic_sun : R.drawable.ui_ic_moon);
+    screenStatusIcon.setContentDescription(getString(s.awake ? R.string.ui_dev_st_awake : R.string.ui_dev_st_asleep));
     if (recentsCpuView != null) {
       if (s.cpuUsagePct >= 0) {
         recentsCpuView.setText(getString(R.string.ui_dev_st_cpu_fmt, s.cpuUsagePct));
@@ -1526,8 +1484,6 @@ public class RemoteLauncherActivity extends LcActivity {
         recentsCpuView.setVisibility(View.GONE);
       }
     }
-    screenStatusIcon.setImageResource(s.awake ? R.drawable.ui_ic_sun : R.drawable.ui_ic_moon);
-    screenStatusIcon.setContentDescription(getString(s.awake ? R.string.ui_dev_st_awake : R.string.ui_dev_st_asleep));
   }
 
   // 桌面投屏接入性能信息 HUD：挂在根容器最上层（遵循全局 HUD 开关/指标/横竖样式），默认右上角刷新键下方不遮标题
@@ -2113,13 +2069,38 @@ public class RemoteLauncherActivity extends LcActivity {
         if (launcherPanel != null) launcherPanel.setNavBarState(true, RemoteLauncherActivity.this);
       }
       @Override public void onPower() {
-        if (clientController != null) clientController.handleAction("buttonPower", null, 0);
+        if (clientController != null) {
+          clientController.handleAction("buttonPower", null, 0);
+        } else {
+          top.saymzx.easycontrol.app.client.tools.ScreenOffControlManager.runShellOnce(device, "input keyevent 26");
+        }
+        if (screenStatusIcon != null) {
+          top.saymzx.easycontrol.app.helper.LauncherDeviceStatus.Status st =
+            top.saymzx.easycontrol.app.helper.LauncherDeviceStatus.getCached(device.getOriginUuid());
+          boolean next = st == null || !st.awake;
+          screenStatusIcon.setImageResource(next ? R.drawable.ui_ic_sun : R.drawable.ui_ic_moon);
+        }
+        mainHandler.postDelayed(RemoteLauncherActivity.this::refreshDeviceStatus, 1600L);
         dismissMenuPopup();
       }
       @Override public void onToggleLight() {
         menuLightOn = !menuLightOn;
-        if (clientController != null) clientController.handleAction(menuLightOn ? "buttonLight" : "buttonLightOff", null, 0);
+        if (clientController != null) {
+          clientController.handleAction(menuLightOn ? "buttonLight" : "buttonLightOff", null, 0);
+        } else {
+          if (standaloneScreenOff == null) {
+            standaloneScreenOff = new top.saymzx.easycontrol.app.client.tools.ScreenOffControlManager(device, menuLightOn ? "awake" : "off");
+            standaloneScreenOff.start();
+          } else {
+            standaloneScreenOff.setPanelOff(!menuLightOn);
+          }
+        }
         if (launcherPanel != null) launcherPanel.setLightState(menuLightOn, RemoteLauncherActivity.this);
+        if (screenStatusIcon != null) {
+          screenStatusIcon.setImageResource(menuLightOn ? R.drawable.ui_ic_sun : R.drawable.ui_ic_moon);
+          screenStatusIcon.setContentDescription(getString(menuLightOn ? R.string.ui_dev_st_awake : R.string.ui_dev_st_asleep));
+        }
+        mainHandler.postDelayed(RemoteLauncherActivity.this::refreshDeviceStatus, 1600L);
       }
       @Override public void onNavBack() {
         dismissMenuPopup();
@@ -2451,10 +2432,9 @@ public class RemoteLauncherActivity extends LcActivity {
 
   @Override
   protected void onDestroy() {
+    if (standaloneScreenOff != null) { try { standaloneScreenOff.stop(); } catch (Exception ignored) { } standaloneScreenOff = null; }
     if (clientController != null) clientController.setVideoSizeListener(null);
     dismissSwitchCoverNow();
-    if (refreshBtnAnimator != null) { try { refreshBtnAnimator.cancel(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); } refreshBtnAnimator = null; }
-    appsRefreshing = false;
     if (perfHud != null) {
       if (clientController != null) clientController.unregisterPerfHud(perfHud);
       try { perfHud.detach(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }

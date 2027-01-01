@@ -370,7 +370,7 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
     openDesktopCast(device);
   }
 
-  /** 桌面投屏入口：进入单块共享虚拟屏的本地启动器桌面模式（RemoteLauncherActivity）。 */
+  /** 桌面投屏入口：优先恢复已有桌面会话；新建会话时优先接管一块空闲扩展屏，没有空闲再新建扩展屏。 */
   private void openDesktopCast(Device device) {
     Device fresh = AppData.dbHelper.getByUUID(device.uuid);
     boolean openFull = fresh != null ? fresh.changeToFullOnConnect : device.changeToFullOnConnect;
@@ -385,18 +385,49 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
         existingCc.handleAction("changeToFull", null, 0);
         return;
       }
-      Intent intent = new Intent(activity, RemoteLauncherActivity.class);
-      intent.putExtra("uuid", device.uuid);
-      activity.startActivity(intent);
-      return;
-    }
-
-    // 配置未开启全屏启动：直接以小窗形态打开桌面投屏；但不支持虚拟屏（Android < 10）时也要直接进入 APP 列表
-    if (existingCc != null) {
+    } else if (existingCc != null) {
       existingCc.handleAction("changeToSmall", null, 0);
       return;
     }
-    openDesktopCastInSmallWindow(device, null);
+    openDesktopCastPreferIdleVd(device);
+  }
+
+  // 新建桌面投屏会话前查询空闲的 holder 驻留扩展屏：有空闲则传入其 holderKey 直接复用，否则生成新 key 新建扩展屏
+  private void openDesktopCastPreferIdleVd(Device device) {
+    UiProgressDialog loading = new UiProgressDialog(activity, activity.getString(R.string.loading_text))
+      .setIndeterminate(activity.getString(R.string.ui_vd_mgr_loading));
+    loading.show();
+    final Device dev = device;
+    new Thread(() -> {
+      String idleKey = top.saymzx.easycontrol.app.scrcpy.VdHolderManager.findIdleHolderKey(dev);
+      AppData.uiHandler.post(() -> {
+        try { loading.dismiss(); } catch (Exception ignored) { }
+        if (activity.isFinishing() || (android.os.Build.VERSION.SDK_INT >= 17 && activity.isDestroyed())) return;
+        String chosenKey = idleKey != null && !idleKey.isEmpty() ? idleKey
+          : top.saymzx.easycontrol.app.scrcpy.VdHolderManager.LAUNCHER_VD_KEY
+            + "_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        launchDesktopCastOnVd(activity, dev, chosenKey, false);
+      });
+    }, "lc-pick-idle-vd").start();
+  }
+
+  /**
+   * 指定 holder 驻留扩展屏（holderKey）直接开始桌面投屏；供扩展屏管理「开始桌面投屏」与首页空闲复用共用。
+   * forceNewSession=true 时不复用本机已有桌面会话，强制在指定屏上新建独立会话。
+   */
+  public static void launchDesktopCastOnVd(Activity activity, Device device, String launcherVdKey, boolean forceNewSession) {
+    if (activity == null || device == null) return;
+    Device fresh = AppData.dbHelper.getByUUID(device.uuid);
+    boolean openFull = fresh != null ? fresh.changeToFullOnConnect : device.changeToFullOnConnect;
+    if (openFull) {
+      Intent intent = new Intent(activity, RemoteLauncherActivity.class);
+      intent.putExtra("uuid", device.uuid);
+      if (forceNewSession) intent.putExtra("forceNewSession", true);
+      if (launcherVdKey != null && !launcherVdKey.isEmpty()) intent.putExtra("launcherVdKey", launcherVdKey);
+      activity.startActivity(intent);
+      return;
+    }
+    launchDesktopCastSmall(activity, device, launcherVdKey);
   }
 
   /** 强制新建一个全新的桌面投屏会话（不恢复已有会话/窗口形态），供三点菜单「新建桌面投屏」使用。 */
@@ -419,16 +450,20 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
   // 小窗形态桌面投屏：Android < 10（SDK < 29）不支持扩展屏输入与画面，直接进本地列表小窗且不创建虚拟屏会话。
   // SDK 缓存未命中时先异步查一次 SDK 再决定是否建会话，避免低版本首点误入虚拟屏流程卡死。
   private void openDesktopCastInSmallWindow(Device device, String launcherVdKey) {
+    launchDesktopCastSmall(activity, device, launcherVdKey);
+  }
+
+  private static void launchDesktopCastSmall(Activity activity, Device device, String launcherVdKey) {
     Integer cachedSdk = LauncherBridge.getCachedRemoteSdk(device);
     if (cachedSdk != null) {
-      startDesktopCastSmallInternal(device, launcherVdKey, cachedSdk > 0 && cachedSdk < 29);
+      startDesktopCastSmallInternal(activity, device, launcherVdKey, cachedSdk > 0 && cachedSdk < 29);
       return;
     }
     LauncherBridge.queryRemoteSdk(device, sdk ->
-      startDesktopCastSmallInternal(device, launcherVdKey, sdk > 0 && sdk < 29));
+      startDesktopCastSmallInternal(activity, device, launcherVdKey, sdk > 0 && sdk < 29));
   }
 
-  private void startDesktopCastSmallInternal(Device device, String launcherVdKey, boolean lowSdk) {
+  private static void startDesktopCastSmallInternal(Activity activity, Device device, String launcherVdKey, boolean lowSdk) {
     Device d = device.clone(UUID.randomUUID().toString());
     d.ephemeral = true;
     d.castMode = CastMode.EXTEND;

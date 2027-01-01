@@ -1,9 +1,8 @@
 /*
  * 独立常驻入口：由 app_process 以 shell(uid 2000) 身份运行，协助投屏会话管理物理背光与防 Doze。
  * 模式通过 stdin 按行下发（由客户端每 3 秒写一次 ping 心跳保活）：
- *   off   -> 释放唤醒锁并关一次面板背光，随后仅刷 userActivity(0) 防 Doze，绝不周期性强压面板
- *   awake -> 主动 wakeUp + 点亮物理面板 + 每秒刷 userActivity 防 ColorOS WindowManager 10s 超时覆盖，
- *            保持屏幕正常亮屏不再被自动熄掉
+ *   off   -> 关一次物理面板 powerMode（SurfaceFlinger，保持 layerStack 与投屏画面不断流），随后刷 userActivity 防 Doze
+ *   awake -> 点亮物理面板：原生休眠先 wakeUp；EMUI 熄背光态走原生 goToSleep/wakeUp 循环触发 DPC 重拉背光；其余直接开 SF powerMode
  * stdin 心跳超过 20 秒未收到（如主控被强杀残留孤儿）或 EOF 立即退出。
  */
 package top.saymzx.easycontrol.server.helper;
@@ -22,12 +21,17 @@ public final class ScreenOffControlHelper {
   private static volatile String mode = "off";
   private static volatile int modeSeq = 0;
   private static volatile long lastStdinAt = System.currentTimeMillis();
-
+  private static volatile Thread mainThread;
+  private static volatile boolean panelOffApplied = false;
 
   private Object powerService;
   private Method userActivityMethod;
   private Method userActivityMethodOld;
   private Method wakeUpMethod;
+  private Method wakeUpMethodOld;
+  private Method isInteractiveMethod;
+  private Method goToSleepMethod;
+  private static Boolean emuiRom;
 
   public static void main(String[] args) {
     try {
@@ -36,11 +40,12 @@ public final class ScreenOffControlHelper {
       vm.getMethod("setHiddenApiExemptions", String[].class).invoke(rt, (Object) new String[]{"L"});
     } catch (Throwable ignored) {}
 
-    if (args != null && args.length >= 1 && "awake".equals(args[0])) mode = "awake";
-    lastStdinAt = System.currentTimeMillis();
-
     final ScreenOffControlHelper self = new ScreenOffControlHelper();
     self.initReflections();
+
+    if (args != null && args.length >= 1 && "awake".equals(args[0])) mode = args[0];
+    lastStdinAt = System.currentTimeMillis();
+    mainThread = Thread.currentThread();
 
     Thread stdinThread = new Thread(() -> {
       try {
@@ -52,11 +57,15 @@ public final class ScreenOffControlHelper {
           if ("off".equals(cmd) || "awake".equals(cmd)) {
             mode = cmd;
             modeSeq++;
+            Thread mt = mainThread;
+            if (mt != null) mt.interrupt(); // 立即唤醒主循环，免去最长 1s 轮询延迟
           }
         }
       } catch (Throwable ignored) {
       } finally {
         running = false;
+        Thread mt = mainThread;
+        if (mt != null) mt.interrupt();
       }
     }, "keepoff-stdin");
     stdinThread.setDaemon(true);
@@ -64,28 +73,28 @@ public final class ScreenOffControlHelper {
 
     int lastSeq = -1;
     while (running) {
-        // 心跳看门狗：20s 无任何 stdin 数据（客户端消失且 adbd 未关闭管道）则自退出，杜绝孤儿 helper 残留控屏
-        if (System.currentTimeMillis() - lastStdinAt > 20000L) break;
-        try {
-          if (modeSeq != lastSeq) {
-            lastSeq = modeSeq;
-            if ("awake".equals(mode)) {
-              self.wakeUpNow();
-              Thread.sleep(120L);
-              if (!running) break;
-              self.setPanelPower(true);
-            } else {
-              self.setPanelPower(false);
-            }
+      Thread.interrupted(); // 清掉上一轮 stdin 唤醒遗留的中断标志，避免后续 sleep 立刻抛异常
+      // 心跳看门狗：20s 无任何 stdin 数据（客户端消失且 adbd 未关闭管道）则自退出，杜绝孤儿 helper 残留控屏
+      if (System.currentTimeMillis() - lastStdinAt > 20000L) break;
+      try {
+        if (modeSeq != lastSeq) {
+          lastSeq = modeSeq;
+          if ("awake".equals(mode)) {
+            self.turnPanelOnNow();
+            if (!running) break;
+          } else {
+            self.setPanelPower(false);
+            panelOffApplied = true;
           }
-          self.userActivity0();
-        } catch (Throwable ignored) {
         }
-        try {
-          Thread.sleep(1000L);
-        } catch (InterruptedException ignored) {
-          break;
-        }
+        self.userActivity0();
+      } catch (Throwable ignored) {
+      }
+      try {
+        Thread.sleep(1000L);
+      } catch (InterruptedException interrupted) {
+        if (!running) break;
+      }
     }
   }
 
@@ -103,8 +112,14 @@ public final class ScreenOffControlHelper {
         if ("userActivity".equals(n)) {
           if (m.getParameterTypes().length == 4) userActivityMethod = m;
           else if (m.getParameterTypes().length == 3) userActivityMethodOld = m;
-        } else if ("wakeUp".equals(n) && m.getParameterTypes().length == 4) {
-          wakeUpMethod = m;
+        } else if ("wakeUp".equals(n)) {
+          // Android 10+ 为 4 参数 (long,int,String,String)，Android 8/9 为 3 参数 (long,String,String)
+          if (m.getParameterTypes().length == 4) wakeUpMethod = m;
+          else if (m.getParameterTypes().length == 3 && m.getParameterTypes()[0] == long.class) wakeUpMethodOld = m;
+        } else if ("isInteractive".equals(n) && m.getParameterTypes().length == 0) {
+          isInteractiveMethod = m;
+        } else if ("goToSleep".equals(n) && m.getParameterTypes().length >= 3 && m.getParameterTypes()[0] == long.class) {
+          goToSleepMethod = m;
         }
       }
     } catch (Throwable ignored) {}
@@ -132,10 +147,75 @@ public final class ScreenOffControlHelper {
     } catch (Throwable ignored) {}
   }
 
+  private boolean isInteractiveNow() {
+    try {
+      if (isInteractiveMethod != null) return Boolean.TRUE.equals(isInteractiveMethod.invoke(powerService));
+    } catch (Throwable ignored) {}
+    return false;
+  }
+
+  private void turnPanelOnNow() {
+    try {
+      boolean interactive = isInteractiveNow();
+      userActivity0();
+      if (!interactive) {
+        // 已处于原生休眠（mWakefulness=Asleep）：wakeUp 本身会完整恢复系统背光
+        wakeUpNow();
+        try { Thread.sleep(200L); } catch (InterruptedException ignored) {}
+        setPanelPower(true);
+      } else if (panelOffApplied && isEmuiRom()) {
+        // EMUI 熄背光只关了 SF 面板，DPC 的 ScreenState 仍停在 ON；单纯恢复 powerMode 不会重启背光电流。
+        // 走一次原生 goToSleep -> wakeUp 让 DisplayPowerController 完整执行 ScreenState 1->0->1 与背光动画拉起。
+        goToSleepNow();
+        try { Thread.sleep(550L); } catch (InterruptedException ignored) {}
+        wakeUpNow();
+        try { Thread.sleep(250L); } catch (InterruptedException ignored) {}
+        setPanelPower(true);
+      } else {
+        setPanelPower(true);
+      }
+      panelOffApplied = false;
+      userActivity0();
+    } catch (Throwable ignored) {}
+  }
+
+  private static boolean isEmuiRom() {
+    if (emuiRom != null) return emuiRom;
+    boolean isEmui = false;
+    try {
+      String v = (String) Class.forName("android.os.SystemProperties")
+        .getMethod("get", String.class, String.class).invoke(null, "ro.build.version.emui", "");
+      isEmui = v != null && !v.trim().isEmpty();
+    } catch (Throwable ignored) {}
+    emuiRom = isEmui;
+    return isEmui;
+  }
+
+  private void goToSleepNow() {
+    try {
+      if (goToSleepMethod != null) {
+        Class<?>[] pt = goToSleepMethod.getParameterTypes();
+        Object[] av = new Object[pt.length];
+        av[0] = SystemClock.uptimeMillis();
+        for (int i = 1; i < pt.length; i++) av[i] = Integer.valueOf(i == 1 ? 4 : 0); // reason=4，其余 flags=0
+        goToSleepMethod.invoke(powerService, av);
+        return;
+      }
+    } catch (Throwable ignored) {}
+    try {
+      Runtime.getRuntime().exec(new String[]{"input", "keyevent", "26"}).waitFor();
+    } catch (Throwable ignored) {}
+  }
+
   private void wakeUpNow() {
     try {
+      long now = SystemClock.uptimeMillis();
       if (wakeUpMethod != null) {
-        wakeUpMethod.invoke(powerService, SystemClock.uptimeMillis(), 1, "lc_screen_off_ctrl", "shell");
+        wakeUpMethod.invoke(powerService, now, 1, "lc_screen_off_ctrl", "shell");
+        return;
+      }
+      if (wakeUpMethodOld != null) {
+        wakeUpMethodOld.invoke(powerService, now, "lc_screen_off_ctrl", "shell");
         return;
       }
     } catch (Throwable ignored) {}

@@ -412,6 +412,7 @@
   <string name="ui_vd_mgr_name_app_fmt">%1$s resident</string>
   <string name="ui_vd_mgr_name_temp">Temporary display</string>
   <string name="ui_vd_mgr_close_confirm_btn">Close display</string>
+  <string name="ui_vd_mgr_use_cast">Start desktop cast</string>
 
   <!-- Log management -->
   <string name="ui_log_section">Logs</string>

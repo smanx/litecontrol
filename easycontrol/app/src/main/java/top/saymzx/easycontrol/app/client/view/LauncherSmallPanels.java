@@ -67,7 +67,7 @@ public class LauncherSmallPanels {
   private final LinearLayout homeHeaderRow;
   private final LinearLayout homeSearchBar;
   private final LinearLayout homeStatusBar;
-  private final ImageView homeSearchBtn, homeRefreshBtn;
+  private final ImageView homeSearchBtn;
   private final ImageView homeSearchBack, homeSearchClear;
   private final EditText searchInput;
   private final RecyclerView appGrid;
@@ -119,25 +119,28 @@ public class LauncherSmallPanels {
     return iv;
   }
 
-  // 与全屏桌面顶部一致的状态图标：电池内填电量与功率(宽度自适应) + 亮屏太阳/熄屏月牙（原地更新避免闪烁）
+  // 顶部状态图标：亮屏太阳/熄屏月牙（36dp 等宽槽）+ 居中电池槽（固定 68dp 槽位居中，功率文字变化时两侧间距不变）
   private top.saymzx.easycontrol.app.client.view.BatteryNumView smallBatIcon;
   private ImageView smallScreenIcon;
 
   private void applySmallDeviceStatus() {
     if (homeStatusBar == null) return;
-    if (smallBatIcon == null) {
+    if (smallScreenIcon == null) {
       homeStatusBar.removeAllViews();
-      smallBatIcon = new top.saymzx.easycontrol.app.client.view.BatteryNumView(ctx);
-      LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30));
-      homeStatusBar.addView(smallBatIcon, bLp);
-
       smallScreenIcon = new ImageView(ctx);
       smallScreenIcon.setColorFilter(UiTheme.textSecondary(ctx));
-      smallScreenIcon.setPadding(dp(5), dp(5), dp(5), dp(5));
+      smallScreenIcon.setPadding(dp(6), dp(6), dp(6), dp(6));
       smallScreenIcon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-      LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(dp(32), dp(30));
-      sLp.leftMargin = dp(2);
-      homeStatusBar.addView(smallScreenIcon, sLp);
+      homeStatusBar.addView(smallScreenIcon, new LinearLayout.LayoutParams(dp(36), dp(36)));
+
+      android.widget.FrameLayout batSlot = new android.widget.FrameLayout(ctx);
+      batSlot.setClipChildren(false);
+      batSlot.setClipToPadding(false);
+      smallBatIcon = new top.saymzx.easycontrol.app.client.view.BatteryNumView(ctx);
+      android.widget.FrameLayout.LayoutParams bLp = new android.widget.FrameLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT, dp(30), Gravity.CENTER);
+      batSlot.addView(smallBatIcon, bLp);
+      homeStatusBar.addView(batSlot, new LinearLayout.LayoutParams(dp(50), dp(36)));
     }
     top.saymzx.easycontrol.app.helper.LauncherDeviceStatus.Status st =
       top.saymzx.easycontrol.app.helper.LauncherDeviceStatus.getCached(device.getOriginUuid());
@@ -149,7 +152,25 @@ public class LauncherSmallPanels {
     smallBatIcon.setState(st.batteryPct, st.charging || st.fullOnPlug, st.batteryPowerW);
     smallBatIcon.setContentDescription(top.saymzx.easycontrol.app.helper.LauncherDeviceStatus.batteryLabel(ctx, st));
     smallScreenIcon.setImageResource(st.awake ? R.drawable.ui_ic_sun : R.drawable.ui_ic_moon);
+    smallScreenIcon.setContentDescription(ctx.getString(st.awake ? R.string.ui_dev_st_awake : R.string.ui_dev_st_asleep));
   }
+
+  // 菜单切换电源/背光后：乐观立即刷新顶部太阳/月亮图标，待面板切换稳定后再拉一次真值校准
+  public void onScreenControlToggled(Boolean optimisticOn) {
+    if (smallScreenIcon != null && optimisticOn != null) {
+      smallScreenIcon.setImageResource(optimisticOn ? R.drawable.ui_ic_sun : R.drawable.ui_ic_moon);
+      smallScreenIcon.setContentDescription(ctx.getString(optimisticOn ? R.string.ui_dev_st_awake : R.string.ui_dev_st_asleep));
+    }
+    uiHandler.removeCallbacks(confirmScreenStatusTask);
+    uiHandler.postDelayed(confirmScreenStatusTask, 1600L);
+  }
+
+  private final Runnable confirmScreenStatusTask = new Runnable() {
+    @Override public void run() {
+      top.saymzx.easycontrol.app.helper.LauncherDeviceStatus.fetch(device,
+        cc != null ? cc.getSessionAdb() : null, s -> { applySmallDeviceStatus(); });
+    }
+  };
 
   private final Runnable smallStatusLoopTask = new Runnable() {
     @Override public void run() {
@@ -168,6 +189,7 @@ public class LauncherSmallPanels {
 
   private void stopSmallStatusLoop() {
     uiHandler.removeCallbacks(smallStatusLoopTask);
+    uiHandler.removeCallbacks(confirmScreenStatusTask);
   }
 
   private void syncSmallSearchBarSizeToHeader() {
@@ -236,24 +258,18 @@ public class LauncherSmallPanels {
     headerGlass.setGlassAlpha(0.34f);
     homeHeaderRow.setBackground(headerGlass);
 
+    // 顺序：亮屏/息屏图标（左）+ 电池（中）+ 搜索（右），不显示刷新按钮
     homeStatusBar = new LinearLayout(ctx);
     homeStatusBar.setOrientation(LinearLayout.HORIZONTAL);
     homeStatusBar.setGravity(Gravity.CENTER_VERTICAL);
     LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-    sbLp.rightMargin = dp(4);
     homeHeaderRow.addView(homeStatusBar, sbLp);
     applySmallDeviceStatus();
 
     homeSearchBtn = makeHeaderIcon(R.drawable.ui_ic_search, R.string.ui_launcher_search_hint, v -> setSmallSearchExpanded(true));
+    homeSearchBtn.setColorFilter(UiTheme.textSecondary(ctx));
+    homeSearchBtn.setPadding(dp(6), dp(6), dp(6), dp(6));
     homeHeaderRow.addView(homeSearchBtn, new LinearLayout.LayoutParams(dp(36), dp(36)));
-    homeRefreshBtn = makeHeaderIcon(R.drawable.ui_ic_refresh, R.string.ui_console_refresh_apps, v -> {
-      appsRefreshStarted = false;
-      appsLoaded = false;
-      loadAppsIfNeeded();
-      top.saymzx.easycontrol.app.helper.LauncherDeviceStatus.fetch(device,
-        cc != null ? cc.getSessionAdb() : null, s -> { applySmallDeviceStatus(); });
-    });
-    homeHeaderRow.addView(homeRefreshBtn, new LinearLayout.LayoutParams(dp(36), dp(36)));
 
     // 搜索栏（默认隐藏）：与顶部胶囊同宽同位悬浮，不再全宽铺开
     homeSearchBar = new LinearLayout(ctx);

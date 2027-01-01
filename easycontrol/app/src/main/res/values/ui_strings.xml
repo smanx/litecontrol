@@ -419,6 +419,7 @@
   <string name="ui_vd_mgr_name_app_fmt">%1$s 驻留屏</string>
   <string name="ui_vd_mgr_name_temp">临时扩展屏</string>
   <string name="ui_vd_mgr_close_confirm_btn">关闭扩展屏</string>
+  <string name="ui_vd_mgr_use_cast">开始桌面投屏</string>
 
   <!-- 日志管理系统 -->
   <string name="ui_log_section">日志</string>

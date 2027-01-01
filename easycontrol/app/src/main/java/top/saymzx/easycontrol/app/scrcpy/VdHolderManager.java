@@ -52,6 +52,80 @@ public final class VdHolderManager {
 
   private VdHolderManager() {}
 
+  /** 本机当前活跃投屏会话正在镜像的目标 displayId 集合，用于补充远端 ps 无法识别的占用。 */
+  public static Set<Integer> queryLocalMirroredDisplayIds(Device device) {
+    Set<Integer> ids = new HashSet<>();
+    if (device == null) return ids;
+    try {
+      String origin = device.getOriginUuid();
+      for (String instanceUuid : top.saymzx.easycontrol.app.client.Client.getActiveInstanceUuids()) {
+        Device d = top.saymzx.easycontrol.app.client.Client.getDevice(instanceUuid);
+        if (d == null || !origin.equals(d.getOriginUuid())) continue;
+        top.saymzx.easycontrol.app.client.tools.ClientController cc =
+          top.saymzx.easycontrol.app.client.Client.getClientController(instanceUuid);
+        if (cc != null) {
+          int id = cc.getTargetImeDisplayId();
+          if (id > 0) ids.add(id);
+        }
+      }
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+    return ids;
+  }
+
+  /**
+   * 查找一块当前没有被任何投屏流镜像的轻控 holder 驻留扩展屏，返回其 holderKey（display 名 lc: 后的部分）。
+   * 优先返回桌面投屏驻留屏，其次任意其它类型的空闲 holder 驻留屏；没有空闲或查询失败返回 null。
+   * 需在后台线程调用。
+   */
+  public static String findIdleHolderKey(Device device) {
+    Adb adb = null;
+    try {
+      adb = openAdb(device);
+      String out = adb.runAdbCmd("echo __D__; dumpsys display; echo __P__; ps -A -o PID,ARGS");
+      if (out == null) return null;
+      String dPart, pPart;
+      int di = out.indexOf("__D__"), pi = out.indexOf("__P__");
+      if (di < 0 || pi < 0 || pi <= di) return null;
+      dPart = out.substring(di, pi);
+      pPart = out.substring(pi);
+
+      Set<Integer> busyIds = new HashSet<>(queryLocalMirroredDisplayIds(device));
+      for (String l : pPart.split("\\r?\\n")) {
+        if (!(l.contains("com.genymobile.scrcpy.Server") || l.contains("ScrcpyLauncher")) || l.contains("CleanUp")) continue;
+        java.util.regex.Matcher m = Pattern.compile("display_id=(\\d+)").matcher(l);
+        if (m.find()) busyIds.add(Integer.parseInt(m.group(1)));
+      }
+
+      String desktopIdle = null;
+      String otherIdle = null;
+      for (String raw : dPart.split("\\r?\\n")) {
+        String s = raw.trim();
+        if (!s.contains("mBaseDisplayInfo=DisplayInfo{")) continue;
+        try {
+          java.util.regex.Matcher nm = Pattern.compile("DisplayInfo\\{\"([^\"]*)\"").matcher(s);
+          String name = nm.find() ? nm.group(1) : "";
+          if (name == null || !name.startsWith(VD_NAME_PREFIX) || name.length() <= VD_NAME_PREFIX.length()) continue;
+          java.util.regex.Matcher idm = Pattern.compile("displayId (\\d+)").matcher(s);
+          if (!idm.find()) continue;
+          int id = Integer.parseInt(idm.group(1));
+          if (id <= 0 || busyIds.contains(id)) continue;
+          String key = name.substring(VD_NAME_PREFIX.length());
+          if (key.startsWith(LAUNCHER_VD_KEY)) {
+            if (desktopIdle == null) desktopIdle = key;
+          } else if (otherIdle == null) {
+            otherIdle = key;
+          }
+        } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+      }
+      return desktopIdle != null ? desktopIdle : otherIdle;
+    } catch (Exception ignored) {
+      top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored);
+      return null;
+    } finally {
+      if (adb != null) try { adb.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+    }
+  }
+
   private static String pkgTag(String pkg) {
     // 用 SHA-256 前 16 hex 替代 String.hashCode()，避免哈希碰撞导致不同应用共用 .state/.log
     try {

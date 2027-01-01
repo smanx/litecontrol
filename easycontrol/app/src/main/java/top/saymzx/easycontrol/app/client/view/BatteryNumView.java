@@ -88,7 +88,7 @@ public final class BatteryNumView extends View {
     float tipW = UiTheme.dp(c, 2.2f);
     float bodyW = w - tipW - UiTheme.dp(c, 1.5f);
     float bodyH = Math.min(UiTheme.dp(c, 19f), h);
-    float left = ox, top = oy + (h - bodyH) / 2f;
+    float left = ox + UiTheme.dp(c, 0.75f), top = oy + (h - bodyH) / 2f;
     body.set(left, top, left + bodyW, top + bodyH);
 
     int accent = charging ? UiTheme.success(c) : UiTheme.primaryText(c);

@@ -73,13 +73,6 @@
             android:src="@drawable/ui_ic_search"
             android:tint="@color/ui_primary_text" />
 
-          <ImageView
-            android:id="@+id/refresh_apps_btn"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:contentDescription="@string/ui_console_refresh_apps"
-            android:padding="9dp"
-            android:src="@drawable/ui_ic_refresh" />
         </LinearLayout>
 
         <!-- 搜索态：全宽搜索栏（默认隐藏），点击顶部搜索按钮后展开并聚焦输入 -->
