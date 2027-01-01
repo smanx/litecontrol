@@ -5,6 +5,7 @@
   <color name="ui_primary_text">#DBEAFE</color>
   <color name="ui_primary_soft">#1D3B6E</color>
   <color name="ui_primary_border">#4060A5FA</color>
+  <color name="ui_brand_phone_back">#2563EB</color>
   <color name="ui_primary_pressed">#3D60A5FA</color>
   <color name="ui_bg">#070B18</color>
   <color name="ui_surface">#EB131B2D</color>

@@ -193,21 +193,47 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     row.setOrientation(LinearLayout.HORIZONTAL);
     row.setGravity(Gravity.CENTER_VERTICAL);
     int pH = UiTheme.dp(this, 16f);
-    row.setPadding(pH, UiTheme.dp(this, 6f), UiTheme.dp(this, 10f), UiTheme.dp(this, 4f));
+    // 顶部栏固定为改动前的 70dp 高度，不随图标尺寸变化
+    row.setPadding(pH, UiTheme.dp(this, 4f), UiTheme.dp(this, 10f), UiTheme.dp(this, 2f));
+    row.setLayoutParams(new android.widget.FrameLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, UiTheme.dp(this, 70f)));
 
     LinearLayout titleCol = new LinearLayout(this);
     titleCol.setOrientation(LinearLayout.VERTICAL);
+
+    // 品牌区：与应用图标一致的「双手机叠放」线条徽标 + 双色字标（轻 / 控、Lite / Control 分色）
+    LinearLayout brandRow = new LinearLayout(this);
+    brandRow.setOrientation(LinearLayout.HORIZONTAL);
+    brandRow.setGravity(Gravity.CENTER_VERTICAL);
+
+    android.widget.ImageView logoIv = new android.widget.ImageView(this);
+    logoIv.setImageResource(R.drawable.ui_ic_brand_mark);
+    logoIv.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+    LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(UiTheme.dp(this, 38f), UiTheme.dp(this, 38f));
+    logoLp.setMarginEnd(UiTheme.dp(this, 8f));
+    brandRow.addView(logoIv, logoLp);
+
     TextView title = new TextView(this);
-    title.setText(R.string.app_name_simple);
-    title.setTextSize(25f);
-    title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-    title.setTextColor(UiTheme.text(this));
-    titleCol.addView(title);
+    String brandName = getString(R.string.app_name_simple);
+    android.text.SpannableString brandText = new android.text.SpannableString(brandName);
+    int splitAt = brandName.indexOf("Control");
+    if (splitAt <= 0) splitAt = brandName.length() > 1 ? brandName.length() - 1 : 0;
+    brandText.setSpan(new android.text.style.ForegroundColorSpan(UiTheme.text(this)), 0, splitAt, 0);
+    brandText.setSpan(new android.text.style.ForegroundColorSpan(UiTheme.primary(this)), splitAt, brandName.length(), 0);
+    brandText.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, brandName.length(), 0);
+    title.setText(brandText);
+    title.setTextSize(brandName.length() > 4 ? 22f : 23f);
+    title.setLetterSpacing(brandName.length() > 4 ? 0.01f : 0.03f);
+    title.setIncludeFontPadding(false);
+    title.setSingleLine(true);
+    brandRow.addView(title, new LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    titleCol.addView(brandRow);
 
     LinearLayout subRow = new LinearLayout(this);
     subRow.setOrientation(LinearLayout.HORIZONTAL);
     subRow.setGravity(Gravity.CENTER_VERTICAL);
-    subRow.setPadding(0, UiTheme.dp(this, 5f), 0, 0);
+    subRow.setPadding(0, UiTheme.dp(this, 2f), 0, 0);
     sumPillTotal = makeStatPill(6f);
     sumPillOnline = makeStatPill(6f);
     sumPillCast = makeStatPill(0f);
@@ -769,7 +795,7 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     if (homeHeaderRow != null) {
       android.view.ViewGroup.LayoutParams lp = homeHeaderRow.getLayoutParams();
       // 横屏不写死 50dp 高以免裁掉标题下方「全部/在线/投屏」副标题；WRAP_CONTENT 自适应高度
-      if (lp != null) { lp.height = ViewGroup.LayoutParams.WRAP_CONTENT; homeHeaderRow.setLayoutParams(lp); }
+      if (lp != null) { lp.height = UiTheme.dp(this, 70f); homeHeaderRow.setLayoutParams(lp); }
     }
     if (deviceListAdapter != null) deviceListAdapter.applyGridLayout(binding.devicesList);
     refreshActiveSessions();
