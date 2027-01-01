@@ -43,6 +43,7 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
   private int lastFullResizeH = 0;
   private boolean rotationLockedBySetting = false;
   private int lastRemoteOrientation = android.content.res.Configuration.ORIENTATION_UNDEFINED;
+  private int lastLocalOrientation = Configuration.ORIENTATION_UNDEFINED;
   private boolean light = true;
   private PerfHud perfHud;
   private CastControlPanel controlPanel;
@@ -406,6 +407,7 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
     clientController.setFullView(this);
     clientController.setVideoSizeListener((w, h) -> onRemoteVideoSizeChanged(w, h));
     refreshRemoteOrientationFromVideoSize();
+    lastLocalOrientation = getResources().getConfiguration().orientation;
     touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
     activityFullBinding.barView.setVisibility(View.GONE);
     buildControlPanel();
@@ -700,6 +702,15 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
   @Override
   public void onConfigurationChanged(android.content.res.Configuration newConfig) {
     super.onConfigurationChanged(newConfig);
+    int localOrient = newConfig != null ? newConfig.orientation : getResources().getConfiguration().orientation;
+    if (localOrient != lastLocalOrientation) {
+      lastLocalOrientation = localOrient;
+      // 开启跟随系统旋转时，本机自动旋转后同步通知被控端切到相同横竖方向
+      if (device != null && device.followSystemRotation && clientController != null
+        && (localOrient == Configuration.ORIENTATION_LANDSCAPE || localOrient == Configuration.ORIENTATION_PORTRAIT)) {
+        clientController.rotateRemoteToOrientation(localOrient == Configuration.ORIENTATION_LANDSCAPE);
+      }
+    }
     // 旋转时菜单弹框不跟随重排，直接关闭，避免弹出框在屏幕中乱跑/超出屏幕
     if (activityFullBinding != null && activityFullBinding.barView.getVisibility() == View.VISIBLE) {
       hideMenu();

@@ -68,6 +68,16 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
   @Override
   public void onCreate(Bundle savedInstanceState) {
     super.onCreate(savedInstanceState);
+    // 部分机型（如 EMUI）从系统桌面再次点应用图标时，会向已有任务栈再压入一个 MainActivity 实例，
+    // 把镜像投屏/桌面投屏/控制台顶掉、直接跳回主页。结束这个重复启动实例，恢复离开前的页面。
+    if (!isTaskRoot()) {
+      Intent launchIntent = getIntent();
+      if (launchIntent != null && Intent.ACTION_MAIN.equals(launchIntent.getAction())
+        && launchIntent.hasCategory(Intent.CATEGORY_LAUNCHER)) {
+        finish();
+        return;
+      }
+    }
     AppData.init(this);
     ViewTools.setLocale(this);
     UiTheme.applyActivityBars(this);

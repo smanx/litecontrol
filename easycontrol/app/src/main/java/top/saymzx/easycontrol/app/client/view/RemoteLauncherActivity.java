@@ -172,6 +172,7 @@ public class RemoteLauncherActivity extends LcActivity {
   private int barTouchSlop = 10;
   private boolean rotationLockedBySetting = false;
   private int lastRemoteOrientation = android.content.res.Configuration.ORIENTATION_UNDEFINED;
+  private int lastLocalOrientation = android.content.res.Configuration.ORIENTATION_UNDEFINED;
   private final ClientController.VideoSizeListener videoSizeListener = this::onRemoteVideoSizeChanged;
   // 悬浮栏两级透明度：平时半透 0.72，静置 3 秒进一步变透 0.34；触摸/拖动立即还原 0.72
   private static final float BAR_ALPHA_ACTIVE = 0.72f;
@@ -193,6 +194,7 @@ public class RemoteLauncherActivity extends LcActivity {
     ViewTools.setFullScreen(this);
     b = ActivityRemoteLauncherBinding.inflate(getLayoutInflater());
     setContentView(b.getRoot());
+    lastLocalOrientation = getResources().getConfiguration().orientation;
     // 进入桌面投屏不自动聚焦搜索框、不弹软键盘（点击搜索框仍可正常聚焦输入）
     getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
     b.rootFrame.requestFocus();
@@ -586,6 +588,16 @@ public class RemoteLauncherActivity extends LcActivity {
   @Override
   public void onConfigurationChanged(android.content.res.Configuration newConfig) {
     super.onConfigurationChanged(newConfig);
+    int localOrient = newConfig != null ? newConfig.orientation : getResources().getConfiguration().orientation;
+    if (localOrient != lastLocalOrientation) {
+      lastLocalOrientation = localOrient;
+      // 开启跟随系统旋转时，本机自动旋转后同步通知被控端切到相同横竖方向
+      if (device != null && device.followSystemRotation && clientController != null
+        && (localOrient == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+          || localOrient == android.content.res.Configuration.ORIENTATION_PORTRAIT)) {
+        clientController.rotateRemoteToOrientation(localOrient == android.content.res.Configuration.ORIENTATION_LANDSCAPE);
+      }
+    }
     ViewTools.setFullScreen(this);
     top.saymzx.easycontrol.app.ui.NavEdgeHandleStyle.applyTheme(this, b.navEdgeHandle);
     applyGridSpan();

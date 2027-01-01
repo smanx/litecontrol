@@ -593,6 +593,15 @@ public class ClientController implements SurfaceHolder.Callback {
     return videoSize;
   }
 
+  /** 控制端自动旋转后让被控端跟随切换横竖方向：仅当远端画面方向与目标方向不一致时发送一次旋转指令，避免重复翻转。 */
+  public void rotateRemoteToOrientation(boolean targetLandscape) {
+    if (closed || clientStream == null) return;
+    Pair<Integer, Integer> vs = getVideoSize();
+    if (vs == null || vs.first == null || vs.second == null || vs.first <= 0 || vs.second <= 0) return;
+    if ((vs.first > vs.second) == targetLandscape) return;
+    handleAction("buttonRotate", null, 0);
+  }
+
   /** 控制台平铺模式：把本会话 SurfaceView 限制在指定窗格像素尺寸内，并同步触摸归一化尺寸。
    *  若远端画面因应用锁定方向等原因与窗格比例不一致，按比例等比缩放居中显示，避免画面被拉伸变形。 */
   public void setConsolePaneSize(int width, int height) {
@@ -972,7 +981,10 @@ public class ClientController implements SurfaceHolder.Callback {
       if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
         createTouchPacket(event, MotionEvent.ACTION_DOWN, event.getActionIndex());
       } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP) createTouchPacket(event, MotionEvent.ACTION_UP, event.getActionIndex());
-      else for (int i = 0; i < event.getPointerCount(); i++) createTouchPacket(event, MotionEvent.ACTION_MOVE, i);
+      else if (action == MotionEvent.ACTION_CANCEL) {
+        // 触摸被系统/父视图取消（如边缘手势拦截）：为所有仍按下的指针补发 UP，避免被控端残留按下状态
+        for (int i = 0; i < event.getPointerCount(); i++) createTouchPacket(event, MotionEvent.ACTION_UP, i);
+      } else for (int i = 0; i < event.getPointerCount(); i++) createTouchPacket(event, MotionEvent.ACTION_MOVE, i);
       return true;
     });
   }
