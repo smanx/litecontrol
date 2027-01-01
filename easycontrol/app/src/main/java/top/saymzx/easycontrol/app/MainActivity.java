@@ -45,6 +45,7 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
   public DeviceListAdapter deviceListAdapter;
   private final MyBroadcastReceiver myBroadcastReceiver = new MyBroadcastReceiver();
   private LinearLayout homeHeaderRow;
+  private top.saymzx.easycontrol.app.ui.BrandLinkDrawable brandLinkDrawable;
   private View consoleEntryBtn;
   private TextView sumPillTotal, sumPillOnline, sumPillCast;
   private LinearLayout headerTitleCol;
@@ -131,6 +132,7 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     super.onResume();
     if (ViewTools.recreateIfLocaleChanged(this)) return;
     resumed = true;
+    if (brandLinkDrawable != null) brandLinkDrawable.setHostResumed(true);
     // 返回首页时退出排序模式并刷新设备/会话卡片；同步已授权 USB 设备（替代原系统拉起方式，确保去掉清单广播后 USB 自动识别正常）
     setSortMode(false);
     myBroadcastReceiver.updateUSB();
@@ -145,6 +147,7 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
   @Override
   protected void onPause() {
     resumed = false;
+    if (brandLinkDrawable != null) brandLinkDrawable.setHostResumed(false);
     AppData.uiHandler.removeCallbacks(sessionPollRunnable);
     super.onPause();
   }
@@ -207,7 +210,12 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     brandRow.setGravity(Gravity.CENTER_VERTICAL);
 
     android.widget.ImageView logoIv = new android.widget.ImageView(this);
-    logoIv.setImageResource(R.drawable.ui_ic_brand_mark);
+    brandLinkDrawable = new top.saymzx.easycontrol.app.ui.BrandLinkDrawable(this);
+    logoIv.setImageDrawable(brandLinkDrawable);
+    logoIv.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+      @Override public void onViewAttachedToWindow(View v) { brandLinkDrawable.setViewAttached(true); }
+      @Override public void onViewDetachedFromWindow(View v) { brandLinkDrawable.setViewAttached(false); }
+    });
     logoIv.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
     LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(UiTheme.dp(this, 38f), UiTheme.dp(this, 38f));
     logoLp.setMarginEnd(UiTheme.dp(this, 8f));
@@ -453,6 +461,7 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
 
   private void refreshActiveSessions() {
     List<String> ids = Client.getActiveInstanceUuids();
+    if (brandLinkDrawable != null) brandLinkDrawable.setAnimating(!ids.isEmpty());
     if (ids.isEmpty()) {
       if (activeSectionExpandedState) {
         activeSectionExpandedState = false;
@@ -763,20 +772,19 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
       appThumbBg.setCornerRadius(UiTheme.dp(this, 10f));
       sb.sessionIconBox.setBackground(appThumbBg);
     } else {
-      sb.sessionLiveTag.setVisibility(View.VISIBLE);
+      sb.sessionLiveTag.setVisibility(View.GONE);
       if (iconLp != null) {
-        iconLp.width = UiTheme.dp(this, 20f); iconLp.height = UiTheme.dp(this, 20f);
+        iconLp.width = UiTheme.dp(this, 26f); iconLp.height = UiTheme.dp(this, 26f);
         sb.sessionIcon.setLayoutParams(iconLp);
       }
-      android.graphics.drawable.GradientDrawable thumbBg = new android.graphics.drawable.GradientDrawable(
-        android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-        isMirror ? new int[]{0xFF2D4A8A, 0xFF6B6FD6, 0xFFE07A6A} : new int[]{0xFF0F172A, 0xFF334155});
-      thumbBg.setCornerRadius(UiTheme.dp(this, 10f));
-      sb.sessionIconBox.setBackground(thumbBg);
-      sb.sessionIcon.setImageResource(isMirror ? R.drawable.ui_ic_mirror
-        : (isLauncherSession ? R.drawable.ui_ic_extend
-        : (mode == top.saymzx.easycontrol.app.entity.CastMode.EXTEND ? R.drawable.ui_ic_extend : R.drawable.ui_ic_apps)));
-      sb.sessionIcon.setColorFilter(0xFFFFFFFF);
+      // Soft UI 兜底徽标：浅蓝柔光圆角底 + 细描边 + 主题蓝线性图标，与编码胶囊和设备卡片图标同语言
+      sb.sessionIconBox.setBackground(UiTheme.roundStroke(UiTheme.primarySoft(this), UiTheme.dp(this, 16f),
+        UiTheme.primaryBorder(this), UiTheme.strokePx(this, 1f)));
+      int fallbackIcon = isMirror ? R.drawable.ui_ic_session_mirror
+        : (isLauncherSession || mode == top.saymzx.easycontrol.app.entity.CastMode.EXTEND)
+          ? R.drawable.ui_ic_small_win : R.drawable.ui_ic_session_apps;
+      sb.sessionIcon.setImageResource(fallbackIcon);
+      sb.sessionIcon.setColorFilter(UiTheme.primary(this));
     }
     sb.getRoot().setBackground(UiTheme.cardRipple(this,
       isMirror ? UiTheme.primaryBorder(this) : UiTheme.divider(this), UiTheme.strokePx(this, 1f)));
