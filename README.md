@@ -1,4 +1,4 @@
-![轻控 LiteControl](pic/banner-zh.png)
+![轻控 LiteControl](pic/banner-zh.webp)
 
 # <picture><source media="(prefers-color-scheme: dark)" srcset="pic/brand-cast-dark.webp"><img src="pic/brand-cast-light.webp" width="44" align="top" alt="轻控 LiteControl 品牌徽标动画"></picture>&nbsp;&nbsp;轻控 LiteControl
 
@@ -17,13 +17,13 @@
 ## 界面预览
 
 ### 浅色与深色主题
-<img src="screenshots/zh/overview-themes.png" alt="浅色首页、深色首页、画质参数与深色开关设置" width="100%"/>
+<img src="screenshots/zh/overview-themes.webp" alt="浅色首页、深色首页、画质参数与深色开关设置" width="100%"/>
 
 ### 核心功能一览
-<img src="screenshots/zh/features-multiwindow.png" alt="桌面投屏、控制面板、悬浮小窗、多任务、应用管理与设备信息" width="100%"/>
+<img src="screenshots/zh/features-multiwindow.webp" alt="桌面投屏、控制面板、悬浮小窗、多任务、应用管理与设备信息" width="100%"/>
 
 ### 横屏模式
-<img src="screenshots/zh/landscape.png" alt="横屏参数、横屏设置、横屏桌面、横屏菜单、横屏小窗与性能 HUD" width="100%"/>
+<img src="screenshots/zh/landscape.webp" alt="横屏参数、横屏设置、横屏桌面、横屏菜单、横屏小窗与性能 HUD" width="100%"/>
 
 ## 功能特性
 

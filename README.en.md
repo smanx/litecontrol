@@ -1,4 +1,4 @@
-![LiteControl](pic/banner-en.png)
+![LiteControl](pic/banner-en.webp)
 
 # <picture><source media="(prefers-color-scheme: dark)" srcset="pic/brand-cast-dark.webp"><img src="pic/brand-cast-light.webp" width="44" align="top" alt="LiteControl brand mark animation"></picture>&nbsp;&nbsp;LiteControl
 
@@ -17,13 +17,13 @@ LiteControl is an **Android-to-Android remote control** app that connects to ano
 ## Screenshots
 
 ### Light & Dark Themes
-<img src="screenshots/en/overview-themes.png" alt="Light theme home, dark theme home, parameters and settings" width="100%"/>
+<img src="screenshots/en/overview-themes.webp" alt="Light theme home, dark theme home, parameters and settings" width="100%"/>
 
 ### Core Features
-<img src="screenshots/en/features-multiwindow.png" alt="Desktop cast, control panel, small window, recents, app tools and device info" width="100%"/>
+<img src="screenshots/en/features-multiwindow.webp" alt="Desktop cast, control panel, small window, recents, app tools and device info" width="100%"/>
 
 ### Landscape Mode
-<img src="screenshots/en/landscape.png" alt="Landscape parameters, settings, desktop grid, panel menu, small window and performance HUD" width="100%"/>
+<img src="screenshots/en/landscape.webp" alt="Landscape parameters, settings, desktop grid, panel menu, small window and performance HUD" width="100%"/>
 
 ## Features
 
