@@ -51,6 +51,8 @@ public class SetActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
   private ActivitySetBinding b;
   private UiTopBar topBar;
   private android.view.View settingsScrollView;
+  private android.widget.FrameLayout settingsStage;
+  private boolean settingsHeaderListenerBound = false;
   private LinearLayout settingsRail;
   private LinearLayout settingsBodyRow;
   private final java.util.List<TextView> settingsRailItems = new java.util.ArrayList<>();
@@ -88,6 +90,57 @@ public class SetActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     applyResponsiveLayout();
   }
 
+  // 列表穿透顶栏与状态栏：右侧列表（及横屏左侧分类栏）铺到屏幕顶边，顶栏半透明悬浮在最上层
+  private void prepareSettingsStage(LinearLayout root) {
+    root.setTag(top.saymzx.easycontrol.app.R.id.ui_tag_edge_top, Boolean.TRUE);
+    root.setPadding(root.getPaddingLeft(), 0, root.getPaddingRight(), root.getPaddingBottom());
+    if (settingsStage == null) settingsStage = new android.widget.FrameLayout(this);
+    settingsStage.removeAllViews();
+    root.removeAllViews();
+    root.addView(settingsStage, new LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+    b.topBarContainer.setBackground(UiTheme.headerScrim(this));
+    if (!settingsHeaderListenerBound) {
+      settingsHeaderListenerBound = true;
+      b.topBarContainer.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+        if (bottom - top != oldBottom - oldTop) applySettingsOverlayPadding();
+      });
+    }
+    updateSettingsTopBarPadding();
+  }
+
+  private void attachSettingsHeader() {
+    if (b.topBarContainer.getParent() instanceof ViewGroup) {
+      ((ViewGroup) b.topBarContainer.getParent()).removeView(b.topBarContainer);
+    }
+    android.widget.FrameLayout.LayoutParams headerLp = new android.widget.FrameLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP);
+    settingsStage.addView(b.topBarContainer, headerLp);
+    b.topBarContainer.bringToFront();
+  }
+
+  private void updateSettingsTopBarPadding() {
+    int sbH = UiTheme.statusBarHeight(this);
+    b.topBarContainer.setPadding(b.topBarContainer.getPaddingLeft(), sbH,
+      b.topBarContainer.getPaddingRight(), b.topBarContainer.getPaddingBottom());
+  }
+
+  private void applySettingsOverlayPadding() {
+    if (settingsScrollView == null || b == null) return;
+    int sbH = UiTheme.statusBarHeight(this);
+    int measuredH = b.topBarContainer.getHeight();
+    boolean land = top.saymzx.easycontrol.app.ui.UiScreen.isLandscape(this);
+    int headerH = measuredH > sbH ? measuredH
+      : sbH + (topBar != null && topBar.getMinimumHeight() > 0 ? topBar.getMinimumHeight() : UiTheme.dp(this, land ? 46f : 58f));
+    if (settingsScrollView instanceof ViewGroup) ((ViewGroup) settingsScrollView).setClipToPadding(false);
+    settingsScrollView.setPadding(settingsScrollView.getPaddingLeft(), headerH,
+      settingsScrollView.getPaddingRight(), settingsScrollView.getPaddingBottom());
+    if (land && settingsBodyRow != null) {
+      settingsBodyRow.setClipToPadding(false);
+      settingsBodyRow.setPadding(0, headerH, 0, 0);
+    }
+  }
   // 横屏：左侧自动提取各分组标题作为纵向分类菜单，点击切换右侧只显示当前分类卡片（干净聚焦不用长滚）；
   // 竖屏恢复全部展开的连续列表。设置项 View 实例不动，开关与输入状态不丢。
   private void applyResponsiveLayout() {
@@ -183,19 +236,22 @@ public class SetActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
       railOuterLp.topMargin = UiTheme.dp(this, 4f);
       railOuterLp.bottomMargin = UiTheme.dp(this, 10f);
       settingsBodyRow.addView(railScroll, railOuterLp);
+
+      prepareSettingsStage(root);
+      // 左侧分类栏固定在顶栏下方（settingsBodyRow 顶部留出 headerH 内边距）；
+      // 右侧设置列表直接铺满屏幕顶边（leftMargin 对齐分类栏右侧 10+176+6=192dp），滚动内容可穿到顶栏与状态栏下
+      settingsStage.addView(settingsBodyRow, new android.widget.FrameLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
       if (settingsScrollView != null) {
         if (settingsScrollView.getParent() instanceof ViewGroup) {
           ((ViewGroup) settingsScrollView.getParent()).removeView(settingsScrollView);
         }
-        settingsBodyRow.addView(settingsScrollView, new LinearLayout.LayoutParams(
-          0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        android.widget.FrameLayout.LayoutParams svLp = new android.widget.FrameLayout.LayoutParams(
+          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        svLp.leftMargin = UiTheme.dp(this, 192f);
+        settingsStage.addView(settingsScrollView, svLp);
       }
-
-      root.removeAllViews();
-      root.addView(b.topBarContainer, new LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-      root.addView(settingsBodyRow, new LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+      attachSettingsHeader();
 
       for (int i = 0; i < settingsGroups.size(); i++) {
         boolean show = i == settingsCategory;
@@ -212,19 +268,20 @@ public class SetActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
       if (settingsScrollView != null && settingsScrollView.getParent() instanceof ViewGroup) {
         ((ViewGroup) settingsScrollView.getParent()).removeView(settingsScrollView);
       }
-      root.removeAllViews();
-      root.addView(b.topBarContainer, new LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-      if (settingsScrollView instanceof android.widget.ScrollView) {
+      prepareSettingsStage(root);
+      if (settingsScrollView != null) {
         settingsScrollView.setVisibility(View.VISIBLE);
-        root.addView(settingsScrollView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        settingsStage.addView(settingsScrollView, new android.widget.FrameLayout.LayoutParams(
+          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
       }
+      attachSettingsHeader();
       for (java.util.List<android.view.View> group : settingsGroups) {
         for (android.view.View v : group) v.setVisibility(View.VISIBLE);
       }
       b.settingsContainer.setPadding(UiTheme.dp(this, 16f), 0, UiTheme.dp(this, 16f), UiTheme.dp(this, 32f));
       top.saymzx.easycontrol.app.ui.UiScreen.applyInputRowsOrientation(b.settingsContainer, false);
     }
+    applySettingsOverlayPadding();
   }
 
   private void refreshSettingsRailSelection() {

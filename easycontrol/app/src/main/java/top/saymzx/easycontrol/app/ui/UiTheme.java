@@ -213,6 +213,22 @@ public final class UiTheme {
     sw.refreshDrawableState();
   }
 
+  public static int statusBarHeight(Context c) {
+    int sbRes = c.getResources().getIdentifier("status_bar_height", "dimen", "android");
+    return sbRes > 0 ? c.getResources().getDimensionPixelSize(sbRes) : dp(c, 24f);
+  }
+
+  /** 悬浮顶栏渐变遮罩：顶部柔和半透明底色透出极光与滚动内容，底部渐隐无硬边，保证标题可读。 */
+  public static GradientDrawable headerScrim(Context c) {
+    int base = bg(c);
+    int topCol = Color.argb(196, Color.red(base), Color.green(base), Color.blue(base));
+    int midCol = Color.argb(150, Color.red(base), Color.green(base), Color.blue(base));
+    GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+      new int[]{topCol, midCol, Color.TRANSPARENT});
+    d.setShape(GradientDrawable.RECTANGLE);
+    return d;
+  }
+
   /** 页面系统栏样式：浅色用深色图标，深色用浅色图标（支持 App 内主题切换）。 */
   public static void applyActivityBars(Activity activity) {
     if (activity == null) return;
@@ -248,7 +264,9 @@ public final class UiTheme {
       android.view.View root = cg.getChildAt(0);
       int sbRes = activity.getResources().getIdentifier("status_bar_height", "dimen", "android");
       int sbH = sbRes > 0 ? activity.getResources().getDimensionPixelSize(sbRes) : dp(activity, 24f);
-      if (root.getPaddingTop() != sbH) root.setPadding(root.getPaddingLeft(), sbH, root.getPaddingRight(), root.getPaddingBottom());
+      // 列表穿透顶栏/状态栏的页面打 ui_edge_top 标记：根布局不预留状态栏 padding，由页面内部给列表加顶内边距
+      int targetTop = Boolean.TRUE.equals(root.getTag(R.id.ui_tag_edge_top)) ? 0 : sbH;
+      if (root.getPaddingTop() != targetTop) root.setPadding(root.getPaddingLeft(), targetTop, root.getPaddingRight(), root.getPaddingBottom());
     };
     window.getDecorView().post(applyInset);
   }

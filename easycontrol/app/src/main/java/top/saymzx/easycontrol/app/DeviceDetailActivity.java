@@ -39,7 +39,6 @@ import top.saymzx.easycontrol.app.ui.UiButtons;
 import top.saymzx.easycontrol.app.ui.UiCardGroup;
 import top.saymzx.easycontrol.app.ui.UiMenuRows;
 import top.saymzx.easycontrol.app.ui.UiProgressDialog;
-import top.saymzx.easycontrol.app.ui.UiRadioGroup;
 import top.saymzx.easycontrol.app.ui.UiSections;
 import top.saymzx.easycontrol.app.ui.UiSegmentedControl;
 import top.saymzx.easycontrol.app.ui.UiTheme;
@@ -58,10 +57,12 @@ public class DeviceDetailActivity extends top.saymzx.easycontrol.app.ui.LcActivi
   private final List<View> pages = new ArrayList<>();
   private UiSegmentedControl segmentControl;
   private UiTopBar topBar;
-  private android.view.View detailSaveBar;
   private LinearLayout detailRail;
   private final List<TextView> detailRailTabs = new ArrayList<>();
   private LinearLayout detailBodyRow;
+  private android.widget.FrameLayout detailStage;
+  private LinearLayout detailHeaderWrap;
+  private boolean detailHeaderListenerBound = false;
   private int currentTab = 0;
 
   private SettingInputRow nameInput, addressInput, portInput;
@@ -109,29 +110,34 @@ public class DeviceDetailActivity extends top.saymzx.easycontrol.app.ui.LcActivi
 
     drawTopBarAndTabs();
     drawPages();
-    b.saveButton.setText(R.string.ui_save_config);
+    b.saveButton.setText(R.string.device_button);
     UiButtons.applyStyle(b.saveButton, UiButtons.PRIMARY);
-    b.saveButton.setTextSize(14.5f);
+    b.saveButton.setTextSize(15f);
+    b.saveButton.setElevation(UiTheme.dp(this, 10f));
+    b.saveStatusText.setVisibility(View.GONE);
     b.saveButton.setOnClickListener(v -> saveConfig());
     applyResponsiveLayout();
     savedSnapshot = snapshotNow();
     updateSaveStatusUi();
   }
 
-  // 横屏：左侧纵向分类导航（Tab 竖排 + 左下角固定保存按钮），右侧配置内容区占满全部剩余高度；
-  // 竖屏恢复原来的顶部横向分段 Tab + 底部通栏保存按钮；全程保留 EditText 实例不丢未保存输入
+  // 横屏：左侧纵向分类导航，右侧配置内容区；底部只保留居中悬浮的「保存」按钮；
+  // 竖屏为顶部横向分段 Tab + 底部居中悬浮「保存」按钮；全程保留 EditText 实例不丢未保存输入
   private void applyResponsiveLayout() {
     if (b == null) return;
     LinearLayout root = (LinearLayout) b.getRoot();
-    if (detailSaveBar == null) detailSaveBar = b.saveBarFrame;
     boolean land = top.saymzx.easycontrol.app.ui.UiScreen.isLandscape(this);
     if (topBar != null) topBar.setCompact(land);
     int hPad = UiTheme.dp(this, 12f);
+    int bottomSpace = UiTheme.dp(this, 88f); // 给底部居中悬浮保存按钮留出空间
+
+    detach(b.saveBarFrame);
+    b.saveStatusText.setVisibility(View.GONE);
+    detach(b.saveButton);
 
     if (land) {
       detach(b.segmentContainer);
       detach(b.pagesContainer);
-      detach(detailSaveBar);
 
       if (detailBodyRow == null) {
         detailBodyRow = new LinearLayout(this);
@@ -171,17 +177,6 @@ public class DeviceDetailActivity extends top.saymzx.easycontrol.app.ui.LcActivi
         detailRailTabs.add(tv);
         detailRail.addView(tv);
       }
-      // 弹簧把保存按钮推到左栏底部
-      View spacer = new View(this);
-      detailRail.addView(spacer, new LinearLayout.LayoutParams(1, 0, 1f));
-      if (b.saveButton.getParent() instanceof ViewGroup) {
-        ((ViewGroup) b.saveButton.getParent()).removeView(b.saveButton);
-      }
-      b.saveStatusText.setVisibility(View.GONE);
-      LinearLayout.LayoutParams saveLp = new LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT, UiTheme.dp(this, 44f));
-      saveLp.topMargin = UiTheme.dp(this, 8f);
-      detailRail.addView(b.saveButton, saveLp);
 
       LinearLayout.LayoutParams railLp = new LinearLayout.LayoutParams(
         UiTheme.dp(this, 182f), ViewGroup.LayoutParams.MATCH_PARENT);
@@ -193,16 +188,17 @@ public class DeviceDetailActivity extends top.saymzx.easycontrol.app.ui.LcActivi
         ((ViewGroup) detailRail.getParent()).removeView(detailRail);
       }
       detailBodyRow.addView(detailRail, railLp);
-      detailBodyRow.addView(b.pagesContainer, new LinearLayout.LayoutParams(
-        0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
-      b.pagesContainer.setPadding(0, 0, UiTheme.dp(this, 10f), 0);
 
-      // 重排根容器：顶栏 + 横向主体行（横向分段条隐藏不占位）
-      root.removeAllViews();
-      root.addView(b.topBarContainer, new LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-      root.addView(detailBodyRow, new LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+      // 顶栏半透明悬浮在最上层；左侧分类栏固定在顶栏下方，右侧配置列表铺到屏幕顶边可穿透顶栏滚动
+      b.pagesContainer.setPadding(0, 0, UiTheme.dp(this, 10f), 0);
+      prepareDetailStage(root, true);
+      detailStage.addView(detailBodyRow, 0, new android.widget.FrameLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+      android.widget.FrameLayout.LayoutParams pagesLp = new android.widget.FrameLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+      pagesLp.leftMargin = UiTheme.dp(this, 198f); // 与左栏右缘 10+182+6=198dp 对齐
+      detailStage.addView(b.pagesContainer, pagesLp);
+      detailHeaderWrap.bringToFront();
 
       for (View p : pages) {
         if (p instanceof ScrollView && ((ScrollView) p).getChildCount() > 0) {
@@ -210,7 +206,7 @@ public class DeviceDetailActivity extends top.saymzx.easycontrol.app.ui.LcActivi
           if (child instanceof LinearLayout) {
             top.saymzx.easycontrol.app.ui.UiScreen.applyScrollChildWidth((ScrollView) p, (LinearLayout) child,
               ViewGroup.LayoutParams.MATCH_PARENT);
-            child.setPadding(hPad, UiTheme.dp(this, 4f), hPad, UiTheme.dp(this, 16f));
+            child.setPadding(hPad, UiTheme.dp(this, 4f), hPad, bottomSpace);
           }
           top.saymzx.easycontrol.app.ui.UiScreen.applyInputRowsOrientation((ViewGroup) p, true);
         }
@@ -218,50 +214,104 @@ public class DeviceDetailActivity extends top.saymzx.easycontrol.app.ui.LcActivi
       selectTab(currentTab);
       refreshDetailRailSelection();
     } else {
-      // 恢复竖屏原结构：顶栏 + 横向分段 Tab + 内容区(weight=1) + 底部保存栏
       if (detailRail != null) {
-        if (b.saveButton.getParent() instanceof ViewGroup) {
-          ((ViewGroup) b.saveButton.getParent()).removeView(b.saveButton);
-        }
         detailRail.removeAllViews();
       }
       detach(b.pagesContainer);
       detach(detailBodyRow);
       detach(b.segmentContainer);
-      detach(detailSaveBar);
-      if (detailSaveBar != null) {
-        detach(b.saveButton);
-        LinearLayout.LayoutParams wrapLp = new LinearLayout.LayoutParams(
-          UiTheme.dp(this, 168f), UiTheme.dp(this, 48f));
-        wrapLp.leftMargin = UiTheme.dp(this, 10f);
-        b.saveBarInner.addView(b.saveButton, wrapLp);
-        b.saveStatusText.setVisibility(View.VISIBLE);
-      }
 
-      root.removeAllViews();
-      root.addView(b.topBarContainer, new LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-      b.segmentContainer.setVisibility(View.VISIBLE);
-      root.addView(b.segmentContainer, new LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
       b.pagesContainer.setPadding(0, 0, 0, 0);
-      root.addView(b.pagesContainer, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-      if (detailSaveBar != null) {
-        root.addView(detailSaveBar, new LinearLayout.LayoutParams(
-          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-      }
+      prepareDetailStage(root, false);
+      detailStage.addView(b.pagesContainer, 0, new android.widget.FrameLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+      detailHeaderWrap.bringToFront();
       for (View p : pages) {
         if (p instanceof ScrollView && ((ScrollView) p).getChildCount() > 0) {
           android.view.View child = ((ScrollView) p).getChildAt(0);
           if (child instanceof LinearLayout) {
             top.saymzx.easycontrol.app.ui.UiScreen.applyScrollChildWidth((ScrollView) p, (LinearLayout) child,
               ViewGroup.LayoutParams.MATCH_PARENT);
-            child.setPadding(UiTheme.dp(this, 16f), UiTheme.dp(this, 6f), UiTheme.dp(this, 16f), UiTheme.dp(this, 24f));
+            child.setPadding(UiTheme.dp(this, 16f), UiTheme.dp(this, 6f), UiTheme.dp(this, 16f), bottomSpace);
           }
           top.saymzx.easycontrol.app.ui.UiScreen.applyInputRowsOrientation((ViewGroup) p, false);
         }
       }
       selectTab(currentTab);
+    }
+    attachFloatingSaveButton();
+    applyDetailOverlayPadding();
+  }
+
+  // 底部居中悬浮「保存」胶囊按钮：脱离通栏直接浮在列表上方，带阴影
+  private void attachFloatingSaveButton() {
+    detach(b.saveButton);
+    android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(
+      UiTheme.dp(this, 144f), UiTheme.dp(this, 50f), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+    lp.bottomMargin = UiTheme.dp(this, 20f);
+    detailStage.addView(b.saveButton, lp);
+    b.saveButton.bringToFront();
+  }
+
+  // 列表穿透顶栏与状态栏：右侧配置列表铺到屏幕顶边，顶栏（竖屏含分段 Tab）半透明悬浮在最上层
+  private void prepareDetailStage(LinearLayout root, boolean land) {
+    root.setTag(R.id.ui_tag_edge_top, Boolean.TRUE);
+    root.setPadding(root.getPaddingLeft(), 0, root.getPaddingRight(), root.getPaddingBottom());
+    if (detailStage == null) detailStage = new android.widget.FrameLayout(this);
+    detach(detailStage);
+    detailStage.removeAllViews();
+    detach(b.pagesContainer);
+    if (detailHeaderWrap == null) {
+      detailHeaderWrap = new LinearLayout(this);
+      detailHeaderWrap.setOrientation(LinearLayout.VERTICAL);
+    }
+    detailHeaderWrap.removeAllViews();
+    detailHeaderWrap.setPadding(0, UiTheme.statusBarHeight(this), 0, 0);
+    detailHeaderWrap.setBackground(UiTheme.headerScrim(this));
+    detach(b.topBarContainer);
+    detach(b.segmentContainer);
+    detailHeaderWrap.addView(b.topBarContainer, new LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    if (!land) {
+      b.segmentContainer.setVisibility(View.VISIBLE);
+      detailHeaderWrap.addView(b.segmentContainer, new LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
+    root.removeAllViews();
+    root.addView(detailStage, new LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+    detailStage.addView(detailHeaderWrap, new android.widget.FrameLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
+
+    if (!detailHeaderListenerBound) {
+      detailHeaderListenerBound = true;
+      detailHeaderWrap.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+        if (bottom - top != oldBottom - oldTop) applyDetailOverlayPadding();
+      });
+    }
+  }
+
+  private void applyDetailOverlayPadding() {
+    if (detailHeaderWrap == null || b == null) return;
+    boolean land = top.saymzx.easycontrol.app.ui.UiScreen.isLandscape(this);
+    int measuredH = detailHeaderWrap.getHeight();
+    int sbH = UiTheme.statusBarHeight(this);
+    int minHeader = sbH + (topBar != null && topBar.getMinimumHeight() > 0
+      ? topBar.getMinimumHeight() : UiTheme.dp(this, land ? 46f : 58f))
+      + (!land ? UiTheme.dp(this, 52f) : 0);
+    int headerH = measuredH > sbH ? measuredH : minHeader;
+    for (View p : pages) {
+      if (p instanceof android.widget.ScrollView) {
+        ((android.widget.ScrollView) p).setClipToPadding(false);
+        p.setPadding(p.getPaddingLeft(), headerH, p.getPaddingRight(), p.getPaddingBottom());
+      }
+    }
+    if (land && detailBodyRow != null) {
+      // 左侧分类栏与底部保存按钮固定在顶栏下方不动（clipToPadding=true 不伸入顶栏区）
+      detailBodyRow.setPadding(detailBodyRow.getPaddingLeft(), headerH,
+        detailBodyRow.getPaddingRight(), detailBodyRow.getPaddingBottom());
     }
   }
 
@@ -705,7 +755,7 @@ public class DeviceDetailActivity extends top.saymzx.easycontrol.app.ui.LcActivi
 
   }
 
-  // ===== Tab 2：电源操作（ADB，互斥组改为单选卡） =====
+  // ===== Tab 2：电源操作（ADB，互斥动作收敛为单行选项 + 点击弹框单选） =====
   private void buildPowerTab(LinearLayout page) {
     TextView callout = new TextView(this);
     callout.setText(R.string.ui_power_radio_callout);
@@ -725,18 +775,18 @@ public class DeviceDetailActivity extends top.saymzx.easycontrol.app.ui.LcActivi
     String[] blTitles = {getString(R.string.ui_radio_none), getString(R.string.ui_radio_wake), getString(R.string.ui_radio_sleep)};
     String[] blSubs = {getString(R.string.ui_radio_none_sub), getString(R.string.ui_radio_wake_sub), getString(R.string.ui_radio_sleep_sub)};
     int cbSel = device.wakeOnConnectAdb ? 1 : (device.sleepOnConnectAdb ? 2 : 0);
-    addRadioBlock(conn, getString(R.string.ui_opt_connect_backlight), new UiRadioGroup(this, blTitles, blSubs, cbSel, idx -> {
+    addPowerChoiceRow(conn, getString(R.string.ui_opt_connect_backlight), blTitles, blSubs, cbSel, idx -> {
       device.wakeOnConnectAdb = idx == 1;
       device.sleepOnConnectAdb = idx == 2;
-    }));
+    });
 
     String[] lkTitles = {getString(R.string.ui_radio_none), getString(R.string.ui_radio_lock), getString(R.string.ui_radio_unlock)};
     String[] lkSubs = {getString(R.string.ui_radio_none_sub), getString(R.string.ui_radio_lock_sub), getString(R.string.ui_radio_unlock_sub)};
     int clSel = device.lockOnConnectAdb ? 1 : (device.unlockOnConnectAdb ? 2 : 0);
-    addRadioBlock(conn, getString(R.string.ui_opt_connect_lock), new UiRadioGroup(this, lkTitles, lkSubs, clSel, idx -> {
+    addPowerChoiceRow(conn, getString(R.string.ui_opt_connect_lock), lkTitles, lkSubs, clSel, idx -> {
       device.lockOnConnectAdb = idx == 1;
       device.unlockOnConnectAdb = idx == 2;
-    }));
+    });
 
     connectDelayInput = new SettingInputRow(this)
       .setTitle(getString(R.string.device_connect_op_delay))
@@ -750,16 +800,16 @@ public class DeviceDetailActivity extends top.saymzx.easycontrol.app.ui.LcActivi
     // 断开时操作
     UiCardGroup close = addSection(page, getString(R.string.ui_cfg_close_adb), R.drawable.ui_ic_sun);
     int dbSel = device.wakeOnCloseAdb ? 1 : (device.sleepOnCloseAdb ? 2 : 0);
-    addRadioBlock(close, getString(R.string.ui_opt_close_backlight), new UiRadioGroup(this, blTitles, blSubs, dbSel, idx -> {
+    addPowerChoiceRow(close, getString(R.string.ui_opt_close_backlight), blTitles, blSubs, dbSel, idx -> {
       device.wakeOnCloseAdb = idx == 1;
       device.sleepOnCloseAdb = idx == 2;
-    }));
+    });
 
     int dlSel = device.lockOnCloseAdb ? 1 : (device.unlockOnCloseAdb ? 2 : 0);
-    addRadioBlock(close, getString(R.string.ui_opt_close_lock), new UiRadioGroup(this, lkTitles, lkSubs, dlSel, idx -> {
+    addPowerChoiceRow(close, getString(R.string.ui_opt_close_lock), lkTitles, lkSubs, dlSel, idx -> {
       device.lockOnCloseAdb = idx == 1;
       device.unlockOnCloseAdb = idx == 2;
-    }));
+    });
 
     closeDelayInput = new SettingInputRow(this)
       .setTitle(getString(R.string.device_close_delay))
@@ -783,29 +833,19 @@ public class DeviceDetailActivity extends top.saymzx.easycontrol.app.ui.LcActivi
     return tv;
   }
 
-  private void addRadioBlock(UiCardGroup card, String label, UiRadioGroup group) {
-    LinearLayout block = new LinearLayout(this);
-    block.setOrientation(LinearLayout.VERTICAL);
-    block.addView(paddedSubLabel(label, false));
-    block.addView(paddedRadio(group));
-    card.addRow(block);
-  }
-
-  private TextView paddedSubLabel(String text, boolean topDivider) {
-    TextView tv = sectionSubLabel(text);
-    tv.setTextColor(UiTheme.text(this));
-    tv.setTextSize(13.5f);
-    int extra = topDivider ? UiTheme.dp(this, 12f) : UiTheme.dp(this, 4f);
-    tv.setPadding(UiTheme.dp(this, 16f), extra, UiTheme.dp(this, 16f), UiTheme.dp(this, 6f));
-    return tv;
-  }
-
-  private View paddedRadio(UiRadioGroup group) {
-    LinearLayout box = new LinearLayout(this);
-    box.setOrientation(LinearLayout.VERTICAL);
-    box.setPadding(UiTheme.dp(this, 14f), 0, UiTheme.dp(this, 14f), UiTheme.dp(this, 8f));
-    box.addView(group);
-    return box;
+  private void addPowerChoiceRow(UiCardGroup card, String title, String[] titles, String[] subs,
+                                 int initialIndex, MyInterface.MyFunctionInt onPick) {
+    final int[] sel = {initialIndex};
+    SettingChoiceRow row = new SettingChoiceRow(this)
+      .setTitle(title)
+      .setDetail(subs[sel[0]])
+      .setValue(titles[sel[0]]);
+    row.setOnClickListener(v -> ChoicePicker.show(this, false, title, titles, sel[0], index -> {
+      sel[0] = index;
+      onPick.run(index);
+      row.setValue(titles[index]).setDetail(subs[index]);
+    }));
+    card.addRow(row);
   }
 
   private TextView[] addPresetChips(UiCardGroup card, String label, int[] values, int current, MyInterface.MyFunctionInt onPick) {

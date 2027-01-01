@@ -88,6 +88,7 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     // 顶部栏（原型 Soft UI 首页头部）：大号「轻控」+ 在线/投屏摘要 + 主题/设置描边按钮 + 主色「添加设备」胶囊
     homeHeaderRow = buildHomeHeader();
     binding.topBarContainer.addView(homeHeaderRow);
+    setupEdgeToEdgeHeader();
 
     deviceListAdapter = new DeviceListAdapter(this);
     binding.devicesList.setAdapter(deviceListAdapter);
@@ -797,14 +798,57 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     UiButtons.applyPressFeedback(sb.sessionClose, 0.92f);
   }
 
+  // 列表穿透顶栏与状态栏：mainScroll 铺满整个屏幕（含状态栏与顶栏下方），顶栏悬浮在最上层
+  private android.widget.FrameLayout mainHeaderStage;
+
+  private void setupEdgeToEdgeHeader() {
+    LinearLayout root = binding.getRoot();
+    root.setTag(R.id.ui_tag_edge_top, Boolean.TRUE);
+    root.setPadding(root.getPaddingLeft(), 0, root.getPaddingRight(), root.getPaddingBottom());
+
+    mainHeaderStage = new android.widget.FrameLayout(this);
+    root.removeAllViews();
+    root.addView(mainHeaderStage, new LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+    mainHeaderStage.addView(binding.mainScroll, new android.widget.FrameLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+    android.widget.FrameLayout.LayoutParams headerLp = new android.widget.FrameLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    headerLp.gravity = Gravity.TOP;
+    mainHeaderStage.addView(binding.topBarContainer, headerLp);
+
+    binding.topBarContainer.setBackground(UiTheme.headerScrim(this));
+    // 空白区域不拦截触摸：顶栏下方空白处也能直接上下滑动列表
+    binding.mainScroll.setClipToPadding(false);
+    updateMainHeaderInsets();
+    binding.topBarContainer.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+      if (bottom - top != oldBottom - oldTop) updateMainHeaderInsets();
+    });
+  }
+
+  private void updateMainHeaderInsets() {
+    if (binding == null) return;
+    int sbH = UiTheme.statusBarHeight(this);
+    int padL = UiTheme.dp(this, 8f), padR = UiTheme.dp(this, 6f);
+    binding.topBarContainer.setPadding(padL, sbH, padR, 0);
+    binding.topBarContainer.setBackground(UiTheme.headerScrim(this));
+    int measuredH = binding.topBarContainer.getHeight();
+    int headerH = measuredH > sbH ? measuredH : (sbH + (homeHeaderRow != null ? homeHeaderRow.getLayoutParams().height : UiTheme.dp(this, 70f)));
+    if (headerH < sbH) headerH = sbH + UiTheme.dp(this, 70f);
+    binding.mainScroll.setPadding(binding.mainScroll.getPaddingLeft(), headerH,
+      binding.mainScroll.getPaddingRight(), binding.mainScroll.getPaddingBottom());
+  }
+
   private void applyResponsiveLayout() {
     if (binding == null) return;
     boolean land = top.saymzx.easycontrol.app.ui.UiScreen.isLandscape(this);
     if (homeHeaderRow != null) {
       android.view.ViewGroup.LayoutParams lp = homeHeaderRow.getLayoutParams();
-      // 横屏不写死 50dp 高以免裁掉标题下方「全部/在线/投屏」副标题；WRAP_CONTENT 自适应高度
       if (lp != null) { lp.height = UiTheme.dp(this, 70f); homeHeaderRow.setLayoutParams(lp); }
     }
+    updateMainHeaderInsets();
     if (deviceListAdapter != null) deviceListAdapter.applyGridLayout(binding.devicesList);
     refreshActiveSessions();
   }

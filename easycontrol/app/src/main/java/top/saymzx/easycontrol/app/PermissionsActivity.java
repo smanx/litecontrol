@@ -74,6 +74,12 @@ public class PermissionsActivity extends LcActivity {
   }
 
   @Override
+  public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+    super.onConfigurationChanged(newConfig);
+    buildUi();
+  }
+
+  @Override
   public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
     super.onRequestPermissionsResult(requestCode, permissions, grantResults);
     buildUi();
@@ -85,23 +91,47 @@ public class PermissionsActivity extends LcActivity {
     LinearLayout root = new LinearLayout(this);
     root.setOrientation(LinearLayout.VERTICAL);
     root.setBackgroundColor(UiTheme.bg(this));
+    root.setTag(R.id.ui_tag_edge_top, Boolean.TRUE);
     setContentView(root);
 
+    boolean land = top.saymzx.easycontrol.app.ui.UiScreen.isLandscape(this);
     UiTopBar topBar = new UiTopBar(this);
     topBar.setBackVisible(true);
     topBar.setOnBackClickListener(v -> finish());
     topBar.setTitle(getString(R.string.ui_perm_page_title));
     topBar.setSubtitle(getString(R.string.ui_perm_page_sub));
-    topBar.addTextAction("↻", true, v -> buildUi());
-    root.addView(topBar);
+    android.widget.ImageView refreshBtn = topBar.addAction(R.drawable.ui_ic_refresh, null, v -> buildUi());
+    refreshBtn.setPadding(UiTheme.dp(this, 9f), UiTheme.dp(this, 9f), UiTheme.dp(this, 9f), UiTheme.dp(this, 9f));
+    if (land) topBar.setCompact(true);
+
+    android.widget.FrameLayout stage = new android.widget.FrameLayout(this);
+    root.addView(stage, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+    int sbH = UiTheme.statusBarHeight(this);
+    android.widget.FrameLayout headerWrap = new android.widget.FrameLayout(this);
+    headerWrap.setPadding(0, sbH, 0, 0);
+    headerWrap.setBackground(UiTheme.headerScrim(this));
+    headerWrap.addView(topBar, new android.widget.FrameLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    stage.addView(headerWrap, new android.widget.FrameLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
 
     scroll = new ScrollView(this);
     scroll.setClipToPadding(false);
+    int headerH = sbH + Math.max(topBar.getMinimumHeight(), UiTheme.dp(this, land ? 46f : 58f));
+    scroll.setPadding(0, headerH, 0, 0);
     body = new LinearLayout(this);
     body.setOrientation(LinearLayout.VERTICAL);
     body.setPadding(UiTheme.dp(this, 16f), UiTheme.dp(this, 6f), UiTheme.dp(this, 16f), UiTheme.dp(this, 28f));
     scroll.addView(body, new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-    root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+    stage.addView(scroll, 0, new android.widget.FrameLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    headerWrap.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+      int h = bottom - top;
+      if (h > 0 && scroll != null && scroll.getPaddingTop() != h) {
+        scroll.setPadding(scroll.getPaddingLeft(), h, scroll.getPaddingRight(), scroll.getPaddingBottom());
+      }
+    });
 
     // ===== 组装模型 =====
     String romLabel = detectRomLabel();

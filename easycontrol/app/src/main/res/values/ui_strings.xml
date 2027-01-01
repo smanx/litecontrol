@@ -158,10 +158,10 @@
   <string name="ui_radio_lock_sub">锁定被控屏幕（会触发系统锁屏）</string>
   <string name="ui_radio_unlock">解锁</string>
   <string name="ui_radio_unlock_sub">唤醒并解锁被控（需无密码锁屏）</string>
-  <string name="ui_opt_connect_backlight">连接后背光动作（单选互斥）</string>
-  <string name="ui_opt_connect_lock">连接后锁屏动作（单选互斥）</string>
-  <string name="ui_opt_close_backlight">断开后背光动作（单选互斥）</string>
-  <string name="ui_opt_close_lock">断开后锁屏动作（单选互斥）</string>
+  <string name="ui_opt_connect_backlight">连接后背光动作</string>
+  <string name="ui_opt_connect_lock">连接后锁屏动作</string>
+  <string name="ui_opt_close_backlight">断开后背光动作</string>
+  <string name="ui_opt_close_lock">断开后锁屏动作</string>
   <string name="ui_section_global_appearance">外观</string>
   <string name="ui_section_av_experience">音画与体验</string>
   <string name="ui_settings_toolbox_sub">全局策略 · 性能面板 · 备份与维护</string>
