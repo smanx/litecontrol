@@ -421,11 +421,12 @@ public final class VdHolderManager {
         String first = existing.trim().split("\\s+")[0];
         if (first.matches("\\d+")) extraPid = first;
       }
-      stopHolderProcesses(adb, pkg, extraPid);
-      adb.runAdbCmd("rm -f " + sf + " " + sf + ".active " + sf + ".cfg " + logFile(pkg));
       if (forceStopApp) {
+        // 先关闭应用，再断开/销毁常驻扩展屏，避免 holder 在退出过程中重建任务
         adb.runAdbCmd("am force-stop " + pkg);
       }
+      stopHolderProcesses(adb, pkg, extraPid);
+      adb.runAdbCmd("rm -f " + sf + " " + sf + ".active " + sf + ".cfg " + logFile(pkg));
     } finally {
       try { adb.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     }

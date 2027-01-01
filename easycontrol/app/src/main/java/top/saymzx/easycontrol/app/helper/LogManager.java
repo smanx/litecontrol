@@ -223,6 +223,57 @@ public final class LogManager {
     }
   }
 
+  /** 读取日志末尾指定字节数（按行对齐，避免截断半行/半个 UTF-8 字符）。 */
+  public static String readTailBytes(int maxBytes) {
+    if (maxBytes <= 0) return "";
+    ExecutorService ex = executor;
+    if (ex == null) {
+      synchronized (LOCK) { return readTailBytesLocked(maxBytes); }
+    }
+    try {
+      Future<String> f = ex.submit(() -> {
+        synchronized (LOCK) {
+          if (logFile != null) trimIfNeeded(getMaxSizeMb() * 1024L * 1024L);
+          return readTailBytesLocked(maxBytes);
+        }
+      });
+      return f.get(15, TimeUnit.SECONDS);
+    } catch (Exception ignored) {
+      return "";
+    }
+  }
+
+  private static String readTailBytesLocked(int maxBytes) {
+    if (logFile == null || !logFile.isFile()) return "";
+    long len = logFile.length();
+    if (len <= 0) return "";
+    int take = (int) Math.min(len, maxBytes);
+    byte[] tail = new byte[take];
+    try (FileInputStream fis = new FileInputStream(logFile)) {
+      long skip = len - take;
+      while (skip > 0) {
+        long n = fis.skip(skip);
+        if (n <= 0) { if (fis.read() < 0) break; n = 1; }
+        skip -= n;
+      }
+      int off = 0;
+      while (off < take) {
+        int n = fis.read(tail, off, take - off);
+        if (n < 0) break;
+        off += n;
+      }
+      int start = 0;
+      if (take < len) {
+        while (start < take && tail[start] != '\n') start++;
+        if (start < take) start++;
+        else start = 0;
+      }
+      return new String(tail, start, take - start, StandardCharsets.UTF_8);
+    } catch (IOException e) {
+      return "";
+    }
+  }
+
   private static String readAllLocked() {
     if (logFile == null || !logFile.isFile()) return "";
     try (FileInputStream fis = new FileInputStream(logFile)) {

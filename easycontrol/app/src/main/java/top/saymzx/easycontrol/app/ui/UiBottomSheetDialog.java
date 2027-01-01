@@ -452,6 +452,12 @@ public class UiBottomSheetDialog {
     return null;
   }
 
+  public UiBottomSheetDialog useVerticalButtons() {
+    b.bottomButtons.setOrientation(LinearLayout.VERTICAL);
+    b.bottomButtons.setGravity(Gravity.FILL_HORIZONTAL);
+    return this;
+  }
+
   public TextView addButtonView(String text, int style, ButtonHandler handler) {
     TextView btn = new TextView(context);
     btn.setText(text);
@@ -462,9 +468,14 @@ public class UiBottomSheetDialog {
     btn.setMinHeight(UiTheme.dp(context, 48f));
     btn.setPadding(UiTheme.dp(context, 16f), 0, UiTheme.dp(context, 16f), 0);
     btn.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-      0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-    lp.setMargins(UiTheme.dp(context, 4f), 0, UiTheme.dp(context, 4f), 0);
+    LinearLayout.LayoutParams lp;
+    if (b.bottomButtons.getOrientation() == LinearLayout.VERTICAL) {
+      lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiTheme.dp(context, 46f));
+      lp.setMargins(0, UiTheme.dp(context, 4f), 0, 0);
+    } else {
+      lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+      lp.setMargins(UiTheme.dp(context, 4f), 0, UiTheme.dp(context, 4f), 0);
+    }
     btn.setLayoutParams(lp);
     if (style == BUTTON_PRIMARY) {
       btn.setBackground(UiTheme.ripple(UiTheme.primary(context), UiTheme.dp(context, 999f),

@@ -51,7 +51,7 @@ import top.saymzx.easycontrol.app.ui.UiTheme;
 public class ConsoleActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
 
   @Override protected boolean useSoftUiSystemBars() { return false; }
-  @Override protected boolean recreateOnThemeChange() { return false; }
+  @Override protected boolean recreateOnThemeChange() { return mgr.root == null; }
 
   private final ConsoleManager mgr = ConsoleManager.get();
 
@@ -66,7 +66,10 @@ public class ConsoleActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
   private TextView keepTag, ghostTag, ghostRes;
   private TextView toastView;
   private TextView dockHandle;
+  private android.widget.ImageView homeHandle;
   private View emptyView;
+  private TextView emptyPresetsBtn, emptyPresetChip, emptyRestoreBtn, emptyBgBtn;
+  private LinearLayout emptyContextRow;
   private ConsoleAddSheet addSheet;
   private boolean exitConfirmShowing = false;
   private String focusUid = null;
@@ -275,21 +278,47 @@ public class ConsoleActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
       exitFocus();
       return;
     }
-    showExitConfirmSheet();
+    if (mgr.root == null || ConsoleTree.firstLeaf(mgr.root) == null) {
+      finish();
+      return;
+    }
+    // 系统返回键始终优先交给当前激活的扩展屏；返回主页请用右侧贴边「主页」按钮或画布管理菜单
+    ConsoleNode lf = ConsoleTree.findLeaf(mgr.root, mgr.activeUid);
+    PaneHolder ph = lf != null ? panes.get(lf.uid) : null;
+    ClientController cc = ph != null ? ph.controller : null;
+    if (cc != null && !lf.offline) cc.handleAction("buttonBack", null, 0);
+    else showExitConfirmSheet();
   }
+
+  private static final int EXIT_DISCONNECT = 0;
+  private static final int EXIT_STOP_APPS = 1;
+  private static final int EXIT_CLEAR = 2;
 
   private void showExitConfirmSheet() {
     if (exitConfirmShowing || isFinishing() || isDestroyed()) return;
+    if (mgr.root == null || ConsoleTree.firstLeaf(mgr.root) == null) {
+      finish();
+      return;
+    }
     exitConfirmShowing = true;
     final UiBottomSheetDialog sheet = new UiBottomSheetDialog(this, false)
       .setTitle(getString(R.string.console_exit_confirm_title))
-      .setSubtitle(getString(R.string.console_exit_confirm_sub));
+      .setSubtitle(getString(R.string.console_exit_confirm_sub))
+      .useVerticalButtons();
     sheet.setOnDismissListener(d -> exitConfirmShowing = false);
-    sheet.addButton(getString(R.string.console_cancel), UiBottomSheetDialog.BUTTON_SECONDARY, () -> { });
-    sheet.addButton(getString(R.string.console_exit_confirm_btn), UiBottomSheetDialog.BUTTON_DANGER, () -> {
+    sheet.addButton(getString(R.string.console_exit_confirm_btn), UiBottomSheetDialog.BUTTON_PRIMARY, () -> {
       exitConfirmShowing = false;
-      exitCanvasAndFinish();
+      exitCanvasAndFinish(EXIT_DISCONNECT);
     });
+    sheet.addButton(getString(R.string.console_exit_stop_apps_btn), UiBottomSheetDialog.BUTTON_SECONDARY, () -> {
+      exitConfirmShowing = false;
+      exitCanvasAndFinish(EXIT_STOP_APPS);
+    });
+    sheet.addButton(getString(R.string.console_exit_clear_btn), UiBottomSheetDialog.BUTTON_DANGER, () -> {
+      exitConfirmShowing = false;
+      exitCanvasAndFinish(EXIT_CLEAR);
+    });
+    sheet.addButton(getString(R.string.console_cancel), UiBottomSheetDialog.BUTTON_SECONDARY, () -> { });
     sheet.show();
   }
 
@@ -324,21 +353,26 @@ public class ConsoleActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     highlightActivePane = false;
   }
 
-  private void exitCanvasAndFinish() {
+  private void exitCanvasAndFinish(int mode) {
     final List<ConsoleNode> lvs = new ArrayList<>();
     if (mgr.root != null) ConsoleTree.collect(mgr.root, lvs);
-    if (!lvs.isEmpty()) {
-      ConsoleNode spec = ConsoleStore.copyTree(mgr.root);
-      if (spec == null) spec = mgr.root;
-      mgr.lastExitTree = null;
-      ConsoleStore.saveLastCanvas(this, spec, mgr.scalePct);
-    } else {
+    if (mode == EXIT_CLEAR || lvs.isEmpty()) {
       mgr.lastExitTree = null;
       ConsoleStore.clearLastCanvas(this);
+    } else {
+      ConsoleNode spec = ConsoleStore.copyTree(mgr.root);
+      if (spec != null) {
+        mgr.lastExitTree = null;
+        ConsoleStore.saveLastCanvas(this, spec, mgr.scalePct);
+      }
     }
     final List<String> closeUuids = new ArrayList<>();
+    final Set<String> stopKeys = new HashSet<>();
+    final List<ConsoleNode> stopApps = new ArrayList<>();
     for (ConsoleNode lf : lvs) {
       if (lf.sessionUuid != null) closeUuids.add(lf.sessionUuid);
+      if (mode != EXIT_DISCONNECT && lf.pkg != null && lf.deviceUuid != null
+        && stopKeys.add(lf.deviceUuid + "|" + lf.pkg)) stopApps.add(lf);
     }
     mgr.root = null;
     mgr.activeUid = null;
@@ -348,13 +382,33 @@ public class ConsoleActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     focusUid = null;
     clearDotsPress();
     clearPanes();
-    // 先退出工作画布回主页，退出后再统一关闭画布上的投屏连接
-    if (!closeUuids.isEmpty()) {
-      AppData.uiHandler.postDelayed(() -> {
-        for (String u : closeUuids) Client.sendAction(u, "close", null, 0);
-      }, 260);
+
+    final Runnable closeStreams = () -> {
+      for (String u : closeUuids) Client.sendAction(u, "close", null, 0);
+    };
+    if (mode == EXIT_DISCONNECT) {
+      // 仅断开投屏连接，应用与常驻扩展屏保留；退出画布后再关闭本地会话
+      AppData.uiHandler.postDelayed(closeStreams, 260);
+    } else if (!stopApps.isEmpty()) {
+      // 先关闭应用、再断开销毁扩展屏（releaseResidentDisplay 内部保证顺序），最后关闭本地投屏会话
+      new Thread(() -> {
+        for (ConsoleNode lf : stopApps) {
+          try {
+            Device dev = AppData.dbHelper.getByUUID(lf.deviceUuid);
+            if (dev == null) continue;
+            top.saymzx.easycontrol.app.scrcpy.VdHolderManager.releaseResidentDisplay(dev, lf.pkg, true);
+          } catch (Throwable ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+        }
+        AppData.uiHandler.post(closeStreams);
+      }, "lc-console-stop-apps").start();
+    } else if (!closeUuids.isEmpty()) {
+      AppData.uiHandler.postDelayed(closeStreams, 260);
     }
-    if (rootView != null) rootView.post(this::finish);
+
+    if (mode == EXIT_CLEAR) {
+      // 清空工作台：留在当前页面显示空画布，不返回主页
+      render();
+    } else if (rootView != null) rootView.post(this::finish);
     else finish();
   }
 
@@ -364,6 +418,12 @@ public class ConsoleActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     int action = ev.getActionMasked();
     if (action == MotionEvent.ACTION_DOWN) {
       clearDotsPress();
+      // 普通点击/操作某个窗格即视为当前激活的扩展屏，顶部三个点随之高亮
+      String touchedPane = paneAt(ev.getX(), ev.getY());
+      if (touchedPane != null && !touchedPane.equals(mgr.activeUid)) {
+        mgr.activeUid = touchedPane;
+        updateDotsActive();
+      }
       String uid = dotsPaneAt(ev.getX(), ev.getY());
       if (uid != null) {
         dotsPressUid = uid;
@@ -434,6 +494,23 @@ public class ConsoleActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
 
   private static final int DOTS_TOP_DP = 14;
   private static final int DOTS_HEIGHT_DP = 24;
+
+  private String paneAt(float x, float y) {
+    if (drag != null || onDividerHit(x, y)) return null;
+    for (ConsoleNode lf : leaves) {
+      ConsoleLayout.Rect r = rects.get(lf.uid);
+      if (r == null) continue;
+      if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return lf.uid;
+    }
+    return null;
+  }
+
+  private void updateDotsActive() {
+    for (ConsoleNode lf : leaves) {
+      PaneHolder ph = panes.get(lf.uid);
+      if (ph != null && ph.dots != null) ph.dots.setActive(lf.uid.equals(mgr.activeUid));
+    }
+  }
 
   private String dotsPaneAt(float x, float y) {
     if (addSheet != null && addSheet.isShowing()) return null;
@@ -507,32 +584,210 @@ public class ConsoleActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     toastView.animate().alpha(0f).setStartDelay(1800).setDuration(400).withEndAction(() -> toastView.setVisibility(View.GONE)).start();
   }
 
+  private boolean emptyNight() { return UiTheme.isAppNight(this); }
+
+  private int emptyCol(int nightColor, int lightColor) { return emptyNight() ? nightColor : lightColor; }
+
+  private android.graphics.drawable.RippleDrawable emptyGlassBg(float radiusDp) {
+    return UiTheme.rippleStroke(emptyCol(0xD914223B, 0xF2FFFFFF), ui(radiusDp),
+      emptyCol(0x3D5B86C4, 0x2E2563EB), ui(1), emptyCol(0x334B8BFF, 0x142563EB));
+  }
+
   private void buildEmptyView() {
+    boolean night = emptyNight();
+    FrameLayout page = new FrameLayout(this);
+    page.setBackgroundColor(night ? 0xFF070B18 : 0xFFF4F7FC);
+
+    // 顶部柔和蓝色氛围光晕
+    View glow = new View(this);
+    android.graphics.drawable.GradientDrawable gd = new android.graphics.drawable.GradientDrawable();
+    gd.setGradientType(android.graphics.drawable.GradientDrawable.RADIAL_GRADIENT);
+    gd.setColors(night ? new int[]{0x423B82F6, 0x1A3B82F6, 0x00070B18}
+      : new int[]{0x2E3B82F6, 0x123B82F6, 0x00F4F7FC});
+    gd.setGradientCenter(0.5f, 0.32f);
+    gd.setGradientRadius(ui(380));
+    gd.setDither(true);
+    glow.setBackground(gd);
+    page.addView(glow, match());
+
+    // 顶部快捷栏：返回主页 + 我的画布数量入口
+    LinearLayout topBar = new LinearLayout(this);
+    topBar.setOrientation(LinearLayout.HORIZONTAL);
+    topBar.setGravity(Gravity.CENTER_VERTICAL);
+
+    LinearLayout homePill = new LinearLayout(this);
+    homePill.setOrientation(LinearLayout.HORIZONTAL);
+    homePill.setGravity(Gravity.CENTER_VERTICAL);
+    homePill.setPadding(ui(12), 0, ui(14), 0);
+    homePill.setBackground(emptyGlassBg(999));
+    UiButtons.applyPressFeedback(homePill, 0.96f);
+    homePill.setOnClickListener(v -> finish());
+    android.widget.ImageView homeIcon = new android.widget.ImageView(this);
+    homeIcon.setImageResource(R.drawable.ui_ic_home);
+    homeIcon.setImageTintList(android.content.res.ColorStateList.valueOf(night ? 0xFF93C5FD : 0xFF2563EB));
+    homePill.addView(homeIcon, new LinearLayout.LayoutParams(ui(15), ui(15)));
+    TextView homeTxt = ConsoleUi.tv(this, getString(R.string.console_back_home), 12.5f, night ? 0xFFD6E4F8 : 0xFF1E293B, true);
+    LinearLayout.LayoutParams htlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    htlp.leftMargin = ui(6);
+    homePill.addView(homeTxt, htlp);
+    topBar.addView(homePill, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ui(36)));
+
+    View spacer = new View(this);
+    topBar.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+
+    emptyPresetChip = emptyIconButton(getString(R.string.console_my_presets_fmt, 0), R.drawable.ui_ic_console, false, v -> showPresetsSheet());
+    emptyPresetChip.setTextSize(12f);
+    emptyPresetChip.setPadding(ui(12), 0, ui(14), 0);
+    emptyPresetChip.setBackground(emptyGlassBg(999));
+    topBar.addView(emptyPresetChip, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ui(36)));
+
+    FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP);
+    tlp.leftMargin = ui(20);
+    tlp.rightMargin = ui(20);
+    tlp.topMargin = ui(18);
+
+    // 中间内容可滚动：竖屏居中展示，横屏或矮屏自动滚动避免裁切
+    ScrollView scroll = new ScrollView(this);
+    scroll.setFillViewport(true);
+    scroll.setVerticalScrollBarEnabled(false);
+    scroll.setPadding(ui(24), ui(72), ui(24), ui(26));
+
     LinearLayout col = new LinearLayout(this);
     col.setOrientation(LinearLayout.VERTICAL);
-    col.setGravity(Gravity.CENTER_HORIZONTAL);
-    TextView title = ConsoleUi.tv(this, getString(R.string.console_empty_title), 19f, 0xFFF1F5F9, true);
+    col.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.CENTER_VERTICAL);
+
+    LinearLayout badge = new LinearLayout(this);
+    badge.setOrientation(LinearLayout.HORIZONTAL);
+    badge.setGravity(Gravity.CENTER_VERTICAL);
+    badge.setPadding(ui(11), 0, ui(12), 0);
+    badge.setBackground(UiTheme.roundStroke(night ? 0x262F6BFF : 0x142563EB, ui(999),
+      night ? 0x473B82F6 : 0x2E2563EB, ui(1)));
+    View dot = new View(this);
+    dot.setBackground(UiTheme.circle(night ? 0xFF60A5FA : 0xFF2563EB));
+    badge.addView(dot, new LinearLayout.LayoutParams(ui(6), ui(6)));
+    TextView badgeTxt = ConsoleUi.tv(this, getString(R.string.console_empty_badge), 11f, night ? 0xFF93C5FD : 0xFF1D4ED8, true);
+    LinearLayout.LayoutParams btlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    btlp.leftMargin = ui(6);
+    badge.addView(badgeTxt, btlp);
+    col.addView(badge, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ui(26)));
+
+    TextView title = ConsoleUi.tv(this, getString(R.string.console_empty_title), 25f, night ? 0xFFF8FAFC : 0xFF0F172A, true);
     title.setGravity(Gravity.CENTER);
-    col.addView(title);
-    TextView sub = ConsoleUi.tv(this, getString(R.string.console_empty_sub), 12.5f, 0xFF94A3B8, false);
+    LinearLayout.LayoutParams ttlLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    ttlLp.topMargin = ui(14);
+    col.addView(title, ttlLp);
+
+    TextView sub = ConsoleUi.tv(this, getString(R.string.console_empty_sub), 13.5f, night ? 0xFF94A3B8 : 0xFF475569, false);
     sub.setGravity(Gravity.CENTER);
+    sub.setMaxWidth(ui(410));
+    sub.setLineSpacing(ui(3), 1.18f);
     LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-    slp.topMargin = ui(8);
+    slp.topMargin = ui(10);
     col.addView(sub, slp);
 
-    TextView add = UiButtons.create(this, getString(R.string.console_empty_add), UiButtons.PRIMARY, v -> openAddSheet(-1));
-    LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(ui(210), ui(44));
-    alp.topMargin = ui(18);
+    int screenW = getResources().getDisplayMetrics().widthPixels;
+    int artW = Math.max(ui(240), Math.min(ui(430), screenW - ui(56)));
+    int artH = (int) (artW * 0.47f);
+    ConsoleEmptyArtView art = new ConsoleEmptyArtView(this, night);
+    art.setLabels(getString(R.string.console_empty_art_badge), getString(R.string.console_empty_add_short));
+    art.setContentDescription(getString(R.string.console_empty_add));
+    art.setOnClickListener(v -> openAddSheet(-1));
+    UiButtons.applyPressFeedback(art, 0.985f);
+    LinearLayout.LayoutParams artLp = new LinearLayout.LayoutParams(artW, artH);
+    artLp.topMargin = ui(22);
+    col.addView(art, artLp);
+
+    int actionW = Math.min(ui(350), screenW - ui(64));
+    TextView add = emptyIconButton(getString(R.string.console_empty_add), R.drawable.ui_ic_add, true, v -> openAddSheet(-1));
+    add.setTextSize(15f);
+    LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(actionW, ui(50));
+    alp.topMargin = ui(22);
     col.addView(add, alp);
 
-    TextView presets = UiButtons.create(this, getString(R.string.console_empty_presets), UiButtons.SECONDARY, v -> showPresetsSheet());
-    LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(ui(210), ui(44));
+    emptyPresetsBtn = emptyIconButton("", R.drawable.ui_ic_console, false, v -> showPresetsSheet());
+    LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(actionW, ui(46));
     plp.topMargin = ui(10);
-    col.addView(presets, plp);
+    col.addView(emptyPresetsBtn, plp);
 
-    emptyView = col;
-    FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
-    uiLayer.addView(emptyView, lp);
+    // 有可恢复画布或后台投屏时，显示对应的快捷收编入口
+    emptyContextRow = new LinearLayout(this);
+    emptyContextRow.setOrientation(LinearLayout.HORIZONTAL);
+    emptyRestoreBtn = emptyIconButton(getString(R.string.console_restore_canvas), R.drawable.ui_ic_refresh, false, v -> restoreClosedCanvas());
+    emptyRestoreBtn.setTextSize(12f);
+    emptyBgBtn = emptyIconButton("", R.drawable.ui_ic_link, false, v -> importBackground());
+    emptyBgBtn.setTextSize(12f);
+    LinearLayout.LayoutParams clp1 = new LinearLayout.LayoutParams(0, ui(40), 1f);
+    LinearLayout.LayoutParams clp2 = new LinearLayout.LayoutParams(0, ui(40), 1f);
+    clp2.leftMargin = ui(10);
+    emptyContextRow.addView(emptyRestoreBtn, clp1);
+    emptyContextRow.addView(emptyBgBtn, clp2);
+    LinearLayout.LayoutParams crLp = new LinearLayout.LayoutParams(actionW, ViewGroup.LayoutParams.WRAP_CONTENT);
+    crLp.topMargin = ui(10);
+    col.addView(emptyContextRow, crLp);
+
+    TextView tips = ConsoleUi.tv(this, getString(R.string.console_empty_tips), 11.5f, 0xFF64748B, false);
+    tips.setGravity(Gravity.CENTER);
+    LinearLayout.LayoutParams tipsLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    tipsLp.topMargin = ui(20);
+    col.addView(tips, tipsLp);
+
+    scroll.addView(col, new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    page.addView(scroll, match());
+    page.addView(topBar, tlp);
+
+    emptyView = page;
+    uiLayer.addView(emptyView, 0, match());
+    refreshEmptyActions();
+  }
+
+  private TextView emptyIconButton(String text, int iconRes, boolean primary, View.OnClickListener listener) {
+    TextView b = ConsoleUi.tv(this, text, 13.5f,
+      primary ? 0xFFFFFFFF : emptyCol(0xFFD6E4F8, 0xFF1E293B), true);
+    b.setGravity(Gravity.CENTER);
+    b.setSingleLine(true);
+    b.setPadding(ui(14), 0, ui(14), 0);
+    android.graphics.drawable.Drawable icon = getDrawable(iconRes);
+    if (icon != null) {
+      icon.setBounds(0, 0, ui(17), ui(17));
+      icon.setTint(primary ? 0xFFFFFFFF : emptyCol(0xFF93C5FD, 0xFF2563EB));
+      b.setCompoundDrawables(icon, null, null, null);
+      b.setCompoundDrawablePadding(ui(7));
+    }
+    if (primary) {
+      android.graphics.drawable.GradientDrawable base = new android.graphics.drawable.GradientDrawable(
+        android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT, new int[]{0xFF2F7BFF, 0xFF4F46E5});
+      base.setCornerRadius(ui(14));
+      b.setBackground(new android.graphics.drawable.RippleDrawable(
+        android.content.res.ColorStateList.valueOf(0x3DFFFFFF), base, null));
+    } else {
+      b.setBackground(emptyGlassBg(14));
+    }
+    b.setOnClickListener(listener);
+    UiButtons.applyPressFeedback(b, 0.975f);
+    return b;
+  }
+
+  private void refreshEmptyActions() {
+    int count = ConsoleStore.list(this).size();
+    if (emptyPresetsBtn != null) {
+      emptyPresetsBtn.setText(getString(R.string.console_empty_presets_fmt, count));
+    }
+    if (emptyPresetChip != null) {
+      emptyPresetChip.setText(getString(R.string.console_my_presets_fmt, count));
+    }
+    int bg = aliveBackgroundCount();
+    boolean canRestore = mgr.closedBackup != null;
+    if (emptyContextRow != null) {
+      emptyContextRow.setVisibility(canRestore || bg > 0 ? View.VISIBLE : View.GONE);
+      if (emptyRestoreBtn != null) emptyRestoreBtn.setVisibility(canRestore ? View.VISIBLE : View.GONE);
+      if (emptyBgBtn != null) {
+        emptyBgBtn.setVisibility(bg > 0 ? View.VISIBLE : View.GONE);
+        emptyBgBtn.setText(getString(R.string.console_empty_import_bg_fmt, bg));
+        ViewGroup.MarginLayoutParams blp = (ViewGroup.MarginLayoutParams) emptyBgBtn.getLayoutParams();
+        blp.leftMargin = canRestore ? ui(10) : 0;
+        emptyBgBtn.setLayoutParams(blp);
+      }
+    }
   }
 
   private void buildEdgeButton() {
@@ -541,7 +796,7 @@ public class ConsoleActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     dockHandle.setGravity(Gravity.CENTER);
     dockHandle.setBackground(ConsoleUi.leftRounded(0x990F172A, ui(12), 0x44FFFFFF, UiTheme.strokePx(this, 1)));
     dockHandle.setOnClickListener(v -> openAddSheet(-1));
-    dockHandle.setOnTouchListener((v, e) -> {
+    View.OnTouchListener edgeTouch = (v, e) -> {
       int a = e.getActionMasked();
       if (a == MotionEvent.ACTION_DOWN) {
         v.animate().cancel();
@@ -550,26 +805,52 @@ public class ConsoleActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
         v.animate().alpha(DOCK_HANDLE_IDLE_ALPHA).setStartDelay(450).setDuration(260).start();
       }
       return false;
-    });
+    };
+    dockHandle.setOnTouchListener(edgeTouch);
     FrameLayout.LayoutParams hlp = new FrameLayout.LayoutParams(ui(18), ui(56), Gravity.END | Gravity.BOTTOM);
     hlp.bottomMargin = ui(92);
     uiLayer.addView(dockHandle, hlp);
     dockHandle.setAlpha(DOCK_HANDLE_IDLE_ALPHA);
+
+    // “+”按钮上方贴边「返回主页」入口：直接打开返回主页三选项弹框，避免依赖系统返回键判断远端是否已到底
+    homeHandle = new android.widget.ImageView(this);
+    homeHandle.setImageResource(R.drawable.ui_ic_home);
+    homeHandle.setScaleType(android.widget.ImageView.ScaleType.CENTER_INSIDE);
+    homeHandle.setPadding(ui(3), ui(3), ui(3), ui(3));
+    homeHandle.setBackground(ConsoleUi.leftRounded(0x990F172A, ui(12), 0x44FFFFFF, UiTheme.strokePx(this, 1)));
+    homeHandle.setContentDescription(getString(R.string.console_back_home));
+    homeHandle.setOnClickListener(v -> showExitConfirmSheet());
+    homeHandle.setOnTouchListener(edgeTouch);
+    FrameLayout.LayoutParams homeLp = new FrameLayout.LayoutParams(ui(18), ui(56), Gravity.END | Gravity.BOTTOM);
+    homeLp.bottomMargin = ui(92) + ui(56) + ui(8);
+    uiLayer.addView(homeHandle, homeLp);
+    homeHandle.setAlpha(DOCK_HANDLE_IDLE_ALPHA);
   }
 
   private static final float DOCK_HANDLE_IDLE_ALPHA = 0.38f;
 
   private void showDockHandle() {
-    if (dockHandle == null) return;
-    dockHandle.animate().cancel();
-    dockHandle.setAlpha(DOCK_HANDLE_IDLE_ALPHA);
-    dockHandle.setVisibility(View.VISIBLE);
+    if (dockHandle != null) {
+      dockHandle.animate().cancel();
+      dockHandle.setAlpha(DOCK_HANDLE_IDLE_ALPHA);
+      dockHandle.setVisibility(View.VISIBLE);
+    }
+    if (homeHandle != null) {
+      homeHandle.animate().cancel();
+      homeHandle.setAlpha(DOCK_HANDLE_IDLE_ALPHA);
+      homeHandle.setVisibility(View.VISIBLE);
+    }
   }
 
   private void hideDockHandle() {
-    if (dockHandle == null) return;
-    dockHandle.animate().cancel();
-    dockHandle.setVisibility(View.GONE);
+    if (dockHandle != null) {
+      dockHandle.animate().cancel();
+      dockHandle.setVisibility(View.GONE);
+    }
+    if (homeHandle != null) {
+      homeHandle.animate().cancel();
+      homeHandle.setVisibility(View.GONE);
+    }
   }
 
   private int aliveBackgroundCount() {
@@ -794,7 +1075,8 @@ public class ConsoleActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
 
     boolean empty = mgr.root == null;
     if (emptyView != null) emptyView.setVisibility(empty ? View.VISIBLE : View.GONE);
-    boolean hideDock = focusUid != null || (addSheet != null && addSheet.isShowing());
+    if (empty) refreshEmptyActions();
+    boolean hideDock = empty || focusUid != null || (addSheet != null && addSheet.isShowing());
     if (dockHandle != null) {
       if (hideDock) {
         hideDockHandle();
@@ -852,6 +1134,7 @@ public class ConsoleActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
       }
       updateOverlay(ph, leaf);
       boolean active = leaf.uid.equals(mgr.activeUid);
+      ph.dots.setActive(active);
       ph.border.setVisibility(active && focusUid == null && highlightActivePane ? View.VISIBLE : View.GONE);
     }
 
@@ -1471,6 +1754,11 @@ public class ConsoleActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
           focusLeaf(uid);
         });
     }
+    UiMenuRows.addAction(box, R.drawable.ui_ic_refresh, true, getString(R.string.console_tile_restart_app),
+      getString(R.string.console_tile_restart_app_sub), false, false, () -> {
+        sheet.dismiss();
+        restartLeafApp(uid);
+      });
     UiMenuRows.addAction(box, R.drawable.ui_ic_close, true, getString(R.string.console_tile_disconnect),
       getString(R.string.console_tile_disconnect_sub), true, false, () -> {
         sheet.dismiss();
@@ -1479,6 +1767,40 @@ public class ConsoleActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     sheet.setContentView(box);
     sheet.addButton(getString(R.string.console_cancel), UiBottomSheetDialog.BUTTON_SECONDARY, () -> { });
     sheet.show();
+  }
+
+  /** 重启当前扩展屏上的应用：先关闭应用并销毁常驻扩展屏，再在同一窗格重新建立会话。 */
+  private void restartLeafApp(String uid) {
+    ConsoleNode lf = ConsoleTree.findLeaf(mgr.root, uid);
+    if (lf == null || lf.pkg == null || lf.deviceUuid == null) return;
+    Device dev = AppData.dbHelper.getByUUID(lf.deviceUuid);
+    if (dev == null) {
+      toast(getString(R.string.console_offline));
+      return;
+    }
+    lf.loading = true;
+    lf.failed = false;
+    render();
+    new Thread(() -> {
+      try {
+        top.saymzx.easycontrol.app.scrcpy.VdHolderManager.releaseResidentDisplay(dev, lf.pkg, true);
+      } catch (Throwable ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+      AppData.uiHandler.post(() -> {
+        if (isFinishing() || isDestroyed()) return;
+        ConsoleNode cur = ConsoleTree.findLeaf(mgr.root, uid);
+        if (cur == null) return;
+        if (cur.sessionUuid != null) {
+          Client.sendAction(cur.sessionUuid, "close", null, 0);
+          cur.sessionUuid = null;
+        }
+        cur.loading = false;
+        cur.failed = false;
+        cur.offline = false;
+        ensureSession(cur);
+        render();
+        toast(getString(R.string.console_toast_restart_app_fmt, cur.appName == null ? cur.pkg : cur.appName));
+      });
+    }, "lc-console-restart-app").start();
   }
 
   private void focusLeaf(String uid) {

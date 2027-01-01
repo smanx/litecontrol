@@ -440,6 +440,13 @@
   <string name="ui_log_clear_failed">清空日志失败</string>
   <string name="ui_log_copied">日志已复制到剪贴板</string>
   <string name="ui_log_copy_empty">暂无日志可复制</string>
+  <string name="ui_log_copy_size_title">选择复制大小</string>
+  <string name="ui_log_copy_size_sub">复制最近指定大小的日志到剪贴板</string>
+  <string name="ui_log_copy_10k">10 KB</string>
+  <string name="ui_log_copy_100k">100 KB</string>
+  <string name="ui_log_copy_1m">1 MB</string>
+  <string name="ui_log_copy_failed">复制失败，请尝试更小尺寸</string>
+  <string name="ui_log_copy_limited">1 MB 超出系统剪贴板上限，已复制最近约 450 KB 文本</string>
   <string name="ui_log_export_success">日志导出成功</string>
   <string name="ui_log_export_failed">日志导出失败</string>
   <string name="ui_log_cancel">取消</string>

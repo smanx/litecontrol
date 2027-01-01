@@ -433,6 +433,13 @@
   <string name="ui_log_clear_failed">Failed to clear logs</string>
   <string name="ui_log_copied">Logs copied to clipboard</string>
   <string name="ui_log_copy_empty">No logs to copy</string>
+  <string name="ui_log_copy_size_title">Choose copy size</string>
+  <string name="ui_log_copy_size_sub">Copy the most recent logs of the selected size</string>
+  <string name="ui_log_copy_10k">10 KB</string>
+  <string name="ui_log_copy_100k">100 KB</string>
+  <string name="ui_log_copy_1m">1 MB</string>
+  <string name="ui_log_copy_failed">Copy failed, try a smaller size</string>
+  <string name="ui_log_copy_limited">1 MB exceeds the clipboard limit; copied the latest ~450 KB instead</string>
   <string name="ui_log_export_success">Logs exported</string>
   <string name="ui_log_export_failed">Failed to export logs</string>
   <string name="ui_log_cancel">Cancel</string>

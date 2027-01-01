@@ -128,18 +128,52 @@ public class LogActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
   }
 
   private void copyLogs() {
+    UiBottomSheetDialog sheet = new UiBottomSheetDialog(this, false)
+      .setTitle(getString(R.string.ui_log_copy_size_title))
+      .setSubtitle(getString(R.string.ui_log_copy_size_sub))
+      .useVerticalButtons();
+    sheet.addButton(getString(R.string.ui_log_copy_10k), UiBottomSheetDialog.BUTTON_PRIMARY,
+      () -> copyLogsWithLimit(10 * 1024));
+    sheet.addButton(getString(R.string.ui_log_copy_100k), UiBottomSheetDialog.BUTTON_SECONDARY,
+      () -> copyLogsWithLimit(100 * 1024));
+    sheet.addButton(getString(R.string.ui_log_copy_1m), UiBottomSheetDialog.BUTTON_SECONDARY,
+      () -> copyLogsWithLimit(1024 * 1024));
+    sheet.addButton(getString(R.string.ui_log_cancel), UiBottomSheetDialog.BUTTON_SECONDARY, (Runnable) null);
+    sheet.show();
+  }
+
+  private void copyLogsWithLimit(final int limitBytes) {
     new Thread(() -> {
-      final String content = LogManager.readAll();
+      String content = LogManager.readTailBytes(limitBytes);
+      // Android 剪贴板 Binder 事务上限约 1MB（UTF-16 按 2 字节/字符计算），超过会 TransactionTooLargeException
+      final int MAX_CLIP_CHARS = 450_000;
+      boolean limited = false;
+      if (content.length() > MAX_CLIP_CHARS) {
+        int start = content.length() - MAX_CLIP_CHARS;
+        int nl = content.indexOf('\n', start);
+        if (nl > start && nl < content.length() - 1) start = nl + 1;
+        content = content.substring(start);
+        limited = true;
+      }
+      final String toCopy = content;
+      final boolean wasLimited = limited;
       runOnUiThread(() -> {
         if (isFinishing() || isDestroyed()) return;
-        if (content.trim().isEmpty()) {
+        if (toCopy.trim().isEmpty()) {
           Toast.makeText(this, R.string.ui_log_copy_empty, Toast.LENGTH_SHORT).show();
           return;
         }
-        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-        if (cm != null) {
-          cm.setPrimaryClip(ClipData.newPlainText("litecontrol_log", content));
-          Toast.makeText(this, R.string.ui_log_copied, Toast.LENGTH_SHORT).show();
+        try {
+          ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+          if (cm == null) {
+            Toast.makeText(this, R.string.ui_log_copy_failed, Toast.LENGTH_SHORT).show();
+            return;
+          }
+          cm.setPrimaryClip(ClipData.newPlainText("litecontrol_log", toCopy));
+          Toast.makeText(this, wasLimited ? R.string.ui_log_copy_limited : R.string.ui_log_copied,
+            Toast.LENGTH_SHORT).show();
+        } catch (Throwable ignored) {
+          Toast.makeText(this, R.string.ui_log_copy_failed, Toast.LENGTH_SHORT).show();
         }
       });
     }, "log-page-copy").start();
