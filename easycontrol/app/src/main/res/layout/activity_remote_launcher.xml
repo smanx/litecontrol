@@ -74,16 +74,6 @@
             android:tint="@color/ui_primary_text" />
 
           <ImageView
-            android:id="@+id/vd_manage_btn"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:layout_marginEnd="2dp"
-            android:contentDescription="@string/ui_vd_mgr_btn"
-            android:padding="8dp"
-            android:src="@drawable/ui_ic_extend"
-            android:tint="@color/ui_primary_text" />
-
-          <ImageView
             android:id="@+id/refresh_apps_btn"
             android:layout_width="36dp"
             android:layout_height="36dp"

@@ -34,6 +34,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import top.saymzx.easycontrol.app.DeviceDetailActivity;
 import top.saymzx.easycontrol.app.R;
 import top.saymzx.easycontrol.app.client.view.RemoteLauncherActivity;
+import top.saymzx.easycontrol.app.client.view.VdManagerDialog;
 import top.saymzx.easycontrol.app.client.Client;
 import top.saymzx.easycontrol.app.client.tools.AdbTools;
 import top.saymzx.easycontrol.app.databinding.ItemDevicesItemBinding;
@@ -581,6 +582,8 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
     rows.setOrientation(android.widget.LinearLayout.VERTICAL);
     UiMenuRows.addAction(rows, R.drawable.ui_ic_extend, false, activity.getString(R.string.ui_action_new_desktop_cast), null,
       false, true, () -> { sheet.dismiss(); openNewDesktopCast(device); });
+    UiMenuRows.addAction(rows, R.drawable.ui_ic_extend, false, activity.getString(R.string.ui_vd_mgr_btn), null,
+      false, true, () -> { sheet.dismiss(); VdManagerDialog.show(activity, device); });
     UiMenuRows.addAction(rows, R.drawable.ui_ic_edit, false, activity.getString(R.string.ui_action_edit), null,
       false, true, () -> {
         sheet.dismiss();

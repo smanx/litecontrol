@@ -89,6 +89,10 @@ public class UiBottomSheetDialog {
     this.context = context;
     this.overlayWindow = overlayWindow;
     b = UiBottomSheetBinding.inflate(LayoutInflater.from(context));
+    // 半透明抽屉底色：90% 不透明度（透明度较低），透出少量背景又保证文字可读
+    if (b.getRoot().getBackground() != null) {
+      b.getRoot().getBackground().mutate().setAlpha(230);
+    }
     dialog = new AnimatedDialog(context, this);
     dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
     dialog.setContentView(b.getRoot());

@@ -1,7 +1,6 @@
 package top.saymzx.easycontrol.app.client.view;
 
 import android.content.Context;
-import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Typeface;
 import android.text.Editable;
@@ -67,9 +66,8 @@ public class LauncherSmallPanels {
   private final LinearLayout homeRoot;
   private final LinearLayout homeHeaderRow;
   private final LinearLayout homeSearchBar;
-  private final TextView homeTitleView;
   private final LinearLayout homeStatusBar;
-  private final ImageView homeSearchBtn, homeVdBtn, homeRefreshBtn;
+  private final ImageView homeSearchBtn, homeRefreshBtn;
   private final ImageView homeSearchBack, homeSearchClear;
   private final EditText searchInput;
   private final RecyclerView appGrid;
@@ -172,8 +170,25 @@ public class LauncherSmallPanels {
     uiHandler.removeCallbacks(smallStatusLoopTask);
   }
 
+  private void syncSmallSearchBarSizeToHeader() {
+    if (homeHeaderRow == null || homeSearchBar == null) return;
+    int hw = homeHeaderRow.getWidth();
+    int hh = homeHeaderRow.getHeight();
+    ViewGroup.LayoutParams lp = homeSearchBar.getLayoutParams();
+    if (lp instanceof FrameLayout.LayoutParams) {
+      FrameLayout.LayoutParams flp = (FrameLayout.LayoutParams) lp;
+      if (hw > 0) flp.width = hw;
+      if (hh > 0) flp.height = hh;
+      homeSearchBar.setLayoutParams(flp);
+    }
+  }
+
   private void setSmallSearchExpanded(boolean expand) {
     if (homeHeaderRow == null || homeSearchBar == null) return;
+    if (expand) {
+      syncSmallSearchBarSizeToHeader();
+      homeSearchBar.post(this::syncSmallSearchBarSizeToHeader);
+    }
     homeHeaderRow.setVisibility(expand ? View.GONE : View.VISIBLE);
     homeSearchBar.setVisibility(expand ? View.VISIBLE : View.GONE);
     android.view.inputmethod.InputMethodManager imm =
@@ -208,50 +223,29 @@ public class LauncherSmallPanels {
     homeRoot.setFocusableInTouchMode(true);
     homeRoot.setElevation(UiTheme.dp(ctx, 4f));
 
-    // 顶部样式与全屏桌面主页完全一致：标题 + 状态图标 + 搜索按钮 + 扩展屏管理/刷新 同一行；
-    // 点击搜索按钮隐藏标题行、展开全宽搜索栏筛选应用（不再使用小窗独立样式）
+    // 顶部不再占满一整行：去掉标题文字，只把状态与功能图标聚拢成居中悬浮的半透明毛玻璃小胶囊，
+    // 直接叠在应用列表上方，横屏/竖屏都不额外挤占列表高度。
     homeHeaderRow = new LinearLayout(ctx);
     homeHeaderRow.setOrientation(LinearLayout.HORIZONTAL);
-    homeHeaderRow.setGravity(Gravity.CENTER_VERTICAL);
-    homeHeaderRow.setPadding(dp(14), dp(40), dp(10), dp(6)); // 顶部为 bar_line 横杠留位
-    homeRoot.addView(homeHeaderRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-    homeTitleView = new TextView(ctx);
-    homeTitleView.setText(device.name != null && !device.name.isEmpty() ? device.name : device.address);
-    homeTitleView.setTextColor(textMain);
-    homeTitleView.setTextSize(17f);
-    homeTitleView.setTypeface(Typeface.DEFAULT_BOLD);
-    homeTitleView.setSingleLine(true);
-    homeTitleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
-    homeTitleView.setMaxWidth(dp(160));
-    homeHeaderRow.addView(homeTitleView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    homeHeaderRow.setGravity(Gravity.CENTER_VERTICAL | Gravity.CENTER_HORIZONTAL);
+    homeHeaderRow.setPadding(dp(8), dp(2), dp(8), dp(2));
+    top.saymzx.easycontrol.app.ui.FrostedGlassDrawable headerGlass =
+      new top.saymzx.easycontrol.app.ui.FrostedGlassDrawable(ctx, dp(20));
+    headerGlass.setDark(UiTheme.isAppNight(ctx));
+    headerGlass.setCornerRadius(dp(20));
+    headerGlass.setGlassAlpha(0.34f);
+    homeHeaderRow.setBackground(headerGlass);
 
     homeStatusBar = new LinearLayout(ctx);
     homeStatusBar.setOrientation(LinearLayout.HORIZONTAL);
     homeStatusBar.setGravity(Gravity.CENTER_VERTICAL);
     LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-    sbLp.leftMargin = dp(8);
+    sbLp.rightMargin = dp(4);
     homeHeaderRow.addView(homeStatusBar, sbLp);
     applySmallDeviceStatus();
 
-    View spacer = new View(ctx);
-    homeHeaderRow.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
-
     homeSearchBtn = makeHeaderIcon(R.drawable.ui_ic_search, R.string.ui_launcher_search_hint, v -> setSmallSearchExpanded(true));
     homeHeaderRow.addView(homeSearchBtn, new LinearLayout.LayoutParams(dp(36), dp(36)));
-    homeVdBtn = makeHeaderIcon(R.drawable.ui_ic_extend, R.string.ui_vd_mgr_btn, v -> {
-      // 小窗内打开扩展屏管理：唤起全屏桌面并直接弹出管理弹框
-      android.app.Activity act = AppData.mainActivity;
-      if (act != null && !act.isFinishing() && !act.isDestroyed()) {
-        Intent intent = new Intent(act, RemoteLauncherActivity.class);
-        intent.putExtra("uuid", device.uuid);
-        intent.putExtra("openVdManager", true);
-        act.startActivity(intent);
-      }
-    });
-    LinearLayout.LayoutParams vdLp = new LinearLayout.LayoutParams(dp(36), dp(36));
-    vdLp.rightMargin = dp(2);
-    homeHeaderRow.addView(homeVdBtn, vdLp);
     homeRefreshBtn = makeHeaderIcon(R.drawable.ui_ic_refresh, R.string.ui_console_refresh_apps, v -> {
       appsRefreshStarted = false;
       appsLoaded = false;
@@ -261,25 +255,22 @@ public class LauncherSmallPanels {
     });
     homeHeaderRow.addView(homeRefreshBtn, new LinearLayout.LayoutParams(dp(36), dp(36)));
 
-    // 全宽搜索栏（默认隐藏），与全屏搜索态一致：返回箭头 + 输入框 + 清除按钮
+    // 搜索栏（默认隐藏）：与顶部胶囊同宽同位悬浮，不再全宽铺开
     homeSearchBar = new LinearLayout(ctx);
     homeSearchBar.setOrientation(LinearLayout.HORIZONTAL);
     homeSearchBar.setGravity(Gravity.CENTER_VERTICAL);
-    homeSearchBar.setPadding(dp(6), 0, dp(4), 0);
-    homeSearchBar.setBackground(UiTheme.roundStroke(UiTheme.surface(ctx), dp(12), UiTheme.divider(ctx), 2));
+    homeSearchBar.setPadding(dp(4), 0, dp(4), 0);
+    homeSearchBar.setBackground(UiTheme.roundStroke(UiTheme.surface(ctx), dp(20), UiTheme.divider(ctx), 2));
     homeSearchBar.setVisibility(View.GONE);
-    LinearLayout.LayoutParams hsLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
-    hsLp.leftMargin = dp(12); hsLp.rightMargin = dp(12); hsLp.topMargin = dp(34); hsLp.bottomMargin = dp(4);
-    homeRoot.addView(homeSearchBar, hsLp);
 
     homeSearchBack = makeHeaderIcon(R.drawable.ui_ic_back, R.string.ui_panel_back, v -> setSmallSearchExpanded(false));
-    homeSearchBar.addView(homeSearchBack, new LinearLayout.LayoutParams(dp(36), dp(36)));
+    homeSearchBar.addView(homeSearchBack, new LinearLayout.LayoutParams(dp(32), dp(32)));
 
     searchInput = new EditText(ctx);
     searchInput.setHint("搜索远端应用");
     searchInput.setHintTextColor(textSub);
     searchInput.setTextColor(textMain);
-    searchInput.setTextSize(14f);
+    searchInput.setTextSize(12.5f);
     searchInput.setSingleLine(true);
     searchInput.setBackground(null);
     LinearLayout.LayoutParams inputLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
@@ -296,7 +287,7 @@ public class LauncherSmallPanels {
     });
     homeSearchClear = makeHeaderIcon(R.drawable.ui_ic_close, R.string.ui_console_search_clear, v -> searchInput.setText(""));
     homeSearchClear.setVisibility(View.GONE);
-    homeSearchBar.addView(homeSearchClear, new LinearLayout.LayoutParams(dp(36), dp(36)));
+    homeSearchBar.addView(homeSearchClear, new LinearLayout.LayoutParams(dp(32), dp(32)));
 
     appGrid = new RecyclerView(ctx);
     GridLayoutManager glm = new GridLayoutManager(ctx, 4);
@@ -311,9 +302,23 @@ public class LauncherSmallPanels {
     appAdapter = new AppGridAdapter();
     appGrid.setAdapter(appAdapter);
     OverscrollBounce.attach(appGrid, true);
-    appGrid.setPadding(dp(4), 0, dp(4), dp(6));
+    // 列表铺满剩余空间，顶部留出悬浮图标胶囊的位置（clipToPadding=false 让滚动内容能透到胶囊下方）
+    appGrid.setPadding(dp(4), dp(74), dp(4), dp(52));
     appGrid.setClipToPadding(false);
-    homeRoot.addView(appGrid, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+    android.widget.FrameLayout gridWrap = new android.widget.FrameLayout(ctx);
+    homeRoot.addView(gridWrap, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+    gridWrap.addView(appGrid, new android.widget.FrameLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    FrameLayout.LayoutParams hhLp = new FrameLayout.LayoutParams(
+      ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+      Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+    hhLp.topMargin = dp(26); // 避开顶部 bar_line 拖动横杠
+    gridWrap.addView(homeHeaderRow, hhLp);
+    FrameLayout.LayoutParams hsLp = new FrameLayout.LayoutParams(
+      ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+      Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+    hsLp.topMargin = dp(26);
+    gridWrap.addView(homeSearchBar, hsLp);
 
     // ===== 多任务层 =====
     recentsRoot = new LinearLayout(ctx);

@@ -44,7 +44,9 @@ public class UiProgressDialog {
 
   private void applyThemeColors() {
     Context c = themeContext;
-    int cardBg = UiTheme.isOledActive(c) ? Color.BLACK : UiTheme.elevated(c);
+    int baseCardBg = UiTheme.isOledActive(c) ? Color.BLACK : UiTheme.elevated(c);
+    // 与底部弹框一致：背景保持约 90% 不透明度（alpha 230），轻微透出底层画面
+    int cardBg = Color.argb(230, Color.red(baseCardBg), Color.green(baseCardBg), Color.blue(baseCardBg));
     b.getRoot().setBackground(UiTheme.roundStroke(cardBg, UiTheme.dp(c, 24f),
       UiTheme.divider(c), UiTheme.strokePx(c, 1f)));
     b.getRoot().setOutlineProvider(new android.view.ViewOutlineProvider() {
@@ -53,7 +55,9 @@ public class UiProgressDialog {
         outline.setAlpha(1f);
       }
     });
-    b.progressRingWell.setBackground(UiTheme.circle(UiTheme.primarySoft(c)));
+    android.graphics.drawable.GradientDrawable ringWellBg = UiTheme.circle(UiTheme.primarySoft(c));
+    ringWellBg.setAlpha(230);
+    b.progressRingWell.setBackground(ringWellBg);
     b.progressRing.setIndeterminateTintList(ColorStateList.valueOf(UiTheme.primary(c)));
     b.title.setTextColor(UiTheme.text(c));
     b.progressText.setTextColor(UiTheme.textSecondary(c));

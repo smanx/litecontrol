@@ -452,7 +452,7 @@ public class ConsoleAddSheet {
     sheet.setClickable(true);
     sheet.setFocusable(true);
     boolean night = UiTheme.isNight(c);
-    int sheetColor = night ? 0xFF162036 : 0xFFFFFFFF;
+    int sheetColor = night ? 0xE6162036 : 0xE6FFFFFF; // 90% 不透明度，微透背景
     int sheetH;
     FrameLayout.LayoutParams slp;
     if (landscape) {

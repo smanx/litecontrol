@@ -92,10 +92,7 @@ public class RemoteLauncherActivity extends LcActivity {
   private top.saymzx.easycontrol.app.client.view.BatteryNumView batteryStatusIcon;
   private TextView recentsCpuView;
   private android.widget.ImageView screenStatusIcon;
-  private top.saymzx.easycontrol.app.ui.UiBottomSheetDialog vdDialog;
   private top.saymzx.easycontrol.app.ui.UiBottomSheetDialog exitCastDialog;
-  private LinearLayout vdListContainer;
-  private TextView vdListStatusTv;
   private boolean statusLoopStarted = false;
   private boolean activityResumed = false;
   private static final long STATUS_POLL_INTERVAL_MS = 5000L; // 顶部电池充放电功率每 5s 刷新一次
@@ -220,7 +217,6 @@ public class RemoteLauncherActivity extends LcActivity {
     setupViews();
     if (b != null) { b.rootFrame.setBackground(new top.saymzx.easycontrol.app.ui.AuroraBackdropDrawable(this)); b.desktopLayer.setBackground(new top.saymzx.easycontrol.app.ui.AuroraBackdropDrawable(this)); }
     setupMemSummaryToggle();
-    setupVdManageButton();
     setupLauncherPerfHud();
     // 严格优先 APP 列表：先发起并展示列表，状态胶囊先只显示本地缓存文本，首次真实拉取延后到列表新鲜刷新完成后
     loadAppsAndIcons(false);
@@ -233,9 +229,6 @@ public class RemoteLauncherActivity extends LcActivity {
       b.appLayer.setVisibility(View.GONE);
     } else {
       startLauncherSession();
-    }
-    if (getIntent().getBooleanExtra("openVdManager", false)) {
-      b.rootFrame.postDelayed(this::showVdManagerDialog, 400L);
     }
   }
 
@@ -254,9 +247,26 @@ public class RemoteLauncherActivity extends LcActivity {
     }
   }
 
-  // 搜索态切换：默认顶部只显示搜索按钮，点击后展开全宽搜索栏并聚焦输入；收起时清空筛选并恢复标题行
+  private void syncSearchBarSizeToHeader() {
+    if (b == null) return;
+    int hw = b.launcherHeaderRow.getWidth();
+    int hh = b.launcherHeaderRow.getHeight();
+    ViewGroup.LayoutParams lp = b.launcherSearchBar.getLayoutParams();
+    if (lp instanceof FrameLayout.LayoutParams) {
+      FrameLayout.LayoutParams flp = (FrameLayout.LayoutParams) lp;
+      if (hw > 0) flp.width = hw;
+      if (hh > 0) flp.height = hh;
+      b.launcherSearchBar.setLayoutParams(flp);
+    }
+  }
+
+  // 搜索态切换：点击搜索后在与顶部胶囊同宽的位置展开搜索框并聚焦输入；收起时清空筛选并恢复胶囊
   private void setSearchExpanded(boolean expand) {
     if (b == null) return;
+    if (expand) {
+      syncSearchBarSizeToHeader();
+      b.launcherSearchBar.post(this::syncSearchBarSizeToHeader);
+    }
     b.launcherHeaderRow.setVisibility(expand ? View.GONE : View.VISIBLE);
     b.launcherSearchBar.setVisibility(expand ? View.VISIBLE : View.GONE);
     android.view.inputmethod.InputMethodManager imm =
@@ -273,6 +283,53 @@ public class RemoteLauncherActivity extends LcActivity {
   }
 
   private void setupViews() {
+    // 顶部去掉长标题与两侧撑开弹簧，只留状态+功能图标聚拢成居中悬浮的半透明毛玻璃胶囊，
+    // 直接叠在应用列表上方不再独占一整行（横屏尤其省高度）。
+    for (int i = b.launcherHeaderRow.getChildCount() - 1; i >= 0; i--) {
+      View ch = b.launcherHeaderRow.getChildAt(i);
+      ViewGroup.LayoutParams plp = ch.getLayoutParams();
+      if (ch == b.launcherTitle || (plp instanceof android.widget.LinearLayout.LayoutParams
+          && ((android.widget.LinearLayout.LayoutParams) plp).weight > 0)) {
+        b.launcherHeaderRow.removeView(ch);
+      }
+    }
+    b.launcherHeaderRow.setGravity(Gravity.CENTER_VERTICAL | Gravity.CENTER_HORIZONTAL);
+    b.launcherHeaderRow.setPadding(UiTheme.dp(this, 8f), UiTheme.dp(this, 2f),
+      UiTheme.dp(this, 8f), UiTheme.dp(this, 2f));
+    top.saymzx.easycontrol.app.ui.FrostedGlassDrawable headerGlass =
+      new top.saymzx.easycontrol.app.ui.FrostedGlassDrawable(this, UiTheme.dp(this, 20f));
+    headerGlass.setDark(UiTheme.isAppNight(this));
+    headerGlass.setGlassAlpha(0.34f);
+    b.launcherHeaderRow.setBackground(headerGlass);
+    ViewGroup headerOldParent = (ViewGroup) b.launcherHeaderRow.getParent();
+    if (headerOldParent != null) headerOldParent.removeView(b.launcherHeaderRow);
+    ViewGroup gridParent = (ViewGroup) b.appGrid.getParent();
+    android.widget.FrameLayout.LayoutParams hhLp = new android.widget.FrameLayout.LayoutParams(
+      ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+      Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+    hhLp.topMargin = UiTheme.dp(this, 6f);
+    gridParent.addView(b.launcherHeaderRow, hhLp);
+    // 搜索框移到同一浮层并居中对齐顶部胶囊，展开时宽度动态取胶囊宽度
+    ViewGroup searchOldParent = (ViewGroup) b.launcherSearchBar.getParent();
+    if (searchOldParent != null) searchOldParent.removeView(b.launcherSearchBar);
+    android.widget.FrameLayout.LayoutParams sbarLp = new android.widget.FrameLayout.LayoutParams(
+      ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+      Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+    sbarLp.topMargin = UiTheme.dp(this, 6f);
+    gridParent.addView(b.launcherSearchBar, sbarLp);
+    b.launcherSearchBar.setPadding(UiTheme.dp(this, 4f), 0, UiTheme.dp(this, 4f), 0);
+    b.launcherSearchBar.setBackground(UiTheme.roundStroke(UiTheme.surface(this), UiTheme.dp(this, 20f),
+      UiTheme.divider(this), UiTheme.strokePx(this, 1f)));
+    android.widget.LinearLayout.LayoutParams backLp = (android.widget.LinearLayout.LayoutParams) b.launcherSearchBack.getLayoutParams();
+    backLp.width = UiTheme.dp(this, 32f); backLp.height = UiTheme.dp(this, 32f);
+    b.launcherSearchBack.setLayoutParams(backLp);
+    android.widget.LinearLayout.LayoutParams clearLp = (android.widget.LinearLayout.LayoutParams) b.launcherSearchClear.getLayoutParams();
+    clearLp.width = UiTheme.dp(this, 32f); clearLp.height = UiTheme.dp(this, 32f);
+    b.launcherSearchClear.setLayoutParams(clearLp);
+    b.launcherSearch.setTextSize(12.5f);
+    b.appGrid.setPadding(b.appGrid.getPaddingLeft(), UiTheme.dp(this, 56f),
+      b.appGrid.getPaddingRight(), b.appGrid.getPaddingBottom());
+
     // 预热：appLayer 保持 VISIBLE 但压在桌面下方，保证 surfaceView 一挂上就有有效 Surface、提前初始化 ClientPlayer
     b.appLayer.setVisibility(View.VISIBLE);
     b.appLayer.setAlpha(1f);
@@ -1509,308 +1566,6 @@ public class RemoteLauncherActivity extends LcActivity {
 
 
 
-  // ===== 扩展屏管理：列出被控所有非主屏扩展屏，支持切换当前桌面会话使用的屏 / 关闭空闲的轻控驻留屏 =====
-  private void setupVdManageButton() {
-    if (b == null || b.vdManageBtn == null) return;
-    b.vdManageBtn.setBackground(UiTheme.rippleBorderless(UiTheme.color(this, R.color.ui_ripple_neutral)));
-    b.vdManageBtn.setOnClickListener(v -> showVdManagerDialog());
-  }
-
-  // 扩展屏条目模型已抽离到同包 VdItem.java
-  private void showVdManagerDialog() {
-    if (closedActivity() || device == null) return;
-    if (vdDialog != null && vdDialog.isShowing()) return;
-    top.saymzx.easycontrol.app.ui.UiBottomSheetDialog sheet =
-      new top.saymzx.easycontrol.app.ui.UiBottomSheetDialog(this, false)
-        .setTitle(getString(R.string.ui_vd_mgr_btn))
-        .setSubtitle(getString(R.string.ui_vd_mgr_sub))
-        .setCloseVisible(true);
-
-    android.widget.ImageView refIv = new android.widget.ImageView(this);
-    refIv.setImageResource(R.drawable.ui_ic_refresh);
-    refIv.setColorFilter(UiTheme.textSecondary(this));
-    refIv.setPadding(UiTheme.dp(this, 8f), UiTheme.dp(this, 8f), UiTheme.dp(this, 8f), UiTheme.dp(this, 8f));
-    refIv.setBackground(UiTheme.rippleBorderless(UiTheme.color(this, R.color.ui_ripple_neutral)));
-    refIv.setContentDescription(getString(R.string.ui_dinfo_refresh));
-    refIv.setOnClickListener(v -> loadVdList());
-    sheet.addHeaderAction(refIv);
-
-    LinearLayout root = new LinearLayout(this);
-    root.setOrientation(LinearLayout.VERTICAL);
-    vdListStatusTv = new TextView(this);
-    vdListStatusTv.setTextSize(12f);
-    vdListStatusTv.setTextColor(UiTheme.textSecondary(this));
-    vdListStatusTv.setPadding(UiTheme.dp(this, 4f), UiTheme.dp(this, 2f), UiTheme.dp(this, 4f), UiTheme.dp(this, 10f));
-    vdListStatusTv.setText(R.string.ui_vd_mgr_loading);
-    root.addView(vdListStatusTv);
-
-    vdListContainer = new LinearLayout(this);
-    vdListContainer.setOrientation(LinearLayout.VERTICAL);
-    root.addView(vdListContainer);
-
-    sheet.setScrollContent(root, 480f);
-    sheet.setOnDismissListener(d -> vdDialog = null);
-    vdDialog = sheet;
-    sheet.show();
-    loadVdList();
-  }
-
-  private void loadVdList() {
-    if (device == null || vdDialog == null || !vdDialog.isShowing()) return;
-    if (vdListContainer != null) vdListContainer.removeAllViews();
-    if (vdListStatusTv != null) {
-      vdListStatusTv.setText(R.string.ui_vd_mgr_loading);
-      vdListStatusTv.setVisibility(View.VISIBLE);
-    }
-    final int curVd = currentSessionVdId();
-    final java.util.Map<String, String> pkgNames = new java.util.HashMap<>();
-    java.util.List<top.saymzx.easycontrol.app.helper.LauncherBridge.AppItem> cachedApps =
-      top.saymzx.easycontrol.app.helper.LauncherBridge.getCachedApps(device.getOriginUuid());
-    if (cachedApps != null) {
-      for (top.saymzx.easycontrol.app.helper.LauncherBridge.AppItem a : cachedApps) {
-        if (a != null && a.pkg != null) pkgNames.put(a.pkg, a.name != null ? a.name : a.pkg);
-      }
-    }
-    final Device dev = device;
-    new Thread(() -> {
-      top.saymzx.easycontrol.app.adb.Adb adb = null;
-      String out = null;
-      try {
-        adb = top.saymzx.easycontrol.app.client.tools.AdbTools.newAdb(dev);
-        out = adb.runAdbCmd("echo __D__; dumpsys display; echo __P__; ps -A -o PID,ARGS");
-      } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); } finally {
-        if (adb != null) try { adb.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
-      }
-      final java.util.List<VdItem> items = new ArrayList<>();
-      final String data = out;
-      final java.util.Map<Integer, java.util.List<String>> appsByDisp =
-        top.saymzx.easycontrol.app.helper.LauncherBridge.listAllVdTasksSync(dev);
-      runOnUiThread(() -> {
-        if (vdDialog == null || !vdDialog.isShowing() || closedActivity()) return;
-        if (data == null) {
-          if (vdListStatusTv != null) vdListStatusTv.setText(R.string.ui_dinfo_fail);
-          return;
-        }
-        // 1. 解析非 0 显示
-        java.util.Map<Integer, VdItem> byId = new java.util.TreeMap<>();
-        String dPart = LauncherTextUtils.secText(data, "__D__", "__P__");
-        for (String raw : dPart.split("\\r?\\n")) {
-          String s = raw.trim();
-          if (!s.contains("mBaseDisplayInfo=DisplayInfo{")) continue;
-          try {
-            java.util.regex.Matcher nm = java.util.regex.Pattern.compile("DisplayInfo\\{\"([^\"]*)\"").matcher(s);
-            String name = nm.find() ? nm.group(1) : "";
-            java.util.regex.Matcher idm = java.util.regex.Pattern.compile("displayId (\\d+)").matcher(s);
-            if (!idm.find()) continue;
-            int id = Integer.parseInt(idm.group(1));
-            if (id <= 0) continue;
-            java.util.regex.Matcher rm = java.util.regex.Pattern.compile("real (\\d+) x (\\d+)").matcher(s);
-            int w = 0, h = 0;
-            if (rm.find()) { w = Integer.parseInt(rm.group(1)); h = Integer.parseInt(rm.group(2)); }
-            java.util.regex.Matcher dm = java.util.regex.Pattern.compile("density (\\d+)").matcher(s);
-            int dpi = dm.find() ? Integer.parseInt(dm.group(1)) : 0;
-            java.util.regex.Matcher stm = java.util.regex.Pattern.compile("state ([A-Za-z]+)").matcher(s);
-            String st = ""; while (stm.find()) st = stm.group(1);
-            VdItem it = byId.get(id);
-            if (it == null) { it = new VdItem(); it.id = id; byId.put(id, it); }
-            it.name = name; it.w = w; it.h = h; it.dpi = dpi; it.state = st;
-            if (name != null && name.startsWith("lc:") && name.length() > 3) it.holderPkg = name.substring(3);
-          } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
-        }
-        // 2. 哪些 display_id 正被 scrcpy 进程镜像
-        java.util.Set<Integer> mirroredIds = new java.util.HashSet<>();
-        String pPart = LauncherTextUtils.secText(data, "__P__", null);
-        for (String l : pPart.split("\\r?\\n")) {
-          if (!(l.contains("com.genymobile.scrcpy.Server") || l.contains("ScrcpyLauncher")) || l.contains("CleanUp")) continue;
-          java.util.regex.Matcher m = java.util.regex.Pattern.compile("display_id=(\\d+)").matcher(l);
-          if (m.find()) mirroredIds.add(Integer.parseInt(m.group(1)));
-        }
-        for (VdItem it : byId.values()) {
-          it.mirrored = mirroredIds.contains(it.id);
-          it.isCur = (it.id == curVd);
-          if (it.holderPkg != null) {
-            if (it.holderPkg != null && it.holderPkg.startsWith(top.saymzx.easycontrol.app.scrcpy.VdHolderManager.LAUNCHER_VD_KEY)) {
-              it.label = getString(R.string.ui_vd_mgr_name_desk);
-            } else {
-              String nm = pkgNames.get(it.holderPkg);
-              if (nm == null) nm = appNameFromTail(it.holderPkg);
-              it.label = getString(R.string.ui_vd_mgr_name_app_fmt, nm);
-            }
-          } else {
-            it.label = getString(R.string.ui_vd_mgr_name_temp) + (it.name != null && !it.name.isEmpty() && !"scrcpy".equals(it.name) ? " · " + it.name : "");
-          }
-          java.util.List<String> pkgs = appsByDisp.get(it.id);
-          if (pkgs == null || pkgs.isEmpty()) it.appsText = getString(R.string.ui_vd_mgr_no_apps);
-          else {
-            java.util.List<String> names = new ArrayList<>();
-            for (String p : pkgs.subList(0, Math.min(3, pkgs.size()))) {
-              String n = pkgNames.get(p);
-              names.add(n != null ? n : appNameFromTail(p));
-            }
-            it.appsText = getString(R.string.ui_vd_mgr_apps_prefix) + android.text.TextUtils.join("、", names);
-          }
-          items.add(it);
-        }
-        if (vdListStatusTv != null) {
-          if (items.isEmpty()) {
-            vdListStatusTv.setText(R.string.ui_vd_mgr_empty);
-          } else {
-            vdListStatusTv.setVisibility(View.GONE);
-          }
-        }
-        renderVdList(items);
-      });
-    }, "lc-query-vds").start();
-  }
-
-  private int currentSessionVdId() {
-    int id = -1;
-    try { if (clientController != null) id = clientController.getTargetImeDisplayId(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
-    if (id <= 0) id = sessionVdDisplayId;
-    return id;
-  }
-
-  private String appNameFromTail(String pkg) {
-    int dot = pkg.lastIndexOf('.');
-    String s = (dot >= 0 && dot < pkg.length() - 1) ? pkg.substring(dot + 1) : pkg;
-    return s.length() > 10 ? pkg : s;
-  }
-
-  private void renderVdList(java.util.List<VdItem> items) {
-    if (vdListContainer == null) return;
-    vdListContainer.removeAllViews();
-    int curVd = currentSessionVdId();
-    for (VdItem it : items) {
-      LinearLayout card = new LinearLayout(this);
-      card.setOrientation(LinearLayout.VERTICAL);
-      card.setPadding(UiTheme.dp(this, 12f), UiTheme.dp(this, 10f), UiTheme.dp(this, 12f), UiTheme.dp(this, 10f));
-      card.setBackground(UiTheme.roundStroke(UiTheme.surface(this), UiTheme.dp(this, 14f),
-        UiTheme.divider(this), UiTheme.strokePx(this, 1f)));
-      LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-      clp.setMargins(0, UiTheme.dp(this, 2f), 0, UiTheme.dp(this, 8f));
-      vdListContainer.addView(card, clp);
-
-      // 标题 + 状态徽章
-      LinearLayout topRow = new LinearLayout(this);
-      topRow.setOrientation(LinearLayout.HORIZONTAL);
-      topRow.setGravity(Gravity.CENTER_VERTICAL);
-      TextView title = new TextView(this);
-      title.setText(it.label);
-      title.setTextSize(13.5f);
-      title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-      title.setTextColor(UiTheme.text(this));
-      topRow.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-      boolean usingCur = (it.id == curVd);
-      TextView tag = new TextView(this);
-      String tagTxt = usingCur ? getString(R.string.ui_vd_mgr_cur_tag) : (it.mirrored ? getString(R.string.ui_vd_mgr_other_tag) : getString(R.string.ui_vd_mgr_idle_tag));
-      tag.setText(tagTxt);
-      tag.setTextSize(10.5f);
-      boolean hi = usingCur || it.mirrored;
-      tag.setTextColor(hi ? UiTheme.primaryText(this) : UiTheme.textSecondary(this));
-      tag.setBackground(UiTheme.round(hi ? UiTheme.primarySoft(this) : UiTheme.surfaceSubtle(this), UiTheme.dp(this, 6f)));
-      tag.setPadding(UiTheme.dp(this, 7f), UiTheme.dp(this, 2f), UiTheme.dp(this, 7f), UiTheme.dp(this, 2f));
-      topRow.addView(tag);
-      card.addView(topRow);
-
-      TextView meta = new TextView(this);
-      String dim = (it.w > 0 ? it.w + "×" + it.h : "") + (it.dpi > 0 ? " / " + it.dpi + "dpi" : "");
-      meta.setText("ID " + it.id + (dim.isEmpty() ? "" : " · " + dim) + (it.state != null && !it.state.isEmpty() ? " · " + it.state : ""));
-      meta.setTextSize(11.5f);
-      meta.setTextColor(UiTheme.textSecondary(this));
-      meta.setPadding(0, UiTheme.dp(this, 4f), 0, 0);
-      card.addView(meta);
-
-      TextView apps = new TextView(this);
-      apps.setText(it.appsText);
-      apps.setTextSize(11.5f);
-      apps.setTextColor(UiTheme.textSecondary(this));
-      apps.setPadding(0, UiTheme.dp(this, 2f), 0, 0);
-      card.addView(apps);
-
-      // 底部操作行：仅轻控 holder 驻留屏提供「关闭此屏」（不提供切换到此屏）；非 holder 临时屏给出回收说明
-      if (it.holderPkg != null) {
-        LinearLayout btnRow = new LinearLayout(this);
-        btnRow.setOrientation(LinearLayout.HORIZONTAL);
-        btnRow.setGravity(Gravity.CENTER_VERTICAL | Gravity.RIGHT);
-        btnRow.setPadding(0, UiTheme.dp(this, 8f), 0, 0);
-        TextView closeBtn = makeVdActionBtn(getString(R.string.ui_vd_mgr_close), false);
-        closeBtn.setAlpha(1f);
-        closeBtn.setOnClickListener(v -> confirmCloseVd(it));
-        btnRow.addView(closeBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, UiTheme.dp(this, 32f)));
-        card.addView(btnRow);
-      } else if (!usingCur) {
-        TextView hint = new TextView(this);
-        hint.setText(R.string.ui_vd_mgr_temp_hint);
-        hint.setTextSize(10.5f);
-        hint.setTextColor(UiTheme.textSecondary(this));
-        hint.setPadding(0, UiTheme.dp(this, 6f), 0, 0);
-        card.addView(hint);
-      }
-    }
-  }
-
-  private TextView makeVdActionBtn(String text, boolean primary) {
-    TextView b = new TextView(this);
-    b.setText(text);
-    b.setTextSize(11.5f);
-    b.setGravity(Gravity.CENTER);
-    b.setSingleLine(true);
-    b.setTextColor(primary ? UiTheme.primaryText(this) : UiTheme.textSecondary(this));
-    int bg = primary ? UiTheme.primarySoft(this) : UiTheme.surfaceSubtle(this);
-    int ripple = UiTheme.color(this, R.color.ui_ripple_neutral);
-    b.setBackground(UiTheme.ripple(bg, UiTheme.dp(this, 16f), ripple));
-    b.setPadding(UiTheme.dp(this, 14f), 0, UiTheme.dp(this, 14f), 0);
-    return b;
-  }
-
-  private void confirmCloseVd(VdItem it) {
-    if (closedActivity() || it.holderPkg == null) return;
-    top.saymzx.easycontrol.app.ui.UiBottomSheetDialog cf =
-      new top.saymzx.easycontrol.app.ui.UiBottomSheetDialog(this, false)
-        .setTitle(getString(R.string.ui_vd_mgr_close_title))
-        .setSubtitle(it.label + " · ID " + it.id)
-        .setCloseVisible(true);
-    TextView tv = new TextView(this);
-    tv.setText(R.string.ui_vd_mgr_close_msg);
-    tv.setTextSize(13.5f);
-    tv.setTextColor(UiTheme.textSecondary(this));
-    int p = UiTheme.dp(this, 20f);
-    tv.setPadding(p, UiTheme.dp(this, 4f), p, UiTheme.dp(this, 10f));
-    cf.setContentView(tv);
-    cf.addButton(getString(R.string.config_conflict_cancel), top.saymzx.easycontrol.app.ui.UiBottomSheetDialog.BUTTON_SECONDARY, (Runnable) null);
-    cf.addButton(getString(R.string.ui_vd_mgr_close_confirm_btn), top.saymzx.easycontrol.app.ui.UiBottomSheetDialog.BUTTON_DANGER, () -> {
-      final String pkg = it.holderPkg;
-      final int vid = it.id;
-      final boolean closingCurrent = (vid == currentSessionVdId());
-      try { cf.dismiss(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
-      if (closingCurrent) {
-        // 当前屏正被本会话投屏：先干净关闭会话并退出桌面页，禁止自动重连重建，再强制销毁 holder 与虚拟屏
-        try { if (vdDialog != null) vdDialog.dismiss(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
-        keepSessionOnDestroy = false;
-        finish();
-      }
-      new Thread(() -> {
-        boolean ok = true;
-        try {
-          if (closingCurrent) Thread.sleep(1800L); // 等 scrcpy 流完全断开，避免正在销毁时仍占用镜像
-          top.saymzx.easycontrol.app.scrcpy.VdHolderManager.releaseResidentDisplay(device, pkg, false);
-        } catch (Exception e) {
-          ok = false;
-        }
-        final boolean okF = ok;
-        runOnUiThread(() -> {
-          android.content.Context appCtx = AppData.applicationContext;
-          android.widget.Toast.makeText(appCtx, okF
-            ? getString(R.string.ui_vd_mgr_closed_fmt, vid)
-            : getString(R.string.ui_dinfo_fail), android.widget.Toast.LENGTH_SHORT).show();
-          if (!closedActivity()) loadVdList();
-        });
-      }, "lc-force-close-vd").start();
-    });
-    cf.show();
-  }
-
   private void refreshRecentsMem() {
     if (b == null || device == null) return;
     String ou = device.getOriginUuid();
@@ -2712,8 +2467,6 @@ public class RemoteLauncherActivity extends LcActivity {
     cancelRecentCenterAnimator();
     dismissMenuPopup();
     mainHandler.removeCallbacksAndMessages(null);
-    try { if (vdDialog != null) vdDialog.dismissImmediately(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
-    vdDialog = null;
     if (deviceInfoDialog != null) { try { deviceInfoDialog.dismiss(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); } deviceInfoDialog = null; }
     if (clientController != null) clientController.clearLauncherFullView(this);
     if (!keepSessionOnDestroy) {
