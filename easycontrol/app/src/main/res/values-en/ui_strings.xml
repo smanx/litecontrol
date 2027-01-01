@@ -30,6 +30,7 @@
   <string name="ui_launcher_loading_app">Starting…</string>
   <string name="ui_launcher_apps_loading">Loading apps…</string>
   <string name="ui_launcher_fav_header">Favorites</string>
+  <string name="ui_launcher_recent_header">Recently used</string>
   <string name="ui_launcher_all_header">All apps</string>
   <string name="ui_launcher_fav_longpress_hint">Long-press icon for app menu</string>
   <string name="ui_launcher_menu">Menu</string>

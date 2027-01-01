@@ -218,6 +218,8 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
       @Override public void onViewDetachedFromWindow(View v) { brandLinkDrawable.setViewAttached(false); }
     });
     logoIv.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+    // 软件图层渲染：绕开部分 GPU（如荣耀麒麟 Mali 系）硬件描边抗锯齿瑕疵导致的边缘毛刺，按 View 像素 1:1 输出
+    logoIv.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
     LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(UiTheme.dp(this, 38f), UiTheme.dp(this, 38f));
     logoLp.setMarginEnd(UiTheme.dp(this, 8f));
     brandRow.addView(logoIv, logoLp);

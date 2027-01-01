@@ -31,6 +31,7 @@
   <string name="ui_launcher_loading_app">正在启动…</string>
   <string name="ui_launcher_apps_loading">正在加载远端应用…</string>
   <string name="ui_launcher_fav_header">收藏</string>
+  <string name="ui_launcher_recent_header">最近运行</string>
   <string name="ui_launcher_all_header">全部应用</string>
   <string name="ui_launcher_fav_longpress_hint">长按图标打开操作菜单</string>
   <string name="ui_launcher_menu">菜单</string>

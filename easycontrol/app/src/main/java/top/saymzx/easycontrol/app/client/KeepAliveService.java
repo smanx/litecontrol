@@ -135,8 +135,10 @@ public class KeepAliveService extends Service {
       NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
       if (nm != null) nm.createNotificationChannel(channel);
     }
-    Intent openIntent = new Intent(this, MainActivity.class);
-    openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+    // 用启动器 Intent 把已有任务整体切回前台（不带 CLEAR_TOP），保留并直接回到按 Home 前的全屏投屏页
+    Intent openIntent = getPackageManager().getLaunchIntentForPackage(getPackageName());
+    if (openIntent == null) openIntent = new Intent(this, MainActivity.class);
+    openIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
     PendingIntent pi = PendingIntent.getActivity(this, 0, openIntent,
       Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
         ? PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE

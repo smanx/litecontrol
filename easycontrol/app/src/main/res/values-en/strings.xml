@@ -157,8 +157,8 @@
 
   <!-- Foreground service notification for casting keep-alive -->
   <string name="keepalive_channel_name">Casting service</string>
-  <string name="keepalive_notification_title">Easycontrol is casting</string>
-  <string name="keepalive_notification_text">Tap to return to Easycontrol</string>
+  <string name="keepalive_notification_title">LiteControl is casting</string>
+  <string name="keepalive_notification_text">Tap to return to LiteControl</string>
 
   <!-- 全屏菜单快速切换应用 -->
   <string name="switch_app_title">Quick switch app</string>

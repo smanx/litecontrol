@@ -873,7 +873,22 @@ public class RemoteLauncherActivity extends LcActivity {
         gridItems.add(RowItem.header(1));
         for (LauncherBridge.AppItem a : favItems) gridItems.add(RowItem.ofApp(a));
       }
-      // 2) 「最近运行」区块不展示；全量列表未加载完前（appsLoaded=false）只先展示上方「收藏」分区，不提前显示半截全部应用
+      // 2) 最近运行：按最近启动从新到旧，最多展示当前网格列数对应的 2 行
+      int span = 4;
+      RecyclerView.LayoutManager rlm = b.appGrid.getLayoutManager();
+      if (rlm instanceof GridLayoutManager) span = ((GridLayoutManager) rlm).getSpanCount();
+      int maxRecent = Math.max(2, span) * 2;
+      List<LauncherBridge.AppItem> recentItems = new ArrayList<>();
+      for (AppStore.RecentApp r : AppStore.getRecents(su)) {
+        if (recentItems.size() >= maxRecent) break;
+        LauncherBridge.AppItem a = appByPkg.get(r.pkg);
+        if (a != null) recentItems.add(a);
+      }
+      if (!recentItems.isEmpty()) {
+        gridItems.add(RowItem.header(2));
+        for (LauncherBridge.AppItem a : recentItems) gridItems.add(RowItem.ofApp(a));
+      }
+      // 3) 全部应用；全量列表未加载完前（appsLoaded=false）只先展示上方分区，不提前显示半截全部应用
       if (appsLoaded) {
         gridItems.add(RowItem.header(3));
         for (LauncherBridge.AppItem a : allApps) gridItems.add(RowItem.ofApp(a));
@@ -2542,6 +2557,9 @@ public class RemoteLauncherActivity extends LcActivity {
         if (ri.headerCode == 1) {
           title.setText(R.string.ui_launcher_fav_header);
           title.setTextColor(UiTheme.primaryText(RemoteLauncherActivity.this));
+        } else if (ri.headerCode == 2) {
+          title.setText(R.string.ui_launcher_recent_header);
+          title.setTextColor(UiTheme.textSecondary(RemoteLauncherActivity.this));
         } else {
           title.setText(R.string.ui_launcher_all_header);
           title.setTextColor(UiTheme.textSecondary(RemoteLauncherActivity.this));

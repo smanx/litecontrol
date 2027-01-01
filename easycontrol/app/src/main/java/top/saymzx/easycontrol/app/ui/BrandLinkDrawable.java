@@ -30,6 +30,7 @@ public class BrandLinkDrawable extends Drawable {
   private final Path speakerPath = new Path();
   private final Path homeKeyPath = new Path();
   private final Path frontFillPath = new Path();
+  private final Path backBodyFillPath = new Path();
   private final Path bridgePath = new Path();
   private final Path wave1Path = new Path();
   private final Path wave2Path = new Path();
@@ -44,7 +45,10 @@ public class BrandLinkDrawable extends Drawable {
   private final int ctrlColor;
   private final int screenFillColor;
   private final int onlineColor;
+  private final int bodyFillColor;
 
+  private float unitScale = 1f;
+  private float builtScale = 0f;
   private ValueAnimator animator;
   private int timeMs = 0;
   private boolean castingActive = false;
@@ -59,22 +63,7 @@ public class BrandLinkDrawable extends Drawable {
     videoColor = UiTheme.color(context, R.color.ui_brand_video_dot);
     screenFillColor = UiTheme.color(context, R.color.ui_brand_screen_fill);
     onlineColor = UiTheme.success(context);
-
-    // 与 ui_ic_brand_mark.xml 完全一致的轮廓坐标（viewport 24x24）
-    backPath.moveTo(9.2f, 5.9f);
-    backPath.lineTo(9.2f, 4.2f);
-    backPath.arcTo(new RectF(9.2f, 2.0f, 13.6f, 6.4f), 180f, 90f, false);
-    backPath.lineTo(18.2f, 2.0f);
-    backPath.arcTo(new RectF(16.0f, 2.0f, 20.4f, 6.4f), 270f, 90f, false);
-    backPath.lineTo(20.4f, 16.2f);
-    backPath.arcTo(new RectF(16.0f, 14.0f, 20.4f, 18.4f), 0f, 90f, false);
-    backPath.lineTo(14.5f, 18.4f);
-
-    frontPath.addRoundRect(new RectF(3.6f, 5.6f, 14.8f, 22.0f), 2.2f, 2.2f, Path.Direction.CW);
-    speakerPath.moveTo(7.7f, 9.0f);
-    speakerPath.lineTo(10.7f, 9.0f);
-    homeKeyPath.addRoundRect(new RectF(7.95f, 18.45f, 10.45f, 20.55f), 0.65f, 0.65f, Path.Direction.CW);
-    frontFillPath.addRoundRect(new RectF(4.1f, 6.1f, 14.3f, 21.5f), 1.7f, 1.7f, Path.Direction.CW);
+    bodyFillColor = UiTheme.bg(context);
 
     bridgePath.moveTo(17.4f, 5.6f);
     bridgePath.cubicTo(20.6f, 7.0f, 20.0f, 11.8f, 11.8f, 13.0f);
@@ -143,9 +132,17 @@ public class BrandLinkDrawable extends Drawable {
     Rect b = getBounds();
     float w = b.width(), h = b.height();
     if (w <= 0 || h <= 0) return;
-    float scale = Math.min(w, h) / 24f;
+    float boxPx = Math.max(24f, Math.round(Math.min(w, h)));
+    float scale = boxPx / 24f;
+    unitScale = scale;
+    if (builtScale != scale) {
+      rebuildAlignedPaths();
+      builtScale = scale;
+    }
     canvas.save();
-    canvas.translate(b.left + (w - 24f * scale) / 2f, b.top + (h - 24f * scale) / 2f);
+    float tx = b.left + Math.round((w - boxPx) / 2f);
+    float ty = b.top + Math.round((h - boxPx) / 2f);
+    canvas.translate(tx, ty);
     canvas.scale(scale, scale);
 
     if (!castingActive || timeMs <= 0) {
@@ -156,18 +153,63 @@ public class BrandLinkDrawable extends Drawable {
     canvas.restore();
   }
 
-  /** 与 ui_ic_brand_mark.xml 逐路径一致，确保无投屏时外观与改动前完全相同。 */
+  /** 直线中心按物理像素对齐：线宽取整像素，奇数宽中心落在像素中心、偶数宽中心落在像素边界，消除两侧灰边毛刺。 */
+  private float snapCenter(float v, float widthLogical) {
+    float pxW = Math.max(1f, Math.round(widthLogical * unitScale));
+    float posPx = v * unitScale;
+    // 奇数像素线宽：中心落在像素中心(x.5) -> 覆盖整数个完整像素；偶数线宽：中心落在像素边界(x.0)
+    float snapped = (pxW % 2f >= 0.5f) ? (float) Math.floor(posPx) + 0.5f : Math.round(posPx);
+    return snapped / unitScale;
+  }
+
+  private float snapEdge(float v) {
+    return Math.round(v * unitScale) / unitScale;
+  }
+
+  private void rebuildAlignedPaths() {
+    float sw = 1.65f;
+    backPath.reset();
+    backPath.moveTo(snapCenter(9.2f, sw), snapCenter(5.9f, sw));
+    backPath.lineTo(snapCenter(9.2f, sw), snapCenter(4.2f, sw));
+    backPath.arcTo(new RectF(snapCenter(9.2f, sw), snapCenter(2.0f, sw), snapCenter(13.6f, sw), snapCenter(6.4f, sw)), 180f, 90f, false);
+    backPath.lineTo(snapCenter(18.2f, sw), snapCenter(2.0f, sw));
+    backPath.arcTo(new RectF(snapCenter(16.0f, sw), snapCenter(2.0f, sw), snapCenter(20.4f, sw), snapCenter(6.4f, sw)), 270f, 90f, false);
+    backPath.lineTo(snapCenter(20.4f, sw), snapCenter(16.2f, sw));
+    backPath.arcTo(new RectF(snapCenter(16.0f, sw), snapCenter(14.0f, sw), snapCenter(20.4f, sw), snapCenter(18.4f, sw)), 0f, 90f, false);
+    backPath.lineTo(snapCenter(14.5f, sw), snapCenter(18.4f, sw));
+
+    backBodyFillPath.reset();
+    backBodyFillPath.addRoundRect(new RectF(snapEdge(9.2f), snapEdge(2.0f), snapEdge(20.4f), snapEdge(18.4f)), 2.2f, 2.2f, Path.Direction.CW);
+
+    frontPath.reset();
+    frontPath.addRoundRect(new RectF(snapCenter(3.6f, sw), snapCenter(5.6f, sw), snapCenter(14.8f, sw), snapCenter(22.0f, sw)), 2.2f, 2.2f, Path.Direction.CW);
+
+    speakerPath.reset();
+    speakerPath.moveTo(snapEdge(7.6f), snapCenter(9.0f, 1.6f));
+    speakerPath.lineTo(snapEdge(10.8f), snapCenter(9.0f, 1.6f));
+
+    homeKeyPath.reset();
+    homeKeyPath.addRoundRect(new RectF(snapEdge(7.95f), snapEdge(18.45f), snapEdge(10.45f), snapEdge(20.55f)), 0.65f, 0.65f, Path.Direction.CW);
+
+    frontFillPath.reset();
+    frontFillPath.addRoundRect(new RectF(snapEdge(4.1f), snapEdge(6.1f), snapEdge(14.3f), snapEdge(21.5f)), 1.7f, 1.7f, Path.Direction.CW);
+  }
+
   private void drawStaticIcon(Canvas canvas) {
+    fill(bodyFillColor, 1f);
+    canvas.drawPath(backBodyFillPath, paint);
     stroke(backColor, 1.65f, Paint.Cap.BUTT, 1f);
     canvas.drawPath(backPath, paint);
 
+    fill(bodyFillColor, 1f);
+    canvas.drawPath(frontPath, paint);
     stroke(frontColor, 1.65f, Paint.Cap.ROUND, 1f);
     canvas.drawPath(frontPath, paint);
 
     stroke(frontColor, 1.6f, Paint.Cap.ROUND, 1f);
     canvas.drawPath(speakerPath, paint);
 
-    stroke(frontColor, 1.45f, Paint.Cap.ROUND, 1f);
+    fill(frontColor, 1f);
     canvas.drawPath(homeKeyPath, paint);
   }
 
@@ -187,6 +229,10 @@ public class BrandLinkDrawable extends Drawable {
     canvas.scale(bScale, bScale);
     canvas.translate(-14.8f, -10.2f);
 
+    // 后机先铺不透明底色遮挡背景，再叠屏幕微光
+    fill(bodyFillColor, 1f);
+    canvas.drawPath(backBodyFillPath, paint);
+
     // 后机屏幕可见区域微光
     float backGlowIn = easeOutCubic(win(t, 900f, 1180f));
     float backGlowOut = easeInOutCubic(win(t, 3600f, 4100f));
@@ -203,7 +249,7 @@ public class BrandLinkDrawable extends Drawable {
       canvas.drawRoundRect(15.9f, 6.4f, 17.6f, 7.15f, 0.38f, 0.38f, paint);
     }
 
-    // 后机本体
+    // 后机本体轮廓
     stroke(backColor, 1.65f, Paint.Cap.BUTT, 1f);
     canvas.drawPath(backPath, paint);
     canvas.restore();
@@ -222,7 +268,11 @@ public class BrandLinkDrawable extends Drawable {
       canvas.drawPath(wave2Path, paint);
     }
 
-    // 前机内屏淡入（仅在镜像/反控阶段遮住后方交叉线，首尾完全透明）
+    // 前机机身始终铺不透明底色，避免后机线条与背景杂物透进前机
+    fill(bodyFillColor, 1f);
+    canvas.drawPath(frontPath, paint);
+
+    // 前机内屏淡入（仅在镜像/反控阶段叠加屏幕色）
     float fillOp = 0.94f * smooth(win(t, 950f, 1250f)) * endFade;
     if (fillOp > 0.005f) {
       fill(screenFillColor, fillOp);
@@ -307,7 +357,7 @@ public class BrandLinkDrawable extends Drawable {
     canvas.drawPath(speakerPath, paint);
 
     float hk = (t >= 740f && t <= 930f) ? (float) Math.sin(win(t, 740f, 930f) * Math.PI) : 0f;
-    stroke(frontColor, 1.45f, Paint.Cap.ROUND, 1f - 0.45f * hk);
+    fill(frontColor, 1f - 0.45f * hk);
     canvas.drawPath(homeKeyPath, paint);
 
     // 在线状态小绿点呼吸（04 稳态）
@@ -350,7 +400,8 @@ public class BrandLinkDrawable extends Drawable {
   private void stroke(int color, float width, Paint.Cap cap, float alpha) {
     paint.setPathEffect(null);
     paint.setStyle(Paint.Style.STROKE);
-    paint.setStrokeWidth(width);
+    float pxWidth = Math.max(1f, Math.round(width * unitScale));
+    paint.setStrokeWidth(pxWidth / unitScale);
     paint.setStrokeCap(cap);
     paint.setStrokeJoin(Paint.Join.ROUND);
     paint.setColor(color);
