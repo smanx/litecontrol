@@ -850,39 +850,47 @@ public class ClientController implements SurfaceHolder.Callback {
     return new Pair<>(Math.max(PublicTools.dp2px(160f), maxW), Math.max(PublicTools.dp2px(220f), maxH));
   }
 
-  private void setSmallWindowSize(ByteBuffer byteBuffer) {
-    int width = byteBuffer.getInt();
-    int height = byteBuffer.getInt();
-    final int finalWidth;
-    final int finalHeight;
+  private int[] computeClampedSmallPicSize(int width, int height) {
     final int minEdge = PublicTools.dp2px(minSmallShortEdgeDp);
     // 拖拽自适应：宽高独立（不等比），直接用传入的宽高（虚拟屏分辨率会同步跟随），下限 96dp
     boolean dragResize = device.dragResize && device.castMode != top.saymzx.easycontrol.app.entity.CastMode.MIRROR;
     Pair<Integer, Integer> maxPic = getSmallWindowMaxPictureSize();
     if (dragResize) {
-      finalWidth = Math.min(Math.max(width, minEdge), maxPic.first);
-      finalHeight = Math.min(Math.max(height > 0 ? height : width, minEdge), maxPic.second);
+      int finalWidth = Math.min(Math.max(width, minEdge), maxPic.first);
+      int finalHeight = Math.min(Math.max(height > 0 ? height : width, minEdge), maxPic.second);
+      return new int[]{finalWidth, finalHeight};
     } else if (videoSize != null && videoSize.first > 0 && videoSize.second > 0) {
       float ratio = (float) videoSize.first / videoSize.second;
       // 短边不小于 minEdge，同时宽高都不超过屏幕可容纳最大画面（超出时严格按原比例收敛宽度）
       int minW = ratio >= 1f ? Math.round(minEdge / ratio) : minEdge;
       int maxW = Math.min(maxPic.first, Math.round(maxPic.second * ratio));
       maxW = Math.max(minW, maxW);
-      width = Math.min(Math.max(width, minW), maxW);
-      finalWidth = width;
-      finalHeight = Math.round(width / ratio);
+      int w = Math.min(Math.max(width, minW), maxW);
+      return new int[]{w, Math.round(w / ratio)};
     } else {
-      finalWidth = Math.max(width, 1);
-      finalHeight = Math.max(height > 0 ? height : finalWidth, 1);
+      int finalWidth = Math.max(width, 1);
+      int finalHeight = Math.max(height > 0 ? height : finalWidth, 1);
+      return new int[]{finalWidth, finalHeight};
     }
-    AppData.uiHandler.post(() -> {
-      smallWindowSize = new Pair<>(finalWidth, finalHeight);
-      surfaceSize = smallWindowSize;
-      ViewGroup.LayoutParams layoutParams = surfaceView.getLayoutParams();
-      layoutParams.width = finalWidth;
-      layoutParams.height = finalHeight;
-      surfaceView.setLayoutParams(layoutParams);
-    });
+  }
+
+  /** 主线程同步设置小窗画面宽高（四角缩放拖动时调用，保证尺寸变化与窗口位置补偿在同一帧生效）。 */
+  public int[] applySmallWindowSizeSync(int width, int height) {
+    int[] size = computeClampedSmallPicSize(width, height);
+    smallWindowSize = new Pair<>(size[0], size[1]);
+    surfaceSize = smallWindowSize;
+    ViewGroup.LayoutParams layoutParams = surfaceView.getLayoutParams();
+    layoutParams.width = size[0];
+    layoutParams.height = size[1];
+    surfaceView.setLayoutParams(layoutParams);
+    return size;
+  }
+
+  private void setSmallWindowSize(ByteBuffer byteBuffer) {
+    int width = byteBuffer.getInt();
+    int height = byteBuffer.getInt();
+    final int[] size = computeClampedSmallPicSize(width, height);
+    AppData.uiHandler.post(() -> applySmallWindowSizeSync(size[0], size[1]));
   }
 
   private void updateVideoSize(ByteBuffer byteBuffer) {

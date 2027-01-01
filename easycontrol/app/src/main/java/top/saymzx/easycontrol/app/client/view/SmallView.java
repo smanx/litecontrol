@@ -1408,21 +1408,27 @@ public class SmallView extends ViewOutlineProvider {
     final int[] downY = new int[1];
     final int[] startWidth = new int[1];
     final int[] startHeight = new int[1];
+    final int[] startParamsX = new int[1];
+    final int[] startParamsY = new int[1];
     final float[] ratio = new float[1];
     handle.setOnTouchListener((v, event) -> {
       switch (event.getActionMasked()) {
         case MotionEvent.ACTION_DOWN:
           if (clientController == null) return true;
+          hideMenu(); // 收起菜单避免其尺寸/边距偏移参与根窗口 WRAP_CONTENT 测量
           downX[0] = (int) event.getRawX();
           downY[0] = (int) event.getRawY();
           ViewGroup.LayoutParams lp = clientController.getTextureView().getLayoutParams();
           startWidth[0] = lp.width;
           startHeight[0] = lp.height;
+          startParamsX[0] = smallViewParams.x;
+          startParamsY[0] = smallViewParams.y;
           Pair<Integer, Integer> vs = clientController.getVideoSize();
           ratio[0] = (vs != null && vs.second != 0) ? (float) vs.first / vs.second : (float) startWidth[0] / startHeight[0];
           isResizing = true;
           break;
         case MotionEvent.ACTION_MOVE:
+          if (!isResizing || clientController == null) break;
           int dx = (int) event.getRawX() - downX[0];
           int dy = (int) event.getRawY() - downY[0];
           // 左/上角：向外拖（dx<0 或 dy<0）应放大，故取反
@@ -1447,14 +1453,31 @@ public class SmallView extends ViewOutlineProvider {
             height = 0; // 控制器按 ratio 从 width 算高度
           }
 
-          // 拖动中只改画面尺寸，窗口 WRAP_CONTENT 自动缩放，实时流畅。
-          // 不调 updateViewLayout 改位置——那会触发窗口重测吞掉尺寸，导致"只平移不放大"。
-          setSmallWindowSize(width, height);
+          // 主线程同步应用画面尺寸与窗口坐标：尺寸增长量中属于被拖动左/上边的部分，
+          // 通过反向平移根窗口 x/y 抵消，使对角（右下/右/下/左上）在屏幕上纹丝不动。
+          int[] pic = clientController.applySmallWindowSizeSync(width, height);
+          int newX = left ? startParamsX[0] + (startWidth[0] - pic[0]) : startParamsX[0];
+          int newY = top ? startParamsY[0] + (startHeight[0] - pic[1]) : startParamsY[0];
+          if (newX != smallViewParams.x || newY != smallViewParams.y) {
+            updateView(newX, newY);
+          }
+
+          if (dragResizeEnabled()) {
+            lastDragWidth = pic[0];
+            lastDragHeight = pic[1];
+            long now = System.currentTimeMillis();
+            if (now - lastResizeTime >= 300) {
+              lastResizeTime = now;
+              sendResize(pic[0], pic[1]);
+            }
+          }
           break;
         case MotionEvent.ACTION_UP:
         case MotionEvent.ACTION_CANCEL:
           isResizing = false;
           flushDragResize();
+          // 持久化缩放后的窗口位置（供下次以小窗打开及方向切换时读取）
+          if (clientController != null) updateSite(smallViewParams.x, smallViewParams.y);
           // 松手布局落定后做一次温和位置收拢（仅修正超出屏幕的边缘，不改变比例、不瞬移窗口）
           smallView.getRoot().postDelayed(this::checkSizeAndSite, 160L);
           break;
