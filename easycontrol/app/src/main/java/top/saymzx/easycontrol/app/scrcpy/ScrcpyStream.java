@@ -331,12 +331,12 @@ public class ScrcpyStream {
         }
       }
       // 桌面投屏（launcherHosted）：走独立 holder 驻留虚拟屏，关闭投屏仅断开 scrcpy 镜像不销毁虚拟屏，
-      // 屏上的设置/应用继续留在该虚拟屏内运行；holder 空闲满 15 分钟未被镜像才 release 虚拟屏（届时任务才退回主屏）。
+      // 屏上的设置/应用继续留在该虚拟屏内运行；holder 按设备配置的空闲超时回收（仅未被投屏且屏上无用户 App 时计时，0=不超时）。
       if (!residentOk && device.launcherHosted && !device.dragResize) {
         try {
           int rw = customSize ? device.customResolutionWidth : localFallbackW;
           int rh = customSize ? device.customResolutionHeight : localFallbackH;
-          long idleMs = 15L * 60L * 1000L; // 15 分钟空闲超时
+          long idleMs = device.launcherVdIdleMinutes <= 0 ? 0L : device.launcherVdIdleMinutes * 60L * 1000L;
           String holderKey = (device.launcherVdKey != null && !device.launcherVdKey.isEmpty())
             ? device.launcherVdKey : top.saymzx.easycontrol.app.scrcpy.VdHolderManager.LAUNCHER_VD_KEY;
           int vdId = top.saymzx.easycontrol.app.scrcpy.VdHolderManager.ensureResidentDisplay(

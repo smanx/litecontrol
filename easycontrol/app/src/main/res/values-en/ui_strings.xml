@@ -241,6 +241,11 @@
   <string name="ui_cfg_video_codec">Display &amp; codec</string>
   <string name="ui_cfg_connect_boot">Startup parameters</string>
   <string name="ui_cfg_custom_res">Virtual display resolution &amp; PPI</string>
+  <string name="ui_cfg_vd_idle_timeout">Desktop screen idle timeout</string>
+  <string name="ui_cfg_vd_idle_timeout_detail">Release extended screens after this idle time only when no user app is running and not mirrored; kept while apps run</string>
+  <string name="ui_cfg_vd_idle_15m">15 min (default)</string>
+  <string name="ui_cfg_vd_idle_min_fmt">%1$d min</string>
+  <string name="ui_cfg_vd_idle_never">Never release automatically</string>
   <string name="ui_cfg_res_width">Custom width</string>
   <string name="ui_cfg_res_height">Custom height</string>
   <string name="ui_cfg_ppi_label">PPI (pixel density)</string>

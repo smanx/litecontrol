@@ -93,6 +93,8 @@ public class Device {
   public int appResidentMaxCount = 3;
   // 桌面投屏多任务切换应用时过渡封面的遮挡与本地放大动画时长（毫秒）：越大动画越慢，用于等待扩展屏内部切换动画结束
   public int taskSwitchAnimMs = 1200;
+  // 桌面扩展屏空闲回收时间（分钟）：屏上无用户 App 且未被投屏时空闲满该时长才释放扩展屏；0=永不自动回收
+  public int launcherVdIdleMinutes = 15;
   // 宽高都留空时默认不生效；宽高都填写后自动生效（0 表示该参数为空）
   public int customResolutionWidth = 0;
   public int customResolutionHeight = 0;
@@ -206,6 +208,7 @@ public class Device {
     newDevice.appResidentMinutes = appResidentMinutes;
     newDevice.appResidentMaxCount = appResidentMaxCount;
     newDevice.taskSwitchAnimMs = taskSwitchAnimMs;
+    newDevice.launcherVdIdleMinutes = launcherVdIdleMinutes;
 
     newDevice.customResolutionWidth = customResolutionWidth;
     newDevice.customResolutionHeight = customResolutionHeight;

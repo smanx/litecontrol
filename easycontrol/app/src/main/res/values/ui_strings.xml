@@ -243,6 +243,11 @@
   <string name="ui_cfg_video_codec">画面与编码</string>
   <string name="ui_cfg_connect_boot">连接启动参数</string>
   <string name="ui_cfg_custom_res">虚拟屏分辨率与 PPI</string>
+  <string name="ui_cfg_vd_idle_timeout">桌面扩展屏空闲回收</string>
+  <string name="ui_cfg_vd_idle_timeout_detail">屏上无用户应用且未投屏时，空闲满此时长自动回收扩展屏；屏上有应用运行则一直保留</string>
+  <string name="ui_cfg_vd_idle_15m">15 分钟（默认）</string>
+  <string name="ui_cfg_vd_idle_min_fmt">%1$d 分钟</string>
+  <string name="ui_cfg_vd_idle_never">永不自动回收</string>
   <string name="ui_cfg_res_width">自定义宽度</string>
   <string name="ui_cfg_res_height">自定义高度</string>
   <string name="ui_cfg_ppi_label">PPI（像素密度）</string>

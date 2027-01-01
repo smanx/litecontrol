@@ -25,7 +25,8 @@ public class DbHelper extends SQLiteOpenHelper {
   // 升到 41：新增 useLocalKeyboard（优先使用本机键盘，默认 false 远端键盘）
   // 升到 42：新增 taskSwitchAnimMs（桌面投屏多任务切换过渡动画时长，毫秒）
   // 升到 43：新增 followSystemRotation（投屏全屏界面是否跟随系统旋转，默认 true）
-  private static final int version = 43;
+  // 升到 44：新增 launcherVdIdleMinutes（桌面扩展屏空闲回收分钟数，默认 15，0=永不回收）
+  private static final int version = 44;
   private final String tableName = "DevicesDb";
 
   public DbHelper(Context context) {
@@ -91,7 +92,8 @@ public class DbHelper extends SQLiteOpenHelper {
     stringBuilder.append("miniX integer,");
     stringBuilder.append("miniY integer,");
     stringBuilder.append("sortOrder integer,");
-    stringBuilder.append("appResidentMinutes integer,appResidentMaxCount integer,adbTls integer,useLocalKeyboard integer,taskSwitchAnimMs integer);");
+    stringBuilder.append("appResidentMinutes integer,appResidentMaxCount integer,adbTls integer,useLocalKeyboard integer,taskSwitchAnimMs integer,");
+    stringBuilder.append("launcherVdIdleMinutes integer);");
     db.execSQL(stringBuilder.toString());
   }
 
@@ -273,6 +275,7 @@ public class DbHelper extends SQLiteOpenHelper {
     values.put("appResidentMinutes", device.appResidentMinutes);
     values.put("appResidentMaxCount", device.appResidentMaxCount);
     values.put("taskSwitchAnimMs", device.taskSwitchAnimMs);
+    values.put("launcherVdIdleMinutes", device.launcherVdIdleMinutes);
     return values;
   }
 
@@ -477,6 +480,10 @@ public class DbHelper extends SQLiteOpenHelper {
           device.taskSwitchAnimMs = cursor.isNull(i) ? 1200 : cursor.getInt(i);
           break;
         }
+        case "launcherVdIdleMinutes": {
+          device.launcherVdIdleMinutes = cursor.isNull(i) ? 15 : cursor.getInt(i);
+          break;
+        }
         case "smallX": {
           device.smallX = cursor.getInt(i);
           break;
@@ -595,6 +602,7 @@ public class DbHelper extends SQLiteOpenHelper {
     o.put("appResidentMinutes", d.appResidentMinutes);
     o.put("appResidentMaxCount", d.appResidentMaxCount);
     o.put("taskSwitchAnimMs", d.taskSwitchAnimMs);
+    o.put("launcherVdIdleMinutes", d.launcherVdIdleMinutes);
     return o;
   }
 
@@ -673,6 +681,7 @@ public class DbHelper extends SQLiteOpenHelper {
     d.appResidentMinutes = o.optInt("appResidentMinutes", 15);
     d.appResidentMaxCount = o.optInt("appResidentMaxCount", 3);
     d.taskSwitchAnimMs = o.optInt("taskSwitchAnimMs", 1200);
+    d.launcherVdIdleMinutes = o.optInt("launcherVdIdleMinutes", 15);
     return d;
   }
 

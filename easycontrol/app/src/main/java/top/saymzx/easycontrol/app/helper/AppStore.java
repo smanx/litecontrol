@@ -163,6 +163,7 @@ public final class AppStore {
     target.lockOnCloseAdb = cfg.lockOnCloseAdb;
     target.unlockOnCloseAdb = cfg.unlockOnCloseAdb;
     target.closeDelay = cfg.closeDelay;
+    target.launcherVdIdleMinutes = cfg.launcherVdIdleMinutes;
   }
 
   private AppStore() {}

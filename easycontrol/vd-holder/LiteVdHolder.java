@@ -133,8 +133,8 @@ public final class LiteVdHolder {
         try {
           sIdleTimeoutMs = readCfgTimeout(sIdleTimeoutMs);
           long now = SystemClock.elapsedRealtime();
-          if (isMirroredByScrcpy()) {
-            // 正在被 scrcpy 镜像：持续刷新活跃时间，永不进入空闲超时
+          if (isMirroredByScrcpy() || hasUserAppOnDisplay()) {
+            // 正在被 scrcpy 镜像，或扩展屏上有用户 App 在运行（与是否连接投屏无关）：持续刷新活跃时间
             sLastActiveElapsed = now;
             if (now - sLastTouchElapsed >= 10000L) touchActive();
           } else if (sIdleTimeoutMs > 0 && now - sLastActiveElapsed >= sIdleTimeoutMs) {
@@ -224,7 +224,8 @@ public final class LiteVdHolder {
           in.close();
           if (n <= 0) continue;
           String cmdline = new String(buf, 0, n, StandardCharsets.UTF_8);
-          if (!cmdline.contains("com.genymobile.scrcpy.Server")) continue;
+          // 本项目通过 ScrcpyLauncher 同进程反射调 Server.main，cmdline 主类名是 ScrcpyLauncher 而非 scrcpy.Server
+          if (!cmdline.contains("com.genymobile.scrcpy.Server") && !cmdline.contains("ScrcpyLauncher")) continue;
           for (String token : cmdline.split("\u0000")) {
             if (arg.equals(token.trim())) return true;
           }
@@ -234,6 +235,83 @@ public final class LiteVdHolder {
     } catch (Exception ignored) {
     }
     return false;
+  }
+
+  private static volatile String sHomePkg;
+
+  /** 扩展屏上是否存在用户 App 任务：排除桌面 Launcher（type=home / 默认 HOME 包）与 SystemUI。 */
+  private static boolean hasUserAppOnDisplay() {
+    String homePkg = resolveHomePkg();
+    java.io.BufferedReader br = null;
+    java.lang.Process p = null;
+    try {
+      p = Runtime.getRuntime().exec(new String[]{"dumpsys", "activity", "activities"});
+      br = new java.io.BufferedReader(new java.io.InputStreamReader(p.getInputStream(), "UTF-8"));
+      java.util.regex.Pattern dispP = java.util.regex.Pattern.compile("^\\s*Display #(\\d+)\\b");
+      java.util.regex.Pattern taskP = java.util.regex.Pattern.compile("^\\s*\\* Task\\{");
+      java.util.regex.Pattern idP = java.util.regex.Pattern.compile("#(\\d+)\\b");
+      java.util.regex.Pattern actP = java.util.regex.Pattern.compile("ActivityRecord\\{[^}]*?\\su\\d+\\s+([a-zA-Z][a-zA-Z0-9_.]*)/");
+      java.util.regex.Pattern actTidP = java.util.regex.Pattern.compile("\\bt(\\d+)\\}");
+      int curDisp = -1, pendingTid = -1;
+      boolean skipTask = false;
+      String line;
+      while ((line = br.readLine()) != null) {
+        String trim = line.trim();
+        if (trim.startsWith("ActivityTaskSupervisor state:") || trim.startsWith("Resumed activities in task display areas")
+            || trim.startsWith("Task display areas") || line.startsWith("ACTIVITY MANAGER ")) {
+          curDisp = -1; pendingTid = -1;
+        }
+        java.util.regex.Matcher dm = dispP.matcher(line);
+        if (dm.find()) { curDisp = Integer.parseInt(dm.group(1)); pendingTid = -1; continue; }
+        if (curDisp != sDisplayId) continue;
+        if (taskP.matcher(line).find()) {
+          skipTask = line.contains("type=home");
+          pendingTid = -1;
+          java.util.regex.Matcher im = idP.matcher(line);
+          if (im.find()) { try { pendingTid = Integer.parseInt(im.group(1)); } catch (Exception ignored) {} }
+          continue;
+        }
+        if (pendingTid <= 0 || skipTask) continue;
+        java.util.regex.Matcher am = actP.matcher(line);
+        if (am.find()) {
+          java.util.regex.Matcher tm = actTidP.matcher(line);
+          if (tm.find() && Integer.parseInt(tm.group(1)) != pendingTid) continue;
+          String pkg = am.group(1);
+          if (!pkg.isEmpty() && !"com.android.systemui".equals(pkg) && !pkg.equals(homePkg)) return true;
+          skipTask = true;
+        }
+      }
+    } catch (Throwable ignored) {
+    } finally {
+      if (br != null) try { br.close(); } catch (Exception ignored) {}
+      if (p != null) { try { p.destroy(); } catch (Exception ignored) {} }
+    }
+    return false;
+  }
+
+  private static String resolveHomePkg() {
+    if (sHomePkg != null) return sHomePkg;
+    String home = "com.android.launcher";
+    java.lang.Process p = null;
+    try {
+      p = Runtime.getRuntime().exec(new String[]{"cmd", "package", "resolve-activity", "--brief",
+        "-c", "android.intent.category.HOME", "-a", "android.intent.action.MAIN"});
+      java.io.BufferedReader br = new java.io.BufferedReader(new java.io.InputStreamReader(p.getInputStream(), "UTF-8"));
+      String line, last = null;
+      while ((line = br.readLine()) != null) { if (!line.trim().isEmpty()) last = line.trim(); }
+      br.close();
+      p.waitFor();
+      if (last != null) {
+        int slash = last.indexOf('/');
+        String pkg = (slash > 0 ? last.substring(0, slash) : last).trim();
+        if (pkg.matches("[a-zA-Z0-9._]+")) home = pkg;
+      }
+    } catch (Throwable ignored) {
+    } finally {
+      if (p != null) try { p.destroy(); } catch (Exception ignored) {}
+    }
+    sHomePkg = home;
+    return home;
   }
 
   private static boolean isDigits(String s) {

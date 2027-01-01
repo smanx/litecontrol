@@ -33,6 +33,7 @@ public class TcpChannel implements AdbChannel {
       // 关闭 Nagle：触摸/控制是小包，Nagle 会等待 ACK 累积小包，带来最高 40ms 延迟。
       // 视频/音频/控制都走这条 TCP 连接，关闭后三路延迟都降低。
       socket.setTcpNoDelay(true);
+      try { socket.setKeepAlive(true); } catch (Exception ignored) { }
       try {
         int buf = socketBufferSize > 0 ? socketBufferSize : 512 * 1024;
         socket.setSendBufferSize(buf);

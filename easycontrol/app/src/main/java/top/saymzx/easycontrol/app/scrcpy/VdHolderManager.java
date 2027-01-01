@@ -27,7 +27,7 @@ import top.saymzx.easycontrol.app.entity.Device;
  * 所有 ADB 操作均使用独立新建的临时 ADB 连接，在 finally 关闭，绝不占用/干扰投屏主 ADB 连接。
  */
 public final class VdHolderManager {
-  private static final String HOLDER_REMOTE_JAR = "/data/local/tmp/easycontrol_vd_holder.jar";
+  private static final String HOLDER_REMOTE_JAR_BASE = "/data/local/tmp/easycontrol_vd_holder";
   private static final String LAUNCHER_REMOTE_SCRIPT = "/data/local/tmp/easycontrol_vd_launcher.sh";
 
   // 无竞态后台守护启动脚本：
@@ -179,14 +179,20 @@ public final class VdHolderManager {
 
   private static final Object HOLDER_JAR_LOCK = new Object();
 
+  // 按内容哈希区分远端 jar 文件名，避免只按大小比对时同大小新 jar 漏推或复用旧逻辑 holder
+  private static String holderRemoteJar(byte[] jarBytes) {
+    return HOLDER_REMOTE_JAR_BASE + "_" + Integer.toHexString(java.util.Arrays.hashCode(jarBytes)) + ".jar";
+  }
+
   private static void ensureHolderJarPushed(Adb adb, byte[] jarBytes) throws Exception {
     synchronized (HOLDER_JAR_LOCK) {
-      String check = adb.runAdbCmd("stat -c %s " + HOLDER_REMOTE_JAR + " 2>/dev/null");
+      String dst = holderRemoteJar(jarBytes);
+      String check = adb.runAdbCmd("stat -c %s " + dst + " 2>/dev/null");
       if (check != null && check.trim().equals(String.valueOf(jarBytes.length))) return;
-      String tmp = HOLDER_REMOTE_JAR + "." + System.nanoTime() + ".tmp";
+      String tmp = dst + "." + System.nanoTime() + ".tmp";
       try {
         adb.pushFile(new ByteArrayInputStream(jarBytes), tmp, null);
-        adb.runAdbCmd("mv -f " + tmp + " " + HOLDER_REMOTE_JAR); // 原子替换，避免并发启动读到半截 jar
+        adb.runAdbCmd("mv -f " + tmp + " " + dst); // 原子替换，避免并发启动读到半截 jar
       } finally {
         try { adb.runAdbCmd("rm -f " + tmp); } catch (Exception ignored) { }
       }
@@ -244,10 +250,11 @@ public final class VdHolderManager {
     final long deadline = tEnter + 8500L;
     Adb adb = openAdb(device);
     try {
-      // 1 次往返同时读 jar 大小和旧状态文件
-      String initOut = adb.runAdbCmd("stat -c %s " + HOLDER_REMOTE_JAR + " 2>/dev/null; echo \"|\"; cat " + stateFile(pkg) + " 2>/dev/null");
-      String sf = stateFile(pkg);
       byte[] holderBytes = readHolderJarBytes();
+      String holderJar = holderRemoteJar(holderBytes);
+      // 1 次往返同时读 jar 大小和旧状态文件
+      String initOut = adb.runAdbCmd("stat -c %s " + holderJar + " 2>/dev/null; echo \"|\"; cat " + stateFile(pkg) + " 2>/dev/null");
+      String sf = stateFile(pkg);
       String jarSizeStr = initOut != null && initOut.contains("|") ? initOut.split("\\|", 2)[0].trim() : "";
       if (!jarSizeStr.equals(String.valueOf(holderBytes.length))) {
         ensureHolderJarPushed(adb, holderBytes);
@@ -273,8 +280,9 @@ public final class VdHolderManager {
             odpi = Integer.parseInt(p[4]);
           } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
           if (vdId > 0) {
-            // 设备端 shell 内一次完成：进程存活 + mDisplayId 匹配；并发建连时 dumpsys 偶发慢/失败，重试 2 次再判死
-            String aliveCmd = "if [ -d /proc/" + pid + " ] && { dumpsys display 2>/dev/null | grep -E \"mDisplayId="
+            // 设备端 shell 内一次完成：进程存活 + 使用本次新版 holder jar（避免旧 holder 残留旧识别/超时 bug）+ mDisplayId 匹配；
+            // 并发建连时 dumpsys 偶发慢/失败，重试 2 次再判死
+            String aliveCmd = "if [ -d /proc/" + pid + " ] && grep -q " + holderJar + " /proc/" + pid + "/environ 2>/dev/null && { dumpsys display 2>/dev/null | grep -E \"mDisplayId="
               + vdId + "[[:space:]]*$\" >/dev/null || dumpsys window displays 2>/dev/null | grep -q \"mDisplayId=" + vdId + " \"; }; then echo ALIVE; fi";
             String alive = adb.runAdbCmd(aliveCmd);
             for (int retry = 0; retry < 2 && (alive == null || !alive.contains("ALIVE")); retry++) {
@@ -347,7 +355,7 @@ public final class VdHolderManager {
 
       // 新建前兜底清理可能残留的同 key 孤儿 holder（尤其 idleTimeout=0 永不超时的控制台驻留屏）
       stopHolderProcesses(adb, pkg, null);
-      String holderCls = HOLDER_REMOTE_JAR + ":" + serverPackPath;
+      String holderCls = holderJar + ":" + serverPackPath;
       String name = vdName(pkg);
       // 启动脚本路径也按 holderKey 隔离，避免多窗格同时首次建 holder 时 mv 同一个公共脚本互相抢占
       String scriptDst = LAUNCHER_REMOTE_SCRIPT + "." + pkgTag(pkg);
@@ -504,6 +512,31 @@ public final class VdHolderManager {
     } finally {
       try { adb.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     }
+  }
+
+  public static void updateLauncherIdleTimeoutAsync(Device device, long idleTimeoutMillis) {
+    final Device dev = device;
+    final long ms = Math.max(0L, idleTimeoutMillis);
+    Thread t = new Thread(() -> {
+      Adb adb = null;
+      try {
+        adb = openAdb(dev);
+        String cmd = "for f in /data/local/tmp/lc_vd_*.state; do "
+          + "[ -f \"$f\" ] || continue; set -- $(cat \"$f\" 2>/dev/null); "
+          + "case \"$6\" in lc:" + LAUNCHER_VD_KEY + "*) "
+          + "if [ -d \"/proc/$1\" ]; then echo " + ms + " > \"$f.cfg\"; fi ;; esac; done";
+        adb.runAdbCmd(cmd);
+        top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_stream",
+          "launcher idle timeout updated dynamically: ms=" + ms);
+      } catch (Exception e) {
+        top.saymzx.easycontrol.app.helper.AppLog.w("Easycontrol_stream",
+          "update launcher idle timeout failed: " + e);
+      } finally {
+        if (adb != null) try { adb.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+      }
+    }, "lc-launcher-idle-cfg");
+    t.setDaemon(true);
+    t.start();
   }
 
   /**

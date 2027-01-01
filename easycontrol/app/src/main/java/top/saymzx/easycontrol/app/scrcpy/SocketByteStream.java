@@ -28,6 +28,7 @@ public final class SocketByteStream implements ByteStream {
     }
     s.connect(new InetSocketAddress(host, port), connectTimeoutMs);
     s.setTcpNoDelay(true);
+    try { s.setKeepAlive(true); } catch (Exception ignored) { }
     // 握手阶段先设读超时，避免误连到非 scrcpy 服务时无限阻塞；读完流头后由调用方清除
     try {
       s.setSoTimeout(4000);

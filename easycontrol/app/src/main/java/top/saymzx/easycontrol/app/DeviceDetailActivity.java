@@ -368,7 +368,8 @@ public class DeviceDetailActivity extends top.saymzx.easycontrol.app.ui.LcActivi
       .append('|').append(device.lockOnConnectAdb).append('|').append(device.unlockOnConnectAdb)
       .append('|').append(device.wakeOnCloseAdb).append('|').append(device.sleepOnCloseAdb)
       .append('|').append(device.lockOnCloseAdb).append('|').append(device.unlockOnCloseAdb)
-      .append('|').append(device.reconnectOnClose);
+      .append('|').append(device.reconnectOnClose)
+      .append('|').append(device.launcherVdIdleMinutes);
     for (SettingInputRow r : new SettingInputRow[]{widthInput, heightInput, ppiInput, connectDelayInput, closeDelayInput, taskSwitchAnimInput, nameInput, addressInput, portInput}) {
       sb.append('|').append(r != null ? r.getText().trim() : "");
     }
@@ -753,6 +754,32 @@ public class DeviceDetailActivity extends top.saymzx.easycontrol.app.ui.LcActivi
     btnRow.addView(clearBtn);
     customRes.addRow(btnRow);
 
+    // 桌面扩展屏空闲回收时间：保存后立即动态写入被控端现有桌面驻留屏 .cfg，holder 10 秒内热生效
+    final int[] idleChoices = {15, 30, 60, 120, 0};
+    final String[] idleLabels = new String[idleChoices.length];
+    idleLabels[0] = getString(R.string.ui_cfg_vd_idle_15m);
+    for (int i = 1; i < idleChoices.length - 1; i++) {
+      idleLabels[i] = getString(R.string.ui_cfg_vd_idle_min_fmt, idleChoices[i]);
+    }
+    idleLabels[idleChoices.length - 1] = getString(R.string.ui_cfg_vd_idle_never);
+    int idleIdx = -1;
+    for (int i = 0; i < idleChoices.length; i++) if (idleChoices[i] == device.launcherVdIdleMinutes) idleIdx = i;
+    final String initialIdleLabel = idleIdx >= 0 ? idleLabels[idleIdx]
+      : (device.launcherVdIdleMinutes <= 0 ? getString(R.string.ui_cfg_vd_idle_never)
+        : getString(R.string.ui_cfg_vd_idle_min_fmt, device.launcherVdIdleMinutes));
+    final int[] selIdle = {Math.max(0, idleIdx)};
+    SettingChoiceRow idleRow = new SettingChoiceRow(this)
+      .setTitle(getString(R.string.ui_cfg_vd_idle_timeout))
+      .setDetail(getString(R.string.ui_cfg_vd_idle_timeout_detail))
+      .setValue(initialIdleLabel);
+    idleRow.setOnClickListener(v -> ChoicePicker.show(this, false, getString(R.string.ui_cfg_vd_idle_timeout),
+      idleLabels, selIdle[0], index -> {
+        selIdle[0] = index;
+        device.launcherVdIdleMinutes = idleChoices[index];
+        idleRow.setValue(idleLabels[index]);
+      }));
+    customRes.addRow(idleRow);
+
   }
 
   // ===== Tab 2：电源操作（ADB，互斥动作收敛为单行选项 + 点击弹框单选） =====
@@ -1060,6 +1087,7 @@ public class DeviceDetailActivity extends top.saymzx.easycontrol.app.ui.LcActivi
     d.reconnectOnClose = cfg.reconnectOnClose;
     d.closeDelay = cfg.closeDelay;
     d.taskSwitchAnimMs = cfg.taskSwitchAnimMs;
+    d.launcherVdIdleMinutes = cfg.launcherVdIdleMinutes;
   }
 
   // ===== 局域网扫描（使用线程安全的 LanScanner + 底部抽屉结果） =====
@@ -1186,8 +1214,17 @@ public class DeviceDetailActivity extends top.saymzx.easycontrol.app.ui.LcActivi
     }
     device.taskSwitchAnimMs = switchAnimMs;
 
-    if (isNew) AppData.dbHelper.insert(device);
-    else AppData.dbHelper.update(device);
+    if (isNew) {
+      AppData.dbHelper.insert(device);
+    } else {
+      Device before = AppData.dbHelper.getByUUID(device.uuid);
+      int oldIdleMinutes = before != null ? before.launcherVdIdleMinutes : 15;
+      AppData.dbHelper.update(device);
+      if (oldIdleMinutes != device.launcherVdIdleMinutes) {
+        long idleMs = device.launcherVdIdleMinutes <= 0 ? 0L : device.launcherVdIdleMinutes * 60L * 1000L;
+        top.saymzx.easycontrol.app.scrcpy.VdHolderManager.updateLauncherIdleTimeoutAsync(device, idleMs);
+      }
+    }
     for (int i = 0; i < AdbTools.devicesList.size(); i++) {
       if (AdbTools.devicesList.get(i).uuid.equals(device.uuid)) {
         AdbTools.devicesList.set(i, device);
