@@ -109,10 +109,11 @@
   <string name="console_tile_restore">Restore</string>
   <string name="console_tile_restore_sub">back to tiled canvas</string>
   <string name="console_tile_disconnect">Close cast</string>
-  <string name="console_tile_disconnect_sub">disconnect and remove</string>
+  <string name="console_tile_disconnect_sub">stop app and close display</string>
   <string name="console_tile_restart_app">Restart app</string>
   <string name="console_tile_restart_app_sub">stop and relaunch the app</string>
   <string name="console_toast_restart_app_fmt">Restarted %1$s</string>
+  <string name="console_toast_closing_app_fmt">Closing %1$s…</string>
   <string name="console_close_sheet_title">Close canvas</string>
   <string name="console_close_sub_fmt">%1$d panes on canvas · choose how to close</string>
   <string name="console_cc_keep_title">Collapse canvas, keep all casts</string>

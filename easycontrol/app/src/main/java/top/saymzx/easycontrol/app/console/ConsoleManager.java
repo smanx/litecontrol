@@ -19,6 +19,10 @@ public final class ConsoleManager {
   public ConsoleNode lastExitTree;
   /** 拖动分隔棒时是否实时下发新分辨率（节流 180ms，松手补发最终值）。 */
   public volatile boolean liveResize = true;
+  /** 贴边按钮停靠侧：0=左侧，1=右侧。 */
+  public int dockSide = 1;
+  /** 贴边按钮纵向位置比例（0~1），-1 表示尚未设置（使用默认位置）。 */
+  public float dockYRatio = -1f;
   public final List<BgSession> background = new ArrayList<>();
 
   private int uidSeq = 0;

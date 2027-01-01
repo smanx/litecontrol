@@ -87,7 +87,9 @@ public class ConsoleAddSheet {
         TextView t = ConsoleUi.tv(c, labels[i], textSp, UiTheme.textSecondary(c), false);
         t.setGravity(Gravity.CENTER);
         t.setSingleLine(true);
-        t.setLayoutParams(new LayoutParams(0, dp(c, itemH), 1f));
+        LayoutParams lp = new LayoutParams(0, dp(c, itemH), 1f);
+        if (i > 0) lp.leftMargin = dp(c, 4);
+        t.setLayoutParams(lp);
         t.setOnClickListener(v -> {
           if (selected != idx) {
             selected = idx;
@@ -113,17 +115,23 @@ public class ConsoleAddSheet {
 
     void render() {
       Context c = getContext();
+      boolean night = UiTheme.isNight(c);
       for (int i = 0; i < items.length; i++) {
         boolean s = i == selected;
         TextView t = items[i];
         if (s) {
-          t.setBackground(UiTheme.ripple(amber ? 0xFFF59E0B : UiTheme.primary(c), dp(c, 9),
-            amber ? 0x40FFFFFF : UiTheme.color(c, R.color.ui_ripple)));
-          t.setTextColor(0xFFFFFFFF);
+          // 选中态：仅加柔和主题色背景 + 描边 + 主色文字，不再用实心高饱和填充（避免看起来像主操作按钮）
+          int bg = amber ? (night ? 0x33F59E0B : 0x26F59E0B) : UiTheme.primarySoft(c);
+          int border = amber ? (night ? 0x99F59E0B : 0x66D97706) : UiTheme.primaryBorder(c);
+          int ripple = amber ? 0x33F59E0B : UiTheme.color(c, R.color.ui_ripple);
+          t.setBackground(UiTheme.rippleStroke(bg, dp(c, 9), border, UiTheme.strokePx(c, 1), ripple));
+          t.setTextColor(amber ? (night ? 0xFFFCD34D : 0xFFB45309) : UiTheme.primaryText(c));
           t.setTypeface(Typeface.DEFAULT_BOLD);
         } else {
-          t.setBackground(UiTheme.ripple(0x00000000, dp(c, 9), UiTheme.color(c, R.color.ui_ripple_neutral)));
-          t.setTextColor(UiTheme.textSecondary(c));
+          // 可点击未选中：带描边的实体按钮底色 + 涟漪，明确提示可点
+          t.setBackground(UiTheme.rippleStroke(UiTheme.surface(c), dp(c, 9),
+            UiTheme.divider(c), UiTheme.strokePx(c, 1), UiTheme.color(c, R.color.ui_ripple_neutral)));
+          t.setTextColor(UiTheme.text(c));
           t.setTypeface(Typeface.DEFAULT);
         }
       }
@@ -647,7 +655,8 @@ public class ConsoleAddSheet {
         refreshSideLabels();
         refreshPreview();
       }, itemH, compactLandscape ? 11f : 12f);
-      opsCol.addView(dirSeg, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(c, segH)));
+      opsCol.addView(labeledSegRow(R.string.console_dir_label, dirSeg, false, compactLandscape ? 10f : 10.5f, compactLandscape ? 42 : 48),
+        new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(c, segH)));
 
       sideSeg = new Seg(c, sideSegLabels(), side, true, idx -> {
         side = idx;
@@ -655,7 +664,7 @@ public class ConsoleAddSheet {
       }, itemH, compactLandscape ? 11f : 12f);
       LinearLayout.LayoutParams slpSeg = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(c, segH));
       slpSeg.topMargin = dp(c, compactLandscape ? 3 : 6);
-      opsCol.addView(sideSeg, slpSeg);
+      opsCol.addView(labeledSegRow(R.string.console_side_label, sideSeg, true, compactLandscape ? 10f : 10.5f, compactLandscape ? 42 : 48), slpSeg);
 
       buildSummaryAndConfirm(opsCol, compactLandscape ? 22 : 34, compactLandscape ? 28 : 36,
         compactLandscape ? 3 : 6, compactLandscape ? 18 : 26, compactLandscape);
@@ -717,7 +726,8 @@ public class ConsoleAddSheet {
         refreshSideLabels();
         refreshPreview();
       }, 27, 11.5f);
-      opsCol.addView(dirSeg, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(c, 31)));
+      opsCol.addView(labeledSegRow(R.string.console_dir_label, dirSeg, false, 10.5f, 52),
+        new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(c, 31)));
 
       sideSeg = new Seg(c, sideSegLabels(), side, true, idx -> {
         side = idx;
@@ -725,7 +735,7 @@ public class ConsoleAddSheet {
       }, 27, 11.5f);
       LinearLayout.LayoutParams slpSeg = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(c, 31));
       slpSeg.topMargin = dp(c, 7);
-      opsCol.addView(sideSeg, slpSeg);
+      opsCol.addView(labeledSegRow(R.string.console_side_label, sideSeg, true, 10.5f, 52), slpSeg);
 
       View flex = new View(c);
       opsCol.addView(flex, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -846,6 +856,24 @@ public class ConsoleAddSheet {
     LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
     rlp.rightMargin = dp(c, 7);
     row.setLayoutParams(rlp);
+    return row;
+  }
+
+  /** 给分段控件加行首标签，明确区分「拆分方向」与「放置方位」两行布局选项。 */
+  private LinearLayout labeledSegRow(int labelRes, Seg seg, boolean amber, float labelSp, int labelWDp) {
+    Context c = act;
+    LinearLayout row = new LinearLayout(c);
+    row.setOrientation(LinearLayout.HORIZONTAL);
+    row.setGravity(Gravity.CENTER_VERTICAL);
+    boolean night = UiTheme.isNight(c);
+    int labelColor = amber ? (night ? 0xFFFCD34D : 0xFFB45309) : UiTheme.primaryText(c);
+    TextView label = ConsoleUi.tv(c, s(labelRes), labelSp, labelColor, true);
+    label.setSingleLine(true);
+    label.setGravity(Gravity.CENTER_VERTICAL);
+    LinearLayout.LayoutParams labLp = new LinearLayout.LayoutParams(dp(c, labelWDp), ViewGroup.LayoutParams.MATCH_PARENT);
+    labLp.rightMargin = dp(c, 4);
+    row.addView(label, labLp);
+    row.addView(seg, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
     return row;
   }
 

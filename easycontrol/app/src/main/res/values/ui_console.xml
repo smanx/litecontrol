@@ -56,10 +56,10 @@
   <string name="console_legend_new">将要加入</string>
   <string name="console_legend_other">未选中(可点)</string>
   <string name="console_legend_other_short">未选中</string>
-  <string name="console_dir_label">方向</string>
+  <string name="console_dir_label">拆分方向</string>
   <string name="console_dir_v">左右布局</string>
   <string name="console_dir_h">上下布局</string>
-  <string name="console_side_label">方位</string>
+  <string name="console_side_label">放置方位</string>
   <string name="console_side_left">放左边</string>
   <string name="console_side_right">放右边</string>
   <string name="console_side_top">放上面</string>
@@ -109,10 +109,11 @@
   <string name="console_tile_restore">还原</string>
   <string name="console_tile_restore_sub">恢复平铺画布</string>
   <string name="console_tile_disconnect">关闭投屏</string>
-  <string name="console_tile_disconnect_sub">断开连接并移除</string>
+  <string name="console_tile_disconnect_sub">关闭应用并断开扩展屏</string>
   <string name="console_tile_restart_app">重启APP</string>
   <string name="console_tile_restart_app_sub">关闭应用并重新打开</string>
   <string name="console_toast_restart_app_fmt">已重启 %1$s</string>
+  <string name="console_toast_closing_app_fmt">正在关闭 %1$s…</string>
   <string name="console_close_sheet_title">关闭画布</string>
   <string name="console_close_sub_fmt">当前画布有 %1$d 个窗口 · 选择关闭方式</string>
   <string name="console_cc_keep_title">收起画布，保留全部投屏</string>

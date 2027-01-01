@@ -67,6 +67,16 @@ public class ConsoleActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
   private TextView toastView;
   private TextView dockHandle;
   private android.widget.ImageView homeHandle;
+  private boolean dockWantedVisible = false;
+  private boolean dockDragging = false;
+  private boolean dockDragMoved = false;
+  private float dockDownRawX, dockDownRawY, dockStartGroupX, dockStartGroupTop;
+  private android.animation.ValueAnimator dockSnapAnim;
+  private int dockIdleFadeGen = 0;
+  private static final int DOCK_W_DP = 18;
+  private static final int DOCK_H_DP = 56;
+  private static final int DOCK_GAP_DP = 0;
+  private static final int DOCK_EDGE_PAD_DP = 8;
   private View emptyView;
   private TextView emptyPresetsBtn, emptyPresetChip, emptyRestoreBtn, emptyBgBtn;
   private LinearLayout emptyContextRow;
@@ -222,6 +232,7 @@ public class ConsoleActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     AppData.uiHandler.removeCallbacks(sessionWatch);
     AppData.uiHandler.removeCallbacks(resyncResRunnable);
     AppData.uiHandler.removeCallbacks(settleRotateRunnable);
+    cancelDockSnapAnim();
     clearDotsPress();
     if (addSheet != null && addSheet.isShowing()) addSheet.dismiss();
     if (isFinishing() && mgr.root != null) {
@@ -266,6 +277,7 @@ public class ConsoleActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     AppData.uiHandler.removeCallbacks(settleRotateRunnable);
     postRender();
     AppData.uiHandler.postDelayed(settleRotateRunnable, 220L);
+    if (uiLayer != null) uiLayer.post(() -> layoutDockHandles(false));
   }
 
   @Override
@@ -791,64 +803,290 @@ public class ConsoleActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
   }
 
   private void buildEdgeButton() {
-    // 右侧贴边唯一按钮：点击直接打开“添加窗口到画布”，不再弹出二级菜单
+    // 贴边双按钮（“+”添加窗口 / 主页）：可在左右屏幕边缘上下拖动停靠，停靠侧与纵向位置由 ConsoleManager 记住
     dockHandle = ConsoleUi.tv(this, "+", 17f, 0xFFFFFFFF, true);
     dockHandle.setGravity(Gravity.CENTER);
-    dockHandle.setBackground(ConsoleUi.leftRounded(0x990F172A, ui(12), 0x44FFFFFF, UiTheme.strokePx(this, 1)));
     dockHandle.setOnClickListener(v -> openAddSheet(-1));
-    View.OnTouchListener edgeTouch = (v, e) -> {
-      int a = e.getActionMasked();
-      if (a == MotionEvent.ACTION_DOWN) {
-        v.animate().cancel();
-        v.setAlpha(1f);
-      } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
-        v.animate().alpha(DOCK_HANDLE_IDLE_ALPHA).setStartDelay(450).setDuration(260).start();
-      }
-      return false;
-    };
-    dockHandle.setOnTouchListener(edgeTouch);
-    FrameLayout.LayoutParams hlp = new FrameLayout.LayoutParams(ui(18), ui(56), Gravity.END | Gravity.BOTTOM);
-    hlp.bottomMargin = ui(92);
+    FrameLayout.LayoutParams hlp = new FrameLayout.LayoutParams(ui(DOCK_W_DP), ui(DOCK_H_DP), Gravity.TOP | Gravity.START);
     uiLayer.addView(dockHandle, hlp);
     dockHandle.setAlpha(DOCK_HANDLE_IDLE_ALPHA);
+    dockHandle.setVisibility(View.INVISIBLE);
 
-    // “+”按钮上方贴边「返回主页」入口：直接打开返回主页三选项弹框，避免依赖系统返回键判断远端是否已到底
+    // “+”按钮上方「返回主页」入口：直接打开返回主页三选项弹框，避免依赖系统返回键判断远端是否已到底
     homeHandle = new android.widget.ImageView(this);
     homeHandle.setImageResource(R.drawable.ui_ic_home);
     homeHandle.setScaleType(android.widget.ImageView.ScaleType.CENTER_INSIDE);
     homeHandle.setPadding(ui(3), ui(3), ui(3), ui(3));
-    homeHandle.setBackground(ConsoleUi.leftRounded(0x990F172A, ui(12), 0x44FFFFFF, UiTheme.strokePx(this, 1)));
     homeHandle.setContentDescription(getString(R.string.console_back_home));
     homeHandle.setOnClickListener(v -> showExitConfirmSheet());
-    homeHandle.setOnTouchListener(edgeTouch);
-    FrameLayout.LayoutParams homeLp = new FrameLayout.LayoutParams(ui(18), ui(56), Gravity.END | Gravity.BOTTOM);
-    homeLp.bottomMargin = ui(92) + ui(56) + ui(8);
+    FrameLayout.LayoutParams homeLp = new FrameLayout.LayoutParams(ui(DOCK_W_DP), ui(DOCK_H_DP), Gravity.TOP | Gravity.START);
     uiLayer.addView(homeHandle, homeLp);
     homeHandle.setAlpha(DOCK_HANDLE_IDLE_ALPHA);
+    homeHandle.setVisibility(View.INVISIBLE);
+
+    attachDockDrag(dockHandle);
+    attachDockDrag(homeHandle);
+    updateDockBackgrounds();
+    uiLayer.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+      if (r - l != or - ol || b - t != ob - ot) layoutDockHandles(false);
+    });
   }
 
-  private static final float DOCK_HANDLE_IDLE_ALPHA = 0.38f;
+  private static final float DOCK_HANDLE_IDLE_ALPHA = 0.88f;
+
+  private int dockHandleW() {
+    return Math.max(1, dockHandle.getWidth() > 0 ? dockHandle.getWidth() : ui(DOCK_W_DP));
+  }
+
+  private int dockHandleH() {
+    return Math.max(1, dockHandle.getHeight() > 0 ? dockHandle.getHeight() : ui(DOCK_H_DP));
+  }
+
+  private int dockGroupH() {
+    return dockHandleH() * 2 + ui(DOCK_GAP_DP);
+  }
+
+  private float clampDockTop(float top, int H) {
+    int minY = ui(DOCK_EDGE_PAD_DP);
+    int maxTop = Math.max(minY, H - dockGroupH() - ui(DOCK_EDGE_PAD_DP));
+    return Math.max(minY, Math.min(maxTop, top));
+  }
+
+  private float dockRatioForTop(float top, int H) {
+    int minY = ui(DOCK_EDGE_PAD_DP);
+    int maxTop = Math.max(minY, H - dockGroupH() - ui(DOCK_EDGE_PAD_DP));
+    if (maxTop <= minY) return 0f;
+    return Math.max(0f, Math.min(1f, (top - minY) / (float) (maxTop - minY)));
+  }
+
+  /** 按停靠侧与纵向比例摆放贴边双按钮；屏幕旋转或容器尺寸变化时重新计算，确保始终在屏幕内。 */
+  private void layoutDockHandles(boolean animate) {
+    if (uiLayer == null || dockHandle == null || homeHandle == null) return;
+    if (dockDragging) return;
+    int W = uiLayer.getWidth(), H = uiLayer.getHeight();
+    if (W <= 0 || H <= 0) return;
+    int w = dockHandleW();
+    int h = dockHandleH();
+    int gap = ui(DOCK_GAP_DP);
+    int groupH = dockGroupH();
+    int minY = ui(DOCK_EDGE_PAD_DP);
+    int maxTop = Math.max(minY, H - groupH - ui(DOCK_EDGE_PAD_DP));
+    float ratio = mgr.dockYRatio;
+    if (ratio < 0f) {
+      // 默认位置沿用原设计：按钮组底部距底边 92dp
+      int defaultTop = Math.max(minY, H - ui(92) - groupH);
+      ratio = maxTop > minY ? (defaultTop - minY) / (float) (maxTop - minY) : 0f;
+      mgr.dockYRatio = ratio;
+    }
+    ratio = Math.max(0f, Math.min(1f, ratio));
+    float top = Math.round(minY + (maxTop - minY) * ratio);
+    boolean left = mgr.dockSide == 0;
+    float targetX = left ? 0f : W - w;
+    float homeY = top;
+    float dockY = top + h + gap;
+    if (animate) {
+      animateDockTo(targetX, homeY, dockY);
+    } else {
+      cancelDockSnapAnim();
+      cancelDockIdleFade();
+      setDockPos(dockHandle, targetX, dockY);
+      setDockPos(homeHandle, targetX, homeY);
+      dockHandle.setAlpha(DOCK_HANDLE_IDLE_ALPHA);
+      homeHandle.setAlpha(DOCK_HANDLE_IDLE_ALPHA);
+    }
+    if (dockWantedVisible) {
+      if (dockHandle.getVisibility() != View.VISIBLE) dockHandle.setVisibility(View.VISIBLE);
+      if (homeHandle.getVisibility() != View.VISIBLE) homeHandle.setVisibility(View.VISIBLE);
+    }
+  }
+
+  private void cancelDockSnapAnim() {
+    if (dockSnapAnim != null) {
+      android.animation.ValueAnimator a = dockSnapAnim;
+      dockSnapAnim = null;
+      a.cancel();
+    }
+  }
+
+  private void cancelDockIdleFade() {
+    dockIdleFadeGen++;
+  }
+
+  /** 松手后淡回半透明：用 Handler 延迟直接设回，避免与位移动画共用 ViewPropertyAnimator 相互取消。 */
+  private void scheduleDockIdleFade(int delayMs) {
+    final int gen = ++dockIdleFadeGen;
+    AppData.uiHandler.postDelayed(() -> {
+      if (gen != dockIdleFadeGen || dockDragging || isFinishing() || isDestroyed()) return;
+      if (dockHandle == null || homeHandle == null) return;
+      dockHandle.setAlpha(DOCK_HANDLE_IDLE_ALPHA);
+      homeHandle.setAlpha(DOCK_HANDLE_IDLE_ALPHA);
+      if (rootView != null) { rootView.requestLayout(); rootView.invalidate(); }
+    }, delayMs);
+  }
+
+  /** 移动贴边按钮位置（使用 View 坐标平移，并主动重绘窗口 UI，兼容旧版系统在 SurfaceView 上方局部不刷新的问题）。 */
+  private void setDockPos(View v, float x, float y) {
+    if (v == null) return;
+    v.setX(x);
+    v.setY(y);
+    if (rootView != null) rootView.invalidate();
+  }
+
+  private float dockLeft(View v) {
+    return v == null ? 0f : v.getX();
+  }
+
+  private float dockTop(View v) {
+    return v == null ? 0f : v.getY();
+  }
+
+  /** 用独立 ValueAnimator 驱动两个贴边按钮的吸附位移动画，结束后显式写入终态位置，避免动画状态异常导致按钮消失。 */
+  private void animateDockTo(final float targetX, final float targetHomeY, final float targetDockY) {
+    cancelDockSnapAnim();
+    cancelDockIdleFade();
+    if (dockHandle == null || homeHandle == null) return;
+    final float startX = dockLeft(dockHandle);
+    final float startHomeY = dockTop(homeHandle);
+    final float startDockY = dockTop(dockHandle);
+    final boolean[] cancelled = {false};
+    android.animation.ValueAnimator va = android.animation.ValueAnimator.ofFloat(0f, 1f);
+    va.setDuration(220);
+    va.setInterpolator(new android.view.animation.DecelerateInterpolator());
+    va.addUpdateListener(anim -> {
+      float f = (float) anim.getAnimatedValue();
+      float x = startX + (targetX - startX) * f;
+      float hy = startHomeY + (targetHomeY - startHomeY) * f;
+      float dy = startDockY + (targetDockY - startDockY) * f;
+      setDockPos(dockHandle, x, dy);
+      setDockPos(homeHandle, x, hy);
+      if (rootView != null) rootView.requestLayout();
+    });
+    va.addListener(new android.animation.AnimatorListenerAdapter() {
+      @Override public void onAnimationCancel(android.animation.Animator animation) {
+        cancelled[0] = true;
+      }
+
+      @Override public void onAnimationEnd(android.animation.Animator animation) {
+        if (dockSnapAnim == animation) dockSnapAnim = null;
+        if (cancelled[0] || dockDragging || isFinishing() || isDestroyed()) return;
+        if (dockHandle == null || homeHandle == null) return;
+        // 强制提交终态位置，保证动画结束后按钮一定停在屏幕内可见位置
+        setDockPos(dockHandle, targetX, targetDockY);
+        setDockPos(homeHandle, targetX, targetHomeY);
+        if (rootView != null) rootView.requestLayout();
+        scheduleDockIdleFade(300);
+      }
+    });
+    dockSnapAnim = va;
+    va.start();
+  }
+
+  /** 两个按钮紧贴拼成一整条竖向胶囊：贴边一侧直角，仅整组顶/底的内侧角为圆角，中间接缝由描边形成分隔线。 */
+  private void updateDockBackgrounds() {
+    if (dockHandle == null || homeHandle == null) return;
+    boolean left = mgr.dockSide == 0;
+    float r = ui(12);
+    int stroke = UiTheme.strokePx(this, 1);
+    int fill = 0x990F172A;
+    int line = 0x44FFFFFF;
+    if (left) {
+      // 停靠左边缘：内侧为右侧，上方主页保留右上圆角，下方“+”保留右下圆角
+      homeHandle.setBackground(ConsoleUi.radii(fill, new float[]{0, 0, r, r, 0, 0, 0, 0}, line, stroke));
+      dockHandle.setBackground(ConsoleUi.radii(fill, new float[]{0, 0, 0, 0, r, r, 0, 0}, line, stroke));
+    } else {
+      // 停靠右边缘：内侧为左侧，上方主页保留左上圆角，下方“+”保留左下圆角
+      homeHandle.setBackground(ConsoleUi.radii(fill, new float[]{r, r, 0, 0, 0, 0, 0, 0}, line, stroke));
+      dockHandle.setBackground(ConsoleUi.radii(fill, new float[]{0, 0, 0, 0, 0, 0, r, r}, line, stroke));
+    }
+  }
+
+  /** 贴边双按钮拖动：上下沿边缘滑动，横向拖过屏幕中线切换停靠侧，松手带过渡动画吸附到该侧。 */
+  private void attachDockDrag(final View v) {
+    v.setOnTouchListener((view, e) -> {
+      int action = e.getActionMasked();
+      if (action == MotionEvent.ACTION_DOWN) {
+        dockDragging = true;
+        dockDragMoved = false;
+        dockDownRawX = e.getRawX();
+        dockDownRawY = e.getRawY();
+        dockStartGroupX = dockLeft(dockHandle);
+        dockStartGroupTop = Math.min(dockTop(dockHandle), dockTop(homeHandle));
+        cancelDockSnapAnim();
+        cancelDockIdleFade();
+        dockHandle.setAlpha(1f);
+        homeHandle.setAlpha(1f);
+        return true;
+      }
+      if (action == MotionEvent.ACTION_MOVE) {
+        if (!dockDragging) return true;
+        float dx = e.getRawX() - dockDownRawX;
+        float dy = e.getRawY() - dockDownRawY;
+        if (!dockDragMoved && (dx * dx + dy * dy) > dotsSlop * dotsSlop) dockDragMoved = true;
+        if (dockDragMoved && uiLayer != null) {
+          int W = uiLayer.getWidth(), H = uiLayer.getHeight();
+          int w = dockHandleW();
+          int h = dockHandleH();
+          int gap = ui(DOCK_GAP_DP);
+          float nx = Math.max(0f, Math.min(Math.max(0f, W - w), dockStartGroupX + dx));
+          float ntop = clampDockTop(dockStartGroupTop + dy, H);
+          setDockPos(homeHandle, nx, ntop);
+          setDockPos(dockHandle, nx, ntop + h + gap);
+          int side = (nx + w / 2f) < W / 2f ? 0 : 1;
+          if (side != mgr.dockSide) {
+            mgr.dockSide = side;
+            updateDockBackgrounds();
+          }
+        }
+        return true;
+      }
+      if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+        boolean moved = dockDragMoved;
+        dockDragging = false;
+        dockDragMoved = false;
+        if (action == MotionEvent.ACTION_UP && !moved) view.performClick();
+        if (moved) {
+          if (uiLayer != null && uiLayer.getHeight() > 0) {
+            float top = Math.min(dockTop(dockHandle), dockTop(homeHandle));
+            mgr.dockYRatio = dockRatioForTop(top, uiLayer.getHeight());
+          }
+          updateDockBackgrounds();
+          layoutDockHandles(true);
+        } else {
+          scheduleDockIdleFade(300);
+        }
+        return true;
+      }
+      return false;
+    });
+  }
 
   private void showDockHandle() {
-    if (dockHandle != null) {
-      dockHandle.animate().cancel();
+    dockWantedVisible = true;
+    if (dockHandle == null || homeHandle == null) return;
+    cancelDockSnapAnim();
+    cancelDockIdleFade();
+    int W = uiLayer != null ? uiLayer.getWidth() : 0;
+    int H = uiLayer != null ? uiLayer.getHeight() : 0;
+    if (W > 0 && H > 0) {
+      layoutDockHandles(false);
       dockHandle.setAlpha(DOCK_HANDLE_IDLE_ALPHA);
-      dockHandle.setVisibility(View.VISIBLE);
-    }
-    if (homeHandle != null) {
-      homeHandle.animate().cancel();
       homeHandle.setAlpha(DOCK_HANDLE_IDLE_ALPHA);
+      dockHandle.setVisibility(View.VISIBLE);
       homeHandle.setVisibility(View.VISIBLE);
+    } else {
+      dockHandle.setVisibility(View.INVISIBLE);
+      homeHandle.setVisibility(View.INVISIBLE);
     }
   }
 
   private void hideDockHandle() {
+    dockWantedVisible = false;
     if (dockHandle != null) {
-      dockHandle.animate().cancel();
+      cancelDockSnapAnim();
+      cancelDockIdleFade();
       dockHandle.setVisibility(View.GONE);
     }
     if (homeHandle != null) {
-      homeHandle.animate().cancel();
       homeHandle.setVisibility(View.GONE);
     }
   }
@@ -1038,6 +1276,7 @@ public class ConsoleActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     if (w > 0 && h > 0) {
       lastW = 0; // 强制按当前最终尺寸完整重算窗格与分隔线
       render();
+      layoutDockHandles(false);
       if (addSheet != null && addSheet.isShowing()) addSheet.onHostGeometryChanged();
     }
   };
@@ -1762,11 +2001,35 @@ public class ConsoleActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     UiMenuRows.addAction(box, R.drawable.ui_ic_close, true, getString(R.string.console_tile_disconnect),
       getString(R.string.console_tile_disconnect_sub), true, false, () -> {
         sheet.dismiss();
-        removeLeaf(uid, true);
+        closeLeafWithStopApp(uid);
       });
     sheet.setContentView(box);
     sheet.addButton(getString(R.string.console_cancel), UiBottomSheetDialog.BUTTON_SECONDARY, () -> { });
     sheet.show();
+  }
+
+  /** 关闭投屏：先关闭目标应用并销毁常驻扩展屏，再断开投屏连接并移出画布。 */
+  private void closeLeafWithStopApp(String uid) {
+    ConsoleNode lf = ConsoleTree.findLeaf(mgr.root, uid);
+    if (lf == null) return;
+    Device dev = lf.deviceUuid == null ? null : AppData.dbHelper.getByUUID(lf.deviceUuid);
+    if (dev == null || lf.pkg == null || lf.pkg.isEmpty()) {
+      removeLeaf(uid, true);
+      return;
+    }
+    final String appName = lf.appName == null ? lf.pkg : lf.appName;
+    toast(getString(R.string.console_toast_closing_app_fmt, appName));
+    new Thread(() -> {
+      try {
+        top.saymzx.easycontrol.app.scrcpy.VdHolderManager.releaseResidentDisplay(dev, lf.pkg, true);
+      } catch (Throwable ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+      AppData.uiHandler.post(() -> {
+        if (isFinishing() || isDestroyed()) return;
+        ConsoleNode cur = ConsoleTree.findLeaf(mgr.root, uid);
+        if (cur == null) return;
+        removeLeaf(uid, true);
+      });
+    }, "lc-console-close-app").start();
   }
 
   /** 重启当前扩展屏上的应用：先关闭应用并销毁常驻扩展屏，再在同一窗格重新建立会话。 */
