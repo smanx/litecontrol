@@ -1,6 +1,6 @@
 ![LiteControl](pic/banner-en.png)
 
-# LiteControl
+# <picture><source media="(prefers-color-scheme: dark)" srcset="pic/brand-cast-dark.webp"><img src="pic/brand-cast-light.webp" width="44" align="top" alt="LiteControl brand mark animation"></picture>&nbsp;&nbsp;LiteControl
 
 [简体中文](README.md) | **English**
 

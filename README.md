@@ -1,6 +1,6 @@
 ![轻控 LiteControl](pic/banner-zh.png)
 
-# 轻控 LiteControl
+# <picture><source media="(prefers-color-scheme: dark)" srcset="pic/brand-cast-dark.webp"><img src="pic/brand-cast-light.webp" width="44" align="top" alt="轻控 LiteControl 品牌徽标动画"></picture>&nbsp;&nbsp;轻控 LiteControl
 
 **简体中文** | [English](README.en.md)
 
