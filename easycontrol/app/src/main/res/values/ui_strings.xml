@@ -351,6 +351,8 @@
   <string name="ui_dev_st_full_fmt">%1$d%% 已充满</string>
   <string name="ui_dev_st_charge_fmt">%1$d%% 充电中</string>
   <string name="ui_dev_st_bat_fmt">电量 %1$d%%</string>
+  <string name="ui_dev_st_cpu_fmt">%1$d%%</string>
+  <string name="ui_dev_st_cpu_desc_fmt">CPU %1$d%%</string>
   <string name="ui_dev_st_power_charge_fmt">充电功率 %1$s W</string>
   <string name="ui_dev_st_power_dis_fmt">放电功率 %1$s W</string>
   <string name="ui_dev_st_awake">亮屏</string>

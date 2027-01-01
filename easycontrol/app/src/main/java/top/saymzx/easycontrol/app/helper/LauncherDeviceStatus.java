@@ -28,6 +28,7 @@ public final class LauncherDeviceStatus {
     public boolean awake;
     public String freeStorageText = "";
     public float batteryPowerW = -1f; // 电池侧功率幅值（瓦），<=0 表示未获取到或为 0（界面隐藏不显示 0）
+    public int cpuUsagePct = -1; // 目标设备 CPU 总占用率（0~100），-1 表示未获取到（界面隐藏不显示）
   }
 
   public interface Callback { void onStatus(Status s); }
@@ -71,7 +72,8 @@ public final class LauncherDeviceStatus {
           + "echo __I__; service call batteryproperties 1 i32 2 2>/dev/null; cat /sys/class/power_supply/battery/current_now 2>/dev/null; "
           + "echo __I3__; service call batteryproperties 3 i32 2 2>/dev/null; "
           + "echo __P__; dumpsys power | grep -m 1 'mWakefulness='; "
-          + "echo __D__; dumpsys display | grep -m 1 'Display State='";
+          + "echo __D__; dumpsys display | grep -m 1 'Display State='; "
+          + "echo __C__; top -n 1 2>/dev/null | grep -m1 -E '%cpu|CPU:'";
         String out = adb.runAdbCmd(cmd);
         if (out != null) {
           st = parse(out);
@@ -82,7 +84,7 @@ public final class LauncherDeviceStatus {
       if (Long.valueOf(stamp).equals(INFLIGHT_AT.get(key))) INFLIGHT_AT.remove(key);
       if (st != null) CACHE.put(key, st);
       final Status res = st;
-      if (res != null) top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_launcher", "device status fetched ok battery=" + res.batteryPct + " awake=" + res.awake + " pw=" + res.batteryPowerW);
+      if (res != null) top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_launcher", "device status fetched ok battery=" + res.batteryPct + " awake=" + res.awake + " pw=" + res.batteryPowerW + " cpu=" + res.cpuUsagePct);
       AppData.uiHandler.post(() -> { if (res != null) cb.onStatus(res); });
     }, "lc-dev-status").start();
   }
@@ -93,7 +95,8 @@ public final class LauncherDeviceStatus {
     String iPart = section(out, "__I__", "__I3__");
     String i3Part = section(out, "__I3__", "__P__");
     String pPart = section(out, "__P__", "__D__");
-    String dPart = section(out, "__D__", null);
+    String dPart = section(out, "__D__", "__C__");
+    String cPart = section(out, "__C__", null);
 
     // 电池
     Integer level = null, scale = null, voltageMv = null, oplusCurrentMa = null;
@@ -149,7 +152,37 @@ public final class LauncherDeviceStatus {
     } else {
       s.awake = pPart.contains("mWakefulness=Awake");
     }
+    s.cpuUsagePct = parseCpuUsagePct(cPart);
     return s;
+  }
+
+  /** 解析 top -n 1 的汇总行：新 toybox 输出「800%cpu ... 589%idle」，旧版输出「CPU: ... 80% idle」。 */
+  static int parseCpuUsagePct(String cPart) {
+    if (cPart == null || cPart.trim().isEmpty()) return -1;
+    for (String raw : cPart.split("\\r?\\n")) {
+      String line = raw.trim();
+      if (line.isEmpty()) continue;
+      Matcher m = Pattern.compile("(\\d+)%cpu.*?(\\d+(?:\\.\\d+)?)%idle").matcher(line);
+      if (m.find()) {
+        try {
+          double total = Double.parseDouble(m.group(1));
+          double idle = Double.parseDouble(m.group(2));
+          if (total > 0 && idle >= 0 && idle <= total) {
+            return (int) Math.max(0, Math.min(100, Math.round((total - idle) * 100.0 / total)));
+          }
+        } catch (NumberFormatException ignored) { }
+      }
+      if (line.startsWith("CPU:")) {
+        Matcher m2 = Pattern.compile("(\\d+(?:\\.\\d+)?)%\\s*idle").matcher(line);
+        if (m2.find()) {
+          try {
+            double idle = Double.parseDouble(m2.group(1));
+            if (idle >= 0 && idle <= 100) return (int) Math.round(100.0 - idle);
+          } catch (NumberFormatException ignored) { }
+        }
+      }
+    }
+    return -1;
   }
 
   /**

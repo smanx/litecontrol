@@ -314,13 +314,31 @@
           android:paddingEnd="14dp">
 
           <TextView
-            android:layout_width="0dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
             android:text="@string/ui_launcher_recents"
             android:textColor="@color/ui_text"
             android:textSize="17sp"
             android:textStyle="bold" />
+
+          <TextView
+            android:id="@+id/recents_cpu_status"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:background="@drawable/ui_soft_box_bg"
+            android:gravity="center_vertical"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp"
+            android:textColor="@color/ui_text_secondary"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+          <View
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
 
           <ImageView
             android:id="@+id/clear_all_btn"

@@ -344,6 +344,8 @@
   <string name="ui_dev_st_full_fmt">%1$d%% Full</string>
   <string name="ui_dev_st_charge_fmt">%1$d%% Charging</string>
   <string name="ui_dev_st_bat_fmt">Battery %1$d%%</string>
+  <string name="ui_dev_st_cpu_fmt">%1$d%%</string>
+  <string name="ui_dev_st_cpu_desc_fmt">CPU %1$d%%</string>
   <string name="ui_dev_st_power_charge_fmt">Charging power %1$s W</string>
   <string name="ui_dev_st_power_dis_fmt">Discharging power %1$s W</string>
   <string name="ui_dev_st_awake">Screen on</string>

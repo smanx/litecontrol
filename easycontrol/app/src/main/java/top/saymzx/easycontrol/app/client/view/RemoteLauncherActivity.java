@@ -90,6 +90,7 @@ public class RemoteLauncherActivity extends LcActivity {
   private top.saymzx.easycontrol.app.ui.FrostedGlassDrawable navGlass;
   private boolean launcherHudPosed = false;
   private top.saymzx.easycontrol.app.client.view.BatteryNumView batteryStatusIcon;
+  private TextView recentsCpuView;
   private android.widget.ImageView screenStatusIcon;
   private top.saymzx.easycontrol.app.ui.UiBottomSheetDialog vdDialog;
   private top.saymzx.easycontrol.app.ui.UiBottomSheetDialog exitCastDialog;
@@ -101,7 +102,7 @@ public class RemoteLauncherActivity extends LcActivity {
 
   private boolean canRunStatusPoll() {
     return b != null && !closedActivity() && device != null && statusLoopStarted
-      && activityResumed && uiState == S_DESKTOP;
+      && activityResumed && (uiState == S_DESKTOP || uiState == S_RECENTS);
   }
 
   // 统一按「当前在桌面主页 + 前台可见」启停状态定时器：满足时立即刷一次并周期排程；不满足时彻底停排
@@ -379,6 +380,16 @@ public class RemoteLauncherActivity extends LcActivity {
     b.recentsHeaderBar.setPadding(b.recentsHeaderBar.getPaddingLeft(), b.recentsHeaderBar.getPaddingTop() + sbHeightPx,
       b.recentsHeaderBar.getPaddingRight(), b.recentsHeaderBar.getPaddingBottom());
     b.clearAllBtn.setBackground(UiTheme.ripple(UiTheme.surfaceSubtle(this), UiTheme.dp(this, 999f), UiTheme.color(this, R.color.ui_ripple)));
+    recentsCpuView = b.recentsCpuStatus;
+    android.graphics.drawable.Drawable cpuIcon = androidx.core.content.ContextCompat.getDrawable(this, R.drawable.ui_ic_cpu);
+    if (cpuIcon != null) {
+      cpuIcon.setTint(UiTheme.color(this, R.color.ui_text_secondary));
+      int ico = UiTheme.dp(this, 13f);
+      cpuIcon.setBounds(0, 0, ico, ico);
+      recentsCpuView.setCompoundDrawables(cpuIcon, null, null, null);
+      recentsCpuView.setCompoundDrawablePadding(UiTheme.dp(this, 2f));
+    }
+    recentsCpuView.setVisibility(View.GONE);
     UiButtons.applyStyle(b.recentBackHomeBtn, UiButtons.SOFT);
     b.clearAllBtn.setOnClickListener(v -> clearAllRecentTasks());
     b.recentBackHomeBtn.setOnClickListener(v -> {
@@ -1449,6 +1460,15 @@ public class RemoteLauncherActivity extends LcActivity {
     if (launcherPanel != null) launcherPanel.setLightState(menuLightOn, this);
     batteryStatusIcon.setState(s.batteryPct, s.charging || s.fullOnPlug, s.batteryPowerW);
     batteryStatusIcon.setContentDescription(top.saymzx.easycontrol.app.helper.LauncherDeviceStatus.batteryLabel(this, s));
+    if (recentsCpuView != null) {
+      if (s.cpuUsagePct >= 0) {
+        recentsCpuView.setText(getString(R.string.ui_dev_st_cpu_fmt, s.cpuUsagePct));
+        recentsCpuView.setContentDescription(getString(R.string.ui_dev_st_cpu_desc_fmt, s.cpuUsagePct));
+        recentsCpuView.setVisibility(View.VISIBLE);
+      } else {
+        recentsCpuView.setVisibility(View.GONE);
+      }
+    }
     screenStatusIcon.setImageResource(s.awake ? R.drawable.ui_ic_sun : R.drawable.ui_ic_moon);
     screenStatusIcon.setContentDescription(getString(s.awake ? R.string.ui_dev_st_awake : R.string.ui_dev_st_asleep));
   }
