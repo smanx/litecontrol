@@ -11,8 +11,15 @@ public final class ChoicePicker {
 
   public static void show(Context context, boolean overlayWindow, CharSequence title,
                           String[] options, int selectedIndex, MyInterface.MyFunctionInt listener) {
+    show(context, overlayWindow, title, options, selectedIndex, false, listener);
+  }
+
+  /** dismissImmediatelyOnSelect=true 时先立即关窗再执行回调，避免切换语言后 recreate() 时弹窗仍在播关闭动画。 */
+  public static void show(Context context, boolean overlayWindow, CharSequence title,
+                          String[] options, int selectedIndex, boolean dismissImmediatelyOnSelect,
+                          MyInterface.MyFunctionInt listener) {
     UiBottomSheetDialog sheet = new UiBottomSheetDialog(context, overlayWindow).setTitle(title);
-    LinearLayoutGroup group = new LinearLayoutGroup(context, options, selectedIndex, sheet, listener);
+    LinearLayoutGroup group = new LinearLayoutGroup(context, options, selectedIndex, sheet, listener, dismissImmediatelyOnSelect);
     sheet.setScrollContent(group.view, 480f);
     sheet.show();
   }
@@ -21,13 +28,18 @@ public final class ChoicePicker {
   private static final class LinearLayoutGroup {
     final UiCardGroup view;
     LinearLayoutGroup(Context context, String[] options, int selectedIndex,
-                      UiBottomSheetDialog sheet, MyInterface.MyFunctionInt listener) {
+                      UiBottomSheetDialog sheet, MyInterface.MyFunctionInt listener, boolean dismissImmediatelyOnSelect) {
       view = new UiCardGroup(context);
       for (int i = 0; i < options.length; i++) {
         final int index = i;
         UiMenuRows.addChoice(view, options[i], null, i == selectedIndex, () -> {
-          if (listener != null) listener.run(index);
-          sheet.dismiss();
+          if (dismissImmediatelyOnSelect) {
+            sheet.dismissImmediately();
+            if (listener != null) listener.run(index);
+          } else {
+            if (listener != null) listener.run(index);
+            sheet.dismiss();
+          }
         });
       }
     }

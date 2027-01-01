@@ -296,7 +296,7 @@ public class SetActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
       .setTitle(getString(R.string.set_other_locale))
       .setValue(isZh ? getString(R.string.ui_language_value_zh) : getString(R.string.ui_language_value_en));
     langRow.setOnClickListener(v -> ChoicePicker.show(this, false, getString(R.string.set_other_locale),
-      new String[]{getString(R.string.ui_language_zh), getString(R.string.ui_language_en)}, isZh ? 0 : 1,
+      new String[]{getString(R.string.ui_language_zh), getString(R.string.ui_language_en)}, isZh ? 0 : 1, true,
       index -> {
         AppData.setting.setLocale(index == 0 ? "zh" : "en");
         ViewTools.setLocale(this);
