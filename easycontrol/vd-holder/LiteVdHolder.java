@@ -1,8 +1,10 @@
 import android.graphics.ImageFormat;
+import android.graphics.RectF;
 import android.hardware.display.VirtualDisplay;
 import android.media.Image;
 import android.media.ImageReader;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Process;
@@ -15,9 +17,12 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.FileReader;
+import java.io.InputStreamReader;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * 轻量虚拟屏守护进程（由 app_process 以 shell 身份独立启动，不随单次 scrcpy 会话退出而销毁）。
@@ -83,6 +88,7 @@ public final class LiteVdHolder {
 
     writeState();
 
+    gcGestureRegion();
     touchActive();
     sLastActiveElapsed = SystemClock.elapsedRealtime();
     Log.i(TAG, "created vd name=" + name + " id=" + sDisplayId + " idleTimeoutMs=" + sIdleTimeoutMs);
@@ -131,6 +137,7 @@ public final class LiteVdHolder {
       @Override
       public void run() {
         try {
+          gcGestureRegion();
           sIdleTimeoutMs = readCfgTimeout(sIdleTimeoutMs);
           long now = SystemClock.elapsedRealtime();
           if (isMirroredByScrcpy() || hasUserAppOnDisplay()) {
@@ -339,6 +346,157 @@ public final class LiteVdHolder {
       m.invoke(null);
     } catch (Exception e) {
       Log.w(TAG, "Workarounds.apply reflection failed", e);
+    }
+  }
+
+  // 清理 ColorOS 虚拟屏边缘触摸修复残留（scrcpy 会话进程异常退出后恢复 gesture 无效区域）
+  private static final File GESTURE_REGION_DIR = new File("/data/local/tmp/lc_gesture_region");
+
+  private static void gcGestureRegion() {
+    File base = GESTURE_REGION_DIR;
+    if (!base.exists()) return;
+    try { Class.forName("android.view.OplusWindowManager"); } catch (Throwable t) { return; }
+    File lock = new File(base, "lock");
+    if (!acquireGestureRegionLock(base, lock)) return;
+    try {
+      File orig = new File(base, "orig.txt");
+      File[] fs = base.listFiles();
+      if (fs != null) for (File f : fs) {
+        String n = f.getName();
+        if (!n.startsWith("sess_")) continue;
+        int pid;
+        try { pid = Integer.parseInt(n.substring(5)); } catch (Throwable t) { f.delete(); continue; }
+        if (pid == Process.myPid()) continue;
+        if (!isGestureSessionAlive(pid)) f.delete();
+      }
+      boolean live = false;
+      fs = base.listFiles();
+      if (fs != null) for (File f : fs) if (f.getName().startsWith("sess_")) { live = true; break; }
+      if (!live && orig.exists()) {
+        boolean handled = false;
+        if (isGestureRegionCleared()) {
+          List<RectF> rects = readGestureOrig(orig);
+          if (rects != null && !rects.isEmpty()) handled = updateGestureRegion(rects, false);
+        } else {
+          handled = true;
+        }
+        if (handled) orig.delete();
+      }
+    } catch (Throwable ignored) {
+    } finally {
+      try { new File(lock, "pid").delete(); } catch (Throwable ignored) {}
+      try { lock.delete(); } catch (Throwable ignored) {}
+    }
+    try { File[] fs = base.listFiles(); if (fs != null && fs.length == 0) base.delete(); } catch (Throwable ignored) {}
+  }
+
+  private static boolean acquireGestureRegionLock(File base, File lock) {
+    long deadline = System.currentTimeMillis() + 2500L;
+    while (true) {
+      if (lock.mkdir()) {
+        try {
+          FileOutputStream fos = new FileOutputStream(new File(lock, "pid"));
+          try { fos.write(String.valueOf(Process.myPid()).getBytes(StandardCharsets.UTF_8)); } finally { fos.close(); }
+        } catch (Throwable ignored) {}
+        return true;
+      }
+      try {
+        File pf = new File(lock, "pid");
+        String s = "";
+        if (pf.exists()) {
+          BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(pf), StandardCharsets.UTF_8));
+          try { s = r.readLine(); } finally { r.close(); }
+        }
+        int pid = -1;
+        try { pid = Integer.parseInt(s.trim()); } catch (Throwable ignored) {}
+        boolean stale = pid > 0 ? !isLockOwnerAlive(pid)
+          : (lock.lastModified() > 0 && System.currentTimeMillis() - lock.lastModified() > 3000L);
+        if (stale) {
+          pf.delete();
+          lock.delete();
+          continue;
+        }
+      } catch (Throwable ignored) {}
+      if (System.currentTimeMillis() > deadline) return false;
+      try { Thread.sleep(25L); } catch (InterruptedException e) { return false; }
+    }
+  }
+
+  private static String readProcCmdline(int pid) {
+    try {
+      File proc = new File("/proc/" + pid);
+      if (!proc.exists()) return null;
+      FileInputStream in = new FileInputStream(new File(proc, "cmdline"));
+      byte[] buf = new byte[1024];
+      int n;
+      try { n = in.read(buf); } finally { in.close(); }
+      return n > 0 ? new String(buf, 0, n, StandardCharsets.UTF_8) : null;
+    } catch (Throwable ignored) {
+      return null;
+    }
+  }
+
+  private static boolean isGestureSessionAlive(int pid) {
+    String cmd = readProcCmdline(pid);
+    return cmd != null && cmd.contains("ScrcpyLauncher");
+  }
+
+  private static boolean isLockOwnerAlive(int pid) {
+    String cmd = readProcCmdline(pid);
+    return cmd != null && (cmd.contains("ScrcpyLauncher") || cmd.contains("LiteVdHolder"));
+  }
+
+  private static List<RectF> readGestureOrig(File orig) {
+    List<RectF> out = new ArrayList<>();
+    try {
+      BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(orig), StandardCharsets.UTF_8));
+      try {
+        String line;
+        while ((line = br.readLine()) != null) {
+          String[] p = line.trim().split("\\s+");
+          if (p.length < 4) continue;
+          out.add(new RectF(Float.parseFloat(p[0]), Float.parseFloat(p[1]), Float.parseFloat(p[2]), Float.parseFloat(p[3])));
+        }
+      } finally { br.close(); }
+      return out;
+    } catch (Throwable ignored) {
+      return null;
+    }
+  }
+
+  private static boolean isGestureRegionCleared() {
+    java.lang.Process p = null;
+    BufferedReader br = null;
+    try {
+      p = new ProcessBuilder("dumpsys", "input").redirectErrorStream(true).start();
+      br = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8));
+      String line;
+      boolean found = false, cleared = false;
+      while ((line = br.readLine()) != null) {
+        if (found) continue; // 读完输出再关闭，避免 dumpsys 管道 Broken pipe
+        if (!line.contains("InvalidRegion") || !line.contains("regionKey='gesture")) continue;
+        found = true;
+        cleared = line.contains("isDelete='true") || line.contains("region='[]");
+      }
+      return cleared;
+    } catch (Throwable ignored) {
+    } finally {
+      if (br != null) try { br.close(); } catch (Throwable ignored) {}
+      if (p != null) try { p.waitFor(); } catch (Throwable ignored) {}
+      if (p != null) try { p.destroy(); } catch (Throwable ignored) {}
+    }
+    return false;
+  }
+
+  private static boolean updateGestureRegion(List<RectF> rects, boolean isDelete) {
+    try {
+      Class<?> cls = Class.forName("android.view.OplusWindowManager");
+      Object inst = cls.getMethod("getInstance").invoke(null);
+      Method m = cls.getMethod("updateInvalidRegion", String.class, List.class, boolean.class, boolean.class, Bundle.class);
+      Object r = m.invoke(inst, "gesture", rects, false, isDelete, null);
+      return Boolean.TRUE.equals(r);
+    } catch (Throwable ignored) {
+      return false;
     }
   }
 

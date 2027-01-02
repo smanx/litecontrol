@@ -10,6 +10,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
+import top.saymzx.easycontrol.server.helper.OplusGestureRegionHelper;
+
 /**
  * scrcpy-server 启动器。
  *
@@ -37,11 +39,63 @@ public final class ScrcpyLauncher {
 
     Class<?> server = Class.forName("com.genymobile.scrcpy.Server");
     Method main = server.getMethod("main", String[].class);
+    // 仅镜像/控制非主屏（驻留虚拟屏 display_id>0 或 scrcpy 自建 new_display）时才处理 ColorOS 虚拟屏边缘拦截；
+    // 主屏镜像沿用系统原本的 gesture 无效区域，不做任何改动。
+    boolean virtualDisplaySession = false;
+    for (String a : all) {
+      if (a == null) continue;
+      if (a.startsWith("display_id=")) {
+        try {
+          if (Integer.parseInt(a.substring("display_id=".length()).trim()) > 0) virtualDisplaySession = true;
+        } catch (Throwable ignored) {}
+      } else if (a.startsWith("new_display")) {
+        virtualDisplaySession = true;
+      }
+    }
+    boolean useOplusFix = virtualDisplaySession && OplusGestureRegionHelper.isSupported();
+    final java.util.concurrent.atomic.AtomicBoolean running = new java.util.concurrent.atomic.AtomicBoolean(true);
+    Thread watchdog = null;
+    if (useOplusFix) {
+      OplusGestureRegionHelper.acquireForCurrentProcess();
+      // scrcpy Server.main 结束时会调用 System.exit，finally 不会执行；必须靠 shutdown hook 及时恢复 gesture 区域
+      try {
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+          running.set(false);
+          try { OplusGestureRegionHelper.releaseForCurrentProcess(); } catch (Throwable ignored) {}
+        }, "oplus-gesture-region-release"));
+      } catch (Throwable ignored) {}
+      watchdog = new Thread(() -> {
+        while (running.get()) {
+          try {
+            Thread.sleep(3000L);
+          } catch (InterruptedException e) {
+            break;
+          }
+          if (!running.get()) break;
+          try {
+            OplusGestureRegionHelper.ensureClearedForCurrentProcess();
+          } catch (Throwable ignored) {}
+        }
+      }, "oplus-gesture-region");
+      watchdog.setDaemon(true);
+      watchdog.start();
+    }
+    Throwable thrown = null;
     try {
       main.invoke(null, (Object) all.toArray(new String[0]));
     } catch (InvocationTargetException e) {
-      throw e.getCause() != null ? e.getCause() : e;
+      thrown = e.getCause() != null ? e.getCause() : e;
+    } finally {
+      running.set(false);
+      if (watchdog != null) {
+        watchdog.interrupt();
+        try { watchdog.join(500L); } catch (InterruptedException ignored) {}
+      }
+      if (useOplusFix) {
+        try { OplusGestureRegionHelper.releaseForCurrentProcess(); } catch (Throwable ignored) {}
+      }
     }
+    if (thrown != null) throw thrown;
   }
 
   private static String readUtf8(File f) throws Exception {
