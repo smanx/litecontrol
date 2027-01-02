@@ -412,12 +412,6 @@ public final class VdManagerDialog {
             lp.rightMargin = UiTheme.dp(activity, 8f);
             btnRow.addView(enterBtn, lp);
           }
-          TextView plusBtn = makeVdActionBtn("＋", true);
-          plusBtn.setContentDescription(activity.getString(R.string.ui_vd_mgr_open_cast_page));
-          plusBtn.setOnClickListener(v -> doTakeoverVdCast(it));
-          LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, UiTheme.dp(activity, 32f));
-          lp.rightMargin = UiTheme.dp(activity, 8f);
-          btnRow.addView(plusBtn, lp);
         } else {
           TextView takeoverBtn = makeVdActionBtn(activity.getString(R.string.ui_vd_mgr_takeover), true);
           takeoverBtn.setOnClickListener(v -> confirmTakeoverVd(it));

@@ -431,7 +431,6 @@
   <string name="ui_vd_mgr_other_app_tag">其他 APP 使用中</string>
   <string name="ui_vd_mgr_other_phone_tag">其他手机使用中</string>
   <string name="ui_vd_mgr_enter">进入投屏</string>
-  <string name="ui_vd_mgr_open_cast_page">打开投屏页</string>
   <string name="ui_vd_mgr_takeover">强制接管</string>
   <string name="ui_vd_mgr_takeover_title">强制接管扩展屏？</string>
   <string name="ui_vd_mgr_takeover_msg">将断开占用该扩展屏的其他投屏流，并保持原分辨率、PPI 和屏上应用状态不变，直接接管使用。</string>
