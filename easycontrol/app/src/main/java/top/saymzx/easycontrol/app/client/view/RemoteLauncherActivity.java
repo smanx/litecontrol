@@ -166,6 +166,7 @@ public class RemoteLauncherActivity extends LcActivity {
   private boolean menuOpen = false;
   private boolean menuLightOn = true;
   private boolean barDragging = false;
+  private int launcherNavBarRotationStep = 0; // 悬浮导航栏朝向：0=底部横排 1=右侧竖排 2=顶部横排 3=左侧竖排
   private float barDownX, barDownY, barStartTx, barStartTy;
   private int barTouchSlop = 10;
   private boolean rotationLockedBySetting = false;
@@ -401,9 +402,9 @@ public class RemoteLauncherActivity extends LcActivity {
           cancelRecentCenterAnimator();
           return;
         }
-        // 惯性滚动自然停稳后：用平滑缓出动画慢慢滑到屏幕正中间（不再瞬时跳动）
+        // 滚动停稳后居中；手指还按着或已启动加速吸附时不插手
         b.recentList.post(() -> {
-          if (!recentsAutoSnapping && uiState == S_RECENTS) centerNearestRecentCard(true);
+          if (!recentsAutoSnapping && !recentTouchActive && uiState == S_RECENTS) centerNearestRecentCard(true);
         });
       }
     });
@@ -411,22 +412,76 @@ public class RemoteLauncherActivity extends LcActivity {
     b.recentsLayer.setOnClickListener(v -> {
       if (uiState == S_RECENTS) onNavHome();
     });
-    final int recentBlankTouchSlop = android.view.ViewConfiguration.get(this).getScaledTouchSlop();
-    final float[] recentBlankDown = new float[2];
-    b.recentList.setOnTouchListener((v, e) -> {
-      switch (e.getActionMasked()) {
-        case MotionEvent.ACTION_DOWN:
-          recentBlankDown[0] = e.getX();
-          recentBlankDown[1] = e.getY();
-          break;
-        case MotionEvent.ACTION_UP: {
-          float dx = e.getX() - recentBlankDown[0];
-          float dy = e.getY() - recentBlankDown[1];
-          if (dx * dx + dy * dy <= recentBlankTouchSlop * recentBlankTouchSlop && uiState == S_RECENTS) onNavHome();
-          break;
-        }
+    // 吞掉 RecyclerView 默认的减速惯性滑行，松手改由加速吸附动画把卡片送到目标槽位
+    b.recentList.setOnFlingListener(new RecyclerView.OnFlingListener() {
+      @Override public boolean onFling(int velocityX, int velocityY) {
+        if (uiState != S_RECENTS) return false;
+        // 非纯横向手势但仍产生惯性时，用速度方向补一次加速吸附，避免停在两张卡中间
+        if (!recentReleaseSnapped) snapRecentCardOnRelease(b.recentList, -velocityX * 0.08f);
+        return true;
       }
-      return false;
+    });
+    // 用 OnItemTouchListener 观察全部触摸（含卡片子视图消费的事件），不抢手势，
+    // 这样即使卡片正在滚动也能准确区分「点卡片」和「点空白」，不会误返回主页
+    final int recentBlankTouchSlop = android.view.ViewConfiguration.get(this).getScaledTouchSlop();
+    b.recentList.addOnItemTouchListener(new RecyclerView.SimpleOnItemTouchListener() {
+      @Override public boolean onInterceptTouchEvent(@NonNull RecyclerView rv, @NonNull MotionEvent e) {
+        if (uiState != S_RECENTS) return false;
+        switch (e.getActionMasked()) {
+          case MotionEvent.ACTION_DOWN: {
+            cancelRecentCenterAnimator();
+            recentTouchActive = true;
+            recentReleaseSnapped = false;
+            recentDownX = e.getX();
+            recentDownY = e.getY();
+            recentHorizontalSwiping = false;
+            View hit = rv.findChildViewUnder(e.getX(), e.getY());
+            recentBlankTapActive = hit == null;
+            recentDownCenterIdx = findNearestRecentCardIndex(rv);
+            // 卡片还在滚动/惯性滑动时点按：立刻停住列表，让本次点按命中手指下的那张卡片
+            // （否则卡片继续移动会被回收复用或被父列表抢走手势，误判成点空白返回主页）
+            if (hit != null && rv.getScrollState() != RecyclerView.SCROLL_STATE_IDLE) rv.stopScroll();
+            break;
+          }
+          case MotionEvent.ACTION_MOVE: {
+            float dx = e.getX() - recentDownX;
+            float dy = e.getY() - recentDownY;
+            if (dx * dx + dy * dy > recentBlankTouchSlop * recentBlankTouchSlop) {
+              recentBlankTapActive = false;
+              if (!recentHorizontalSwiping && Math.abs(dx) > recentBlankTouchSlop && Math.abs(dx) > Math.abs(dy)) {
+                recentHorizontalSwiping = true;
+              }
+            }
+            break;
+          }
+          case MotionEvent.ACTION_UP: {
+            recentTouchActive = false;
+            float dx = e.getX() - recentDownX;
+            float dy = e.getY() - recentDownY;
+            boolean tap = dx * dx + dy * dy <= recentBlankTouchSlop * recentBlankTouchSlop;
+            View hit = rv.findChildViewUnder(e.getX(), e.getY());
+            if (recentBlankTapActive && tap && hit == null) {
+              onNavHome();
+            } else if (recentHorizontalSwiping) {
+              // 手指离开卡片：沿滑动方向加速吸附到对应卡片位置，不再减速滑行
+              snapRecentCardOnRelease(rv, dx);
+            } else if (hit == null) {
+              b.recentList.post(() -> {
+                if (!recentsAutoSnapping && uiState == S_RECENTS) centerNearestRecentCard(true);
+              });
+            }
+            recentBlankTapActive = false;
+            recentHorizontalSwiping = false;
+            break;
+          }
+          case MotionEvent.ACTION_CANCEL:
+            recentTouchActive = false;
+            recentBlankTapActive = false;
+            recentHorizontalSwiping = false;
+            break;
+        }
+        return false; // 只观察手势，不拦截
+      }
     });
 
     // 全屏桌面投屏多任务顶栏（左「最近任务」右「全部清除」）顶部距离在原 6dp 基础上加大一个系统状态栏高度
@@ -454,6 +509,17 @@ public class RemoteLauncherActivity extends LcActivity {
     });
 
     b.navMenu.setOnClickListener(v -> { touchBarKeepAwake(); toggleMenuPopup(); });
+    // 长按三点直接旋转导航栏（无需打开菜单），轻点仍打开菜单
+    b.navMenu.setOnLongClickListener(v -> {
+      touchBarKeepAwake();
+      v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+      dismissMenuPopup();
+      rotateLauncherNavBar();
+      int res = launcherNavBarRotationStep == 0 ? R.string.ui_nav_pos_bottom : launcherNavBarRotationStep == 1 ? R.string.ui_nav_pos_right
+        : launcherNavBarRotationStep == 2 ? R.string.ui_nav_pos_top : R.string.ui_nav_pos_left;
+      Toast.makeText(this, getString(R.string.ui_nav_bar_title) + ": " + getString(res), Toast.LENGTH_SHORT).show();
+      return true;
+    });
     b.navHide.setOnClickListener(v -> { touchBarKeepAwake(); collapseNavBarToEdge(); });
     b.navBack.setOnClickListener(v -> onNavBack());
     b.navHome.setOnClickListener(v -> onNavHome());
@@ -584,6 +650,12 @@ public class RemoteLauncherActivity extends LcActivity {
 
   private android.animation.ValueAnimator recentCenterAnimator;
   private boolean recentsAutoSnapping = false;
+  private boolean recentTouchActive = false; // 手指是否按在多任务列表上（点按/拖动期间不自动居中）
+  private boolean recentBlankTapActive = false; // 本次按下是否落在卡片间的空白处
+  private boolean recentHorizontalSwiping = false; // 本次手势是否为横向滑动卡片
+  private boolean recentReleaseSnapped = false; // 本次松手是否已启动加速吸附
+  private float recentDownX = 0f, recentDownY = 0f;
+  private int recentDownCenterIdx = -1;
 
   private void cancelRecentCenterAnimator() {
     recentsAutoSnapping = false;
@@ -601,6 +673,21 @@ public class RemoteLauncherActivity extends LcActivity {
     b.recentList.post(() -> {
       if (uiState == S_RECENTS) centerNearestRecentCard(false);
     });
+  }
+
+  /** 找离屏幕正中线最近的卡片索引。 */
+  private int findNearestRecentCardIndex(RecyclerView rv) {
+    if (rv == null || recentCards.isEmpty()) return -1;
+    int center = rv.getWidth() / 2;
+    int bestDist = Integer.MAX_VALUE, bestIdx = -1;
+    for (int i = 0; i < rv.getChildCount(); i++) {
+      View ch = rv.getChildAt(i);
+      int idx = rv.getChildAdapterPosition(ch);
+      if (idx == RecyclerView.NO_POSITION) continue;
+      int d = Math.abs((ch.getLeft() + ch.getRight()) / 2 - center);
+      if (d < bestDist) { bestDist = d; bestIdx = idx; }
+    }
+    return bestIdx;
   }
 
   /** 将离屏幕正中线最近的卡片中心与列表中心对齐：smooth=true 走 260ms 缓出补间平滑过渡，false 仅初始开页立即定位。 */
@@ -625,18 +712,72 @@ public class RemoteLauncherActivity extends LcActivity {
       b.recentList.scrollBy(delta, 0);
       return;
     }
+    animateRecentScrollBy(delta, false);
+  }
+
+  /**
+   * 手指左右滑动松手后：沿滑动方向加速吸附到对应卡片槽位。
+   * swipeDx < 0 表示手指向左滑（去右边的新卡），swipeDx > 0 表示向右滑（去左边的旧卡）。
+   */
+  private void snapRecentCardOnRelease(RecyclerView rv, float swipeDx) {
+    if (rv == null || recentCards.isEmpty()) return;
+    recentReleaseSnapped = true;
+    int rvW = rv.getWidth();
+    if (rvW <= 0) return;
+    updateRecentListPadding();
+    int center = rvW / 2;
+    int slot = recentCardW + UiTheme.dp(this, 14f); // 卡宽 + 左右各 7dp margin
+    if (slot <= 0) return;
+    float threshold = Math.max(slot * 0.18f, UiTheme.dp(this, 20f));
+    int baseIdx = recentDownCenterIdx >= 0 ? recentDownCenterIdx : findNearestRecentCardIndex(rv);
+    int delta;
+    if (Math.abs(swipeDx) <= threshold || baseIdx < 0) {
+      // 微移：原地加速对齐到最近的卡片槽位
+      View nearest = null;
+      int bestDist = Integer.MAX_VALUE;
+      for (int i = 0; i < rv.getChildCount(); i++) {
+        View ch = rv.getChildAt(i);
+        int d = Math.abs((ch.getLeft() + ch.getRight()) / 2 - center);
+        if (d < bestDist) { bestDist = d; nearest = ch; }
+      }
+      if (nearest == null) return;
+      delta = ((nearest.getLeft() + nearest.getRight()) / 2) - center;
+    } else {
+      // 至少推进一张卡片，滑得越远按整卡步距多推进；左滑 -> 右侧新卡，右滑 -> 左侧旧卡
+      boolean forward = swipeDx < 0;
+      int step = Math.min(2, Math.max(1, Math.round(Math.abs(swipeDx) / (float) slot)));
+      int targetIdx = Math.max(0, Math.min(recentCards.size() - 1, baseIdx + (forward ? step : -step)));
+      View target = null;
+      for (int i = 0; i < rv.getChildCount(); i++) {
+        View ch = rv.getChildAt(i);
+        if (rv.getChildAdapterPosition(ch) == targetIdx) { target = ch; break; }
+      }
+      delta = target != null
+        ? ((target.getLeft() + target.getRight()) / 2) - center
+        : (forward ? slot * step : -slot * step);
+    }
+    if (Math.abs(delta) <= 2) return;
+    rv.stopScroll(); // 结束 DRAGGING 并阻止默认减速 fling 接管
+    animateRecentScrollBy(delta, true);
+  }
+
+  /** 卡片列表补间滚动：accelerate=true 用顺滑加速入位曲线（松手吸附），false 用缓出曲线（静止后居中）。 */
+  private void animateRecentScrollBy(int delta, boolean accelerate) {
     cancelRecentCenterAnimator();
     recentsAutoSnapping = true;
-    final int[] lastVal = {0};
-    recentCenterAnimator = android.animation.ValueAnimator.ofInt(0, delta);
+    final float[] lastFloat = {0f};
+    recentCenterAnimator = android.animation.ValueAnimator.ofFloat(0f, (float) delta);
     recentCenterAnimator.setDuration(260L);
-    // ease-out 曲线：起步承接惯性顺滑跟进、末端轻柔减速停稳
-    recentCenterAnimator.setInterpolator(new android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f));
+    // 松手吸附曲线：P1(0.25, 0.15) 起步不滞涩、顺势把卡片带起来，P2(0.2, 1.0) 末段切向水平 → 平滑收速入位不生硬急停
+    recentCenterAnimator.setInterpolator(accelerate
+      ? new PathInterpolator(0.25f, 0.15f, 0.2f, 1f)
+      : new PathInterpolator(0.22f, 1f, 0.36f, 1f));
     recentCenterAnimator.addUpdateListener(anim -> {
       if (b == null || b.recentList == null) return;
-      int val = (Integer) anim.getAnimatedValue();
-      int step = val - lastVal[0];
-      lastVal[0] = val;
+      float val = (Float) anim.getAnimatedValue();
+      int step = Math.round(val - lastFloat[0]);
+      if (step == 0) return;
+      lastFloat[0] += step;
       // RecyclerView.scrollBy 不会改变 SCROLL_STATE_IDLE，不会再次触发 IDLE 回调形成循环
       b.recentList.scrollBy(step, 0);
     });
@@ -1664,6 +1805,11 @@ public class RemoteLauncherActivity extends LcActivity {
   private void closeRecents(boolean animate) {
     mainHandler.removeCallbacks(memRefreshTask);
     if (b == null || uiState != S_RECENTS) return;
+    cancelRecentCenterAnimator();
+    recentTouchActive = false;
+    recentBlankTapActive = false;
+    recentHorizontalSwiping = false;
+    recentReleaseSnapped = false;
     uiState = beforeRecents;
     b.recentsLayer.animate().cancel();
     if (animate) {
@@ -2022,6 +2168,74 @@ public class RemoteLauncherActivity extends LcActivity {
     else showMenuPopup();
   }
 
+  /** 菜单「旋转导航」：每次点击顺时针旋转一档（底部横 → 右侧竖 → 顶部横 → 左侧竖），共 4 个方向循环。 */
+  private void rotateLauncherNavBar() {
+    launcherNavBarRotationStep = (launcherNavBarRotationStep + 1) % 4;
+    applyLauncherNavBarRotation();
+  }
+
+  /** 应用悬浮导航栏当前朝向：横/竖排布局、按钮顺序与停靠位置随档位变化，内部图标自身角度完全不动。 */
+  private void applyLauncherNavBarRotation() {
+    if (b == null || b.launcherNavBar == null) return;
+    final android.widget.LinearLayout bar = b.launcherNavBar;
+    final int step = launcherNavBarRotationStep;
+    final boolean vertical = (step % 2) != 0;
+
+    // 方向与对称内边距：竖排时长边 padding 放上下，短边放左右，保持胶囊比例与原横排一致
+    bar.setOrientation(vertical ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+    bar.setGravity(vertical ? Gravity.CENTER_HORIZONTAL : Gravity.CENTER_VERTICAL);
+    int padLong = UiTheme.dp(this, 7f), padShort = UiTheme.dp(this, 3f);
+    bar.setPadding(vertical ? padShort : padLong, vertical ? padLong : padShort,
+      vertical ? padShort : padLong, vertical ? padLong : padShort);
+
+    // 按钮宽高交换（横排 46x38，竖排 38x46），保证竖排胶囊厚度与横排一致；不改任何子图标 rotation
+    for (int i = 0; i < bar.getChildCount(); i++) {
+      View child = bar.getChildAt(i);
+      android.view.ViewGroup.LayoutParams lp = child.getLayoutParams();
+      if (lp != null) {
+        lp.width = vertical ? UiTheme.dp(this, 38f) : UiTheme.dp(this, 46f);
+        lp.height = vertical ? UiTheme.dp(this, 46f) : UiTheme.dp(this, 38f);
+        child.setLayoutParams(lp);
+      }
+    }
+
+    // 固定规则：竖向菜单键在最上面（上→下 ⋮/□/○/△/<），横向菜单键在最右边（左→右 </△/○/□/⋮）
+    View[] ordered = vertical
+      ? new View[]{b.navMenu, b.navRecents, b.navHome, b.navBack, b.navHide}
+      : new View[]{b.navHide, b.navBack, b.navHome, b.navRecents, b.navMenu};
+    bar.removeAllViews();
+    for (View v : ordered) bar.addView(v);
+
+    // 停靠到对应边（顶部留出顶栏空间），清空旧的拖动偏移，避免旋转后跑到屏幕外
+    android.widget.FrameLayout.LayoutParams lp =
+      new android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    int margin = UiTheme.dp(this, 14f);
+    if (step == 0) {
+      lp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+      lp.bottomMargin = margin;
+    } else if (step == 1) {
+      lp.gravity = Gravity.RIGHT | Gravity.CENTER_VERTICAL;
+      lp.rightMargin = margin;
+    } else if (step == 2) {
+      lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+      lp.topMargin = UiTheme.dp(this, 52f);
+    } else {
+      lp.gravity = Gravity.LEFT | Gravity.CENTER_VERTICAL;
+      lp.leftMargin = margin;
+    }
+    bar.animate().cancel();
+    bar.setLayoutParams(lp);
+    bar.setTranslationX(0f);
+    bar.setTranslationY(0f);
+    bar.setScaleX(1f);
+    bar.setScaleY(1f);
+    bar.setAlpha(1f);
+    bar.setVisibility(View.VISIBLE);
+    if (navGlass != null) navGlass.setGlassAlpha(BAR_ALPHA_ACTIVE);
+    bar.post(this::clampNavBarToScreen);
+    scheduleBarIdleDim();
+  }
+
   private void dismissMenuPopup() {
     if (b == null) return;
     menuOpen = false;
@@ -2143,11 +2357,9 @@ public class RemoteLauncherActivity extends LcActivity {
     b.menuPopup.removeAllViews();
     View pRoot = launcherPanel.getRootView();
     if (pRoot.getParent() instanceof ViewGroup) ((ViewGroup) pRoot.getParent()).removeView(pRoot);
-    int panelW = pRoot.getLayoutParams() != null && pRoot.getLayoutParams().width > 0
-      ? pRoot.getLayoutParams().width : UiTheme.dp(this, 300f);
     MaxHeightScrollView sv = new MaxHeightScrollView(this);
     sv.setVerticalScrollBarEnabled(true);
-    sv.addView(pRoot, new android.widget.ScrollView.LayoutParams(panelW, ViewGroup.LayoutParams.WRAP_CONTENT));
+    sv.addView(pRoot, new android.widget.ScrollView.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     FrameLayout.LayoutParams popLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
     b.menuPopup.setLayoutParams(popLp);
     b.menuPopup.addView(sv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -2172,25 +2384,68 @@ public class RemoteLauncherActivity extends LcActivity {
     View refParent = b.menuPopup.getParent() instanceof View ? (View) b.menuPopup.getParent() : b.rootFrame;
     int rootW = refParent.getWidth(), rootH = refParent.getHeight();
     if (rootW <= 0 || rootH <= 0) return;
-    int[] rLoc = new int[2], barLoc = new int[2], mLoc = new int[2];
+    int edge = UiTheme.dp(this, 8f), gap = UiTheme.dp(this, 10f);
+    int[] rLoc = new int[2], barLoc = new int[2];
     refParent.getLocationOnScreen(rLoc);
     b.launcherNavBar.getLocationOnScreen(barLoc);
-    b.navMenu.getLocationOnScreen(mLoc);
-    int barTop = barLoc[1] - rLoc[1];
-    int availAbove = Math.max(UiTheme.dp(this, 150f), barTop - UiTheme.dp(this, 22f));
-    int maxMenuH = Math.min(availAbove, (int) (rootH * 0.78f));
-    if (svChild instanceof MaxHeightScrollView) ((MaxHeightScrollView) svChild).setMaxHeightPx(maxMenuH);
+    int barL = barLoc[0] - rLoc[0], barT = barLoc[1] - rLoc[1];
+    int barR = barL + b.launcherNavBar.getWidth(), barB = barT + b.launcherNavBar.getHeight();
+
+    // 先用 UNSPECIFIED 测内容（标题栏/按钮行）真实自然宽度，再以此宽度为测量上限，防止弹性 Space 把面板撑成满屏宽
+    int maxWAllowed = rootW - edge * 2;
+    if (svChild instanceof ViewGroup && ((ViewGroup) svChild).getChildCount() > 0) {
+      View content = ((ViewGroup) svChild).getChildAt(0);
+      content.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+      int cw = content.getMeasuredWidth();
+      if (cw > 0) {
+        int pinnedW = Math.min(cw, maxWAllowed);
+        maxWAllowed = pinnedW;
+        content.getLayoutParams().width = pinnedW;
+        content.setLayoutParams(content.getLayoutParams());
+        svChild.getLayoutParams().width = pinnedW;
+        svChild.setLayoutParams(svChild.getLayoutParams());
+      }
+    }
+    if (svChild instanceof MaxHeightScrollView) ((MaxHeightScrollView) svChild).setMaxHeightPx(rootH - edge * 2);
     b.menuPopup.measure(
-      View.MeasureSpec.makeMeasureSpec(rootW, View.MeasureSpec.AT_MOST),
-      View.MeasureSpec.makeMeasureSpec(rootH, View.MeasureSpec.AT_MOST));
-    int mw = b.menuPopup.getMeasuredWidth();
-    int mh = b.menuPopup.getMeasuredHeight();
-    int left = Math.max(UiTheme.dp(this, 8f), Math.min(rootW - mw - UiTheme.dp(this, 8f), (rootW - mw) / 2));
-    int top = barTop - mh - UiTheme.dp(this, 10f);
-    if (top < UiTheme.dp(this, 8f)) top = UiTheme.dp(this, 8f);
+      View.MeasureSpec.makeMeasureSpec(maxWAllowed, View.MeasureSpec.AT_MOST),
+      View.MeasureSpec.makeMeasureSpec(rootH - edge * 2, View.MeasureSpec.AT_MOST));
+    int natW = b.menuPopup.getMeasuredWidth(), natH = b.menuPopup.getMeasuredHeight();
+    if (natW <= 0 || natH <= 0) return;
+    boolean verticalBar = (launcherNavBarRotationStep % 2) != 0;
+
+    int[][] dirLp = new int[][]{
+      {(int) ((barL + barR) / 2f - natW / 2f), barT - natH - gap}, // 0 上
+      {(int) ((barL + barR) / 2f - natW / 2f), barB + gap},        // 1 下
+      {barL - natW - gap, (int) ((barT + barB) / 2f - natH / 2f)}, // 2 左
+      {barR + gap, (int) ((barT + barB) / 2f - natH / 2f)}         // 3 右
+    };
+    int[] capH = {
+      barT - gap - edge, rootH - barB - gap - edge, rootH - edge * 2, rootH - edge * 2
+    };
+    int[] capW = {rootW - edge * 2, rootW - edge * 2, barL - gap - edge, rootW - barR - gap - edge};
+
+    long bestScore = Long.MAX_VALUE;
+    int bestW = natW, bestH = natH, bestL = edge, bestT = edge;
+    for (int i = 0; i < 4; i++) {
+      int hMax = Math.max(UiTheme.dp(this, 120f), capH[i]);
+      int wMax = Math.max(UiTheme.dp(this, 120f), capW[i]);
+      int mw = Math.min(natW, wMax), mh = Math.min(natH, hMax);
+      long loss = (long) (natH - mh) + (long) (natW - mw) * 2L; // 被截断的高度/宽度损失，越小越完整
+      long bias = verticalBar ? (i >= 2 ? 0 : 3) : (i <= 1 ? 0 : 3);
+      long score = loss * 100L + bias;
+      if (score < bestScore) {
+        bestScore = score; bestW = mw; bestH = mh;
+        bestL = Math.max(edge, Math.min(rootW - mw - edge, dirLp[i][0]));
+        bestT = Math.max(edge, Math.min(rootH - mh - edge, dirLp[i][1]));
+      }
+    }
+    if (svChild instanceof MaxHeightScrollView) ((MaxHeightScrollView) svChild).setMaxHeightPx(bestH);
     FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) b.menuPopup.getLayoutParams();
-    lp.leftMargin = left;
-    lp.topMargin = top;
+    lp.width = bestW;
+    lp.leftMargin = bestL;
+    lp.topMargin = bestT;
     b.menuPopup.setLayoutParams(lp);
   }
 

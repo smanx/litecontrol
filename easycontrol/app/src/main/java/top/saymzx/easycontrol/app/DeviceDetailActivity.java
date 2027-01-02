@@ -93,8 +93,8 @@ public class DeviceDetailActivity extends top.saymzx.easycontrol.app.ui.LcActivi
     UiTheme.applyActivityBars(this);
     b = ActivityDeviceDetailBinding.inflate(getLayoutInflater());
     setContentView(b.getRoot());
-    // 阻止首个输入框自动抢焦点并弹出软键盘（用户点击输入框时仍正常唤起）
-    getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+    // 阻止首个输入框自动抢焦点由 KeyboardAvoidHelper 统一设置 SOFT_INPUT_STATE_ALWAYS_HIDDEN | SOFT_INPUT_ADJUST_RESIZE
+    // （此处若单独 setSoftInputMode 只传 state 会把 ADJUST 位清零成 UNSPECIFIED，导致键盘顶起逻辑失效）
     b.getRoot().setFocusable(true);
     b.getRoot().setFocusableInTouchMode(true);
     b.getRoot().requestFocus();
@@ -117,6 +117,8 @@ public class DeviceDetailActivity extends top.saymzx.easycontrol.app.ui.LcActivi
     b.saveStatusText.setVisibility(View.GONE);
     b.saveButton.setOnClickListener(v -> saveConfig());
     applyResponsiveLayout();
+    // 键盘弹出时自动避让：兼顾悬浮顶栏（topBar+分段 Tab）与底部悬浮「保存」按钮，避免输入框被二者或键盘盖住
+    top.saymzx.easycontrol.app.ui.KeyboardAvoidHelper.attach(this, detailHeaderWrap, b.saveButton);
     savedSnapshot = snapshotNow();
     updateSaveStatusUi();
   }

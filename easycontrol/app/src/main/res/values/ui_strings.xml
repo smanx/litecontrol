@@ -288,6 +288,11 @@
   <string name="ui_panel_full_win">全屏</string>
   <string name="ui_panel_close_cast">关闭投屏</string>
   <string name="ui_panel_rotate">旋转屏幕</string>
+  <string name="ui_nav_bar_title">导航栏</string>
+  <string name="ui_nav_pos_bottom">底部横排</string>
+  <string name="ui_nav_pos_right">右侧竖排</string>
+  <string name="ui_nav_pos_top">顶部横排</string>
+  <string name="ui_nav_pos_left">左侧竖排</string>
   <string name="ui_panel_hide_nav">隐藏导航</string>
   <string name="ui_panel_show_nav">显示导航</string>
   <string name="ui_panel_power">电源键</string>

@@ -88,6 +88,8 @@ public class SetActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
 
     drawUi();
     applyResponsiveLayout();
+    // 键盘弹出时自动避让：输入框滚到键盘与悬浮顶栏之间（兼容 EMUI 下 resize 不生效的情况）
+    top.saymzx.easycontrol.app.ui.KeyboardAvoidHelper.attach(this, b.topBarContainer, null);
   }
 
   // 列表穿透顶栏与状态栏：右侧列表（及横屏左侧分类栏）铺到屏幕顶边，顶栏半透明悬浮在最上层

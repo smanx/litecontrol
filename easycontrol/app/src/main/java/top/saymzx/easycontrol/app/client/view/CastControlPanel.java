@@ -82,6 +82,7 @@ public class CastControlPanel {
   private TileRefs quickSwitchTile;
   private LinearLayout groupNavBoxRef;
   private LinearLayout groupWinBoxRef, groupDevBoxRef, rowWinRef, rowDevRef, rowNavRef;
+  private int uniformTileW = 0, uniformTileH = 0;
   private boolean navGroupHidden = true;
   private top.saymzx.easycontrol.app.ui.FrostedGlassDrawable menuGlass;
 
@@ -109,15 +110,15 @@ public class CastControlPanel {
     return menuGlass;
   }
 
-  /** 竖屏面板宽度由最宽可见磁贴行实际按钮宽度撑开并自适应（隐藏某磁贴/组后自动重算），不再写死固定宽。 */
+  /** 面板宽高均按内容自适应（宽度取标题栏与最宽按钮行的自然宽度），不写死固定宽。 */
   private void refreshAdaptiveWidth() {
     if (rootView == null) return;
-    android.util.DisplayMetrics dm = context.getResources().getDisplayMetrics();
-    int w = Math.min(UiTheme.dp(context, 304f), Math.round(dm.widthPixels * 0.86f));
     ViewGroup.LayoutParams lp = rootView.getLayoutParams();
-    if (lp != null && lp.width != w) {
-      lp.width = w;
+    if (lp != null && lp.width != ViewGroup.LayoutParams.WRAP_CONTENT) {
+      lp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
       rootView.setLayoutParams(lp);
+    } else if (rootView.getParent() != null) {
+      rootView.requestLayout();
     }
   }
 
@@ -141,10 +142,8 @@ public class CastControlPanel {
         outline.setAlpha(1f);
       }
     });
-    android.util.DisplayMetrics dm = context.getResources().getDisplayMetrics();
-    int width = Math.min(UiTheme.dp(context, 304f), Math.round(dm.widthPixels * 0.86f));
-    rootView.setLayoutParams(new LinearLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT));
-    rootView.setPadding(0, UiTheme.dp(context, 10f), 0, UiTheme.dp(context, 8f));
+    rootView.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    rootView.setPadding(0, UiTheme.dp(context, 8f), 0, UiTheme.dp(context, 6f));
     rootView.setFocusable(false);
     rootView.setClickable(true);
     applyFrostedGlassBackground();
@@ -177,6 +176,7 @@ public class CastControlPanel {
     headerTitle.setTypeface(Typeface.DEFAULT_BOLD);
     headerTitle.setSingleLine(true);
     headerTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+    headerTitle.setMaxWidth(UiTheme.dp(context, 180f));
     titleCol.addView(headerTitle);
 
     headerSub = new TextView(context);
@@ -190,7 +190,9 @@ public class CastControlPanel {
     headerSub.setLayoutParams(subLp);
     headerSub.setVisibility(View.VISIBLE);
     titleCol.addView(headerSub);
-    header.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+    LinearLayout.LayoutParams tcLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+    tcLp.rightMargin = UiTheme.dp(context, 6f);
+    header.addView(titleCol, tcLp);
 
     // 头部右上角：跟随系统旋转快捷开关（关闭按钮左侧）
     followRotationBtn = new ImageView(context);
@@ -215,10 +217,14 @@ public class CastControlPanel {
 
     addDivider(context);
 
+    // 统一磁贴尺寸：按最长按钮文字宽度 + 适度内边距计算一个固定小尺寸，所有按钮一样大且不过大
+    uniformTileH = UiTheme.dp(context, 50f);
+    uniformTileW = computeUniformTileWidth(context);
+
     // ===== 磁贴构造（分组 1：窗口模式） =====
     LinearLayout groupWinBox = new LinearLayout(context);
     groupWinBox.setOrientation(LinearLayout.VERTICAL);
-    groupWinBox.setPadding(UiTheme.dp(context, 12f), 0, UiTheme.dp(context, 12f), 0);
+    groupWinBox.setPadding(0, 0, 0, 0);
     groupWinBoxRef = groupWinBox;
     boolean isMirror = device.castMode == CastMode.MIRROR;
     if (!landscape) {
@@ -235,13 +241,14 @@ public class CastControlPanel {
       STYLE_NORMAL, listener::onMini);
     addTile(context, row1, R.drawable.ui_ic_power, context.getString(R.string.ui_panel_close_cast),
       STYLE_DANGER, listener::onCloseCast);
+    equalizeRowGaps(context, row1);
     if (landscape) rearrangeToTwoColGrid(groupWinBox);
     if (!landscape) rootView.addView(groupWinBox);
 
     // ===== 分组 2：画面与设备 =====
     LinearLayout groupDevBox = new LinearLayout(context);
     groupDevBox.setOrientation(LinearLayout.VERTICAL);
-    groupDevBox.setPadding(UiTheme.dp(context, 12f), 0, UiTheme.dp(context, 12f), 0);
+    groupDevBox.setPadding(0, 0, 0, 0);
     groupDevBoxRef = groupDevBox;
     String kbHint = context.getString(device.useLocalKeyboard ? R.string.ui_panel_kb_local : R.string.ui_panel_kb_remote);
     if (!landscape) addGroupLabel(groupDevBox, R.string.ui_panel_group_device, kbHint);
@@ -254,6 +261,7 @@ public class CastControlPanel {
       STYLE_NORMAL, listener::onPower);
     lightTile = addTile(context, row2, R.drawable.ui_ic_sun, context.getString(R.string.ui_panel_light_off),
       STYLE_NORMAL, listener::onToggleLight);
+    equalizeRowGaps(context, row2);
     if (landscape) rearrangeToTwoColGrid(groupDevBox);
     if (!landscape) rootView.addView(groupDevBox);
 
@@ -421,8 +429,9 @@ public class CastControlPanel {
     wrap.setOrientation(LinearLayout.HORIZONTAL);
     wrap.setGravity(Gravity.CENTER_VERTICAL);
     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-    lp.setMargins(0, UiTheme.dp(context, 6f), 0, UiTheme.dp(context, 6f));
+    lp.setMargins(0, UiTheme.dp(context, 4f), 0, UiTheme.dp(context, 4f));
     wrap.setLayoutParams(lp);
+    wrap.setPadding(UiTheme.dp(context, 12f), 0, UiTheme.dp(context, 12f), 0);
     TextView tv = new TextView(context);
     tv.setText(textRes);
     tv.setTextSize(11f);
@@ -446,12 +455,41 @@ public class CastControlPanel {
   private LinearLayout addRow(LinearLayout parent, Context context) {
     LinearLayout row = new LinearLayout(context);
     row.setOrientation(LinearLayout.HORIZONTAL);
-    row.setGravity(Gravity.TOP);
+    row.setGravity(Gravity.CENTER_VERTICAL);
     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-    lp.setMargins(0, UiTheme.dp(context, 2f), 0, UiTheme.dp(context, 4f));
+    lp.setMargins(0, UiTheme.dp(context, 1f), 0, UiTheme.dp(context, 3f));
     row.setLayoutParams(lp);
     parent.addView(row);
     return row;
+  }
+
+  /** 面板宽度若被标题栏撑开、按钮行比面板窄：用首尾 + 按钮间等权重的弹性 Space 把剩余宽度均分，使左右边框间距与按钮间距严格相等。 */
+  private void equalizeRowGaps(Context context, LinearLayout row) {
+    List<View> visibleTiles = new ArrayList<>();
+    List<View> hiddenViews = new ArrayList<>();
+    for (int i = 0; i < row.getChildCount(); i++) {
+      View ch = row.getChildAt(i);
+      if (ch.getVisibility() == View.VISIBLE) visibleTiles.add(ch);
+      else hiddenViews.add(ch);
+    }
+    row.removeAllViews();
+    int base = UiTheme.dp(context, 9f);
+    // 首尾与按钮间使用完全相同的 Space 规格（相同基础宽 + 相同权重），左/中/右所有横向空隙严格等长
+    row.addView(makeEvenSpace(context, base));
+    for (View v : visibleTiles) {
+      row.addView(v);
+      row.addView(makeEvenSpace(context, base));
+    }
+    // 被隐藏的按钮不占用间隔，仅保留在父容器里避免外部 setVisibility 引用失效
+    for (View v : hiddenViews) row.addView(v);
+  }
+
+  private android.widget.Space makeEvenSpace(Context context, int baseWidthPx) {
+    android.widget.Space space = new android.widget.Space(context);
+    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(baseWidthPx, 1);
+    lp.weight = 1f;
+    space.setLayoutParams(lp);
+    return space;
   }
 
   private LinearLayout addGridRow(LinearLayout parent) {
@@ -493,28 +531,48 @@ public class CastControlPanel {
     }
   }
 
+  /** 计算所有按钮统一使用的固定紧凑宽度：取最长候选文字宽度 + 左右各 9dp 内边距 + 3dp 余量，并限制在紧凑区间。 */
+  private int computeUniformTileWidth(Context context) {
+    android.graphics.Paint paint = new android.graphics.Paint();
+    paint.setTypeface(Typeface.DEFAULT_BOLD);
+    paint.setTextSize(10.5f * context.getResources().getDisplayMetrics().scaledDensity);
+    int[] labelRes = {
+      R.string.ui_panel_small_win, R.string.ui_panel_full_win, R.string.ui_panel_mini, R.string.ui_panel_close_cast,
+      R.string.ui_panel_rotate, R.string.ui_panel_power, R.string.ui_panel_light_off, R.string.ui_panel_light_on,
+      R.string.ui_panel_back, R.string.ui_panel_home, R.string.ui_panel_recents, R.string.ui_panel_hide_nav, R.string.ui_panel_quick_switch
+    };
+    float maxTextPx = 0f;
+    for (int res : labelRes) maxTextPx = Math.max(maxTextPx, paint.measureText(context.getString(res)));
+    int w = Math.round(maxTextPx) + UiTheme.dp(context, 18f) + UiTheme.dp(context, 3f);
+    return Math.max(UiTheme.dp(context, 56f), Math.min(UiTheme.dp(context, 74f), w));
+  }
+
   private TileRefs addTile(Context context, LinearLayout row, int iconRes, String label,
                            int style, Runnable action) {
     TileRefs refs = new TileRefs();
     LinearLayout tile = new LinearLayout(context);
-    tile.setOrientation(LinearLayout.VERTICAL); // 与原型一致：横竖屏同为图标在上、文字在下的小方砖（flex:1 等分宽、高70dp）
+    // 所有按钮统一固定大小（略大于图标+文字），行内不再用 weight 撑宽
+    tile.setOrientation(LinearLayout.VERTICAL);
     tile.setGravity(Gravity.CENTER);
     tile.setFocusable(false);
     tile.setClickable(true);
-    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, UiTheme.dp(context, 70f), 1f);
-    lp.setMargins(UiTheme.dp(context, 3f), 0, UiTheme.dp(context, 3f), UiTheme.dp(context, 4f));
+    int w = uniformTileW > 0 ? uniformTileW : UiTheme.dp(context, 62f);
+    int h = uniformTileH > 0 ? uniformTileH : UiTheme.dp(context, 50f);
+    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(w, h);
+    lp.setMargins(0, 0, 0, UiTheme.dp(context, 2f));
     tile.setLayoutParams(lp);
-    tile.setPadding(0, UiTheme.dp(context, 4f), 0, UiTheme.dp(context, 4f));
+    tile.setPadding(UiTheme.dp(context, 9f), UiTheme.dp(context, 6f), UiTheme.dp(context, 9f), UiTheme.dp(context, 6f));
 
     refs.iconBox = new FrameLayout(context);
     refs.icon = new ImageView(context);
     refs.icon.setImageResource(iconRes);
-    int iconSize = UiTheme.dp(context, 21f);
+    int iconSize = UiTheme.dp(context, 19f);
     FrameLayout.LayoutParams iconLp = new FrameLayout.LayoutParams(iconSize, iconSize);
     iconLp.gravity = Gravity.CENTER;
     refs.icon.setLayoutParams(iconLp);
     refs.iconBox.addView(refs.icon);
-    LinearLayout.LayoutParams boxLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiTheme.dp(context, 22f));
+    LinearLayout.LayoutParams boxLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, UiTheme.dp(context, 19f));
+    boxLp.gravity = Gravity.CENTER_HORIZONTAL;
     refs.iconBox.setLayoutParams(boxLp);
     tile.addView(refs.iconBox);
 
@@ -523,8 +581,9 @@ public class CastControlPanel {
     refs.label.setTextSize(10.5f);
     refs.label.setSingleLine(true);
     refs.label.setGravity(Gravity.CENTER);
-    LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-    labelLp.topMargin = UiTheme.dp(context, 3f);
+    LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    labelLp.gravity = Gravity.CENTER_HORIZONTAL;
+    labelLp.topMargin = UiTheme.dp(context, 2f);
     refs.label.setLayoutParams(labelLp);
     tile.addView(refs.label);
 
@@ -540,19 +599,19 @@ public class CastControlPanel {
     refs.style = style;
     UiButtons.applyPressFeedback(refs.root, 0.95f);
     if (style == STYLE_ACCENT) {
-      refs.root.setBackground(UiTheme.ripple(UiTheme.primarySoft(context), UiTheme.dp(context, 22f), UiTheme.color(context, R.color.ui_ripple)));
+      refs.root.setBackground(UiTheme.ripple(UiTheme.primarySoft(context), UiTheme.dp(context, 14f), UiTheme.color(context, R.color.ui_ripple)));
       refs.iconBox.setBackground(null);
       refs.icon.setColorFilter(UiTheme.primaryText(context));
       refs.label.setTextColor(UiTheme.primaryText(context));
       refs.label.setTypeface(Typeface.DEFAULT_BOLD);
     } else if (style == STYLE_DANGER) {
-      refs.root.setBackground(UiTheme.ripple(UiTheme.errorSoft(context), UiTheme.dp(context, 22f), UiTheme.color(context, R.color.ui_ripple)));
+      refs.root.setBackground(UiTheme.ripple(UiTheme.errorSoft(context), UiTheme.dp(context, 14f), UiTheme.color(context, R.color.ui_ripple)));
       refs.iconBox.setBackground(null);
       refs.icon.setColorFilter(UiTheme.error(context));
       refs.label.setTextColor(UiTheme.error(context));
       refs.label.setTypeface(Typeface.DEFAULT_BOLD);
     } else {
-      refs.root.setBackground(UiTheme.ripple(UiTheme.surfaceSubtle(context), UiTheme.dp(context, 22f), UiTheme.color(context, R.color.ui_ripple_neutral)));
+      refs.root.setBackground(UiTheme.ripple(UiTheme.surfaceSubtle(context), UiTheme.dp(context, 14f), UiTheme.color(context, R.color.ui_ripple_neutral)));
       refs.iconBox.setBackground(null);
       refs.icon.setColorFilter(UiTheme.text(context));
       refs.label.setTextColor(UiTheme.text(context));

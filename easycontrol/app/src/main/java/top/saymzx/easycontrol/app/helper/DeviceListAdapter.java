@@ -598,6 +598,14 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
   // ===== 直投启动 =====
 
   public void launchMode(Device source, int mode) {
+    if (mode == CastMode.MIRROR) {
+      // 主页「镜像」链接只保留一条镜像视频流：后台已有该设备的镜像会话时直接打开现有会话，不重复建流
+      String existingUuid = findExistingMirrorSessionUuid(source.getOriginUuid());
+      if (existingUuid != null) {
+        Client.sendAction(existingUuid, "changeToFull", null, 0);
+        return;
+      }
+    }
     Device base = AppData.dbHelper.getByUUID(source.uuid);
     if (base == null) base = source;
     Device d = base.clone(UUID.randomUUID().toString());
@@ -605,6 +613,17 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
     d.castMode = mode;
     d.startApp = "";
     Client.startDevice(d, null, activity);
+  }
+
+  /** 查找同一被控设备（originUuid）已在运行的纯镜像会话（排除桌面投屏与控制台托管会话），无则返回 null。 */
+  private String findExistingMirrorSessionUuid(String originUuid) {
+    if (originUuid == null) return null;
+    for (String instanceUuid : Client.getActiveInstanceUuids()) {
+      Device inst = Client.getDevice(instanceUuid);
+      if (inst == null || inst.launcherHosted || inst.consoleHosted) continue;
+      if (inst.castMode == CastMode.MIRROR && originUuid.equals(inst.getOriginUuid())) return instanceUuid;
+    }
+    return null;
   }
 
   // ===== 长按/更多菜单 =====

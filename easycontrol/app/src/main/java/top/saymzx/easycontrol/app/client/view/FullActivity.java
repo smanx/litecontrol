@@ -14,6 +14,7 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
+import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.Toast;
 
@@ -58,6 +59,7 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
   private static final float FHANDLE_ALPHA_IDLE = 0.30f;
   private final android.os.Handler fnavHandler = new android.os.Handler(android.os.Looper.getMainLooper());
   private boolean fnavDragging = false;
+  private int fnavRotationStep = 0; // 悬浮导航胶囊朝向：0=底部横排 1=右侧竖排 2=顶部横排 3=左侧竖排
   private float fnavDownX, fnavDownY, fnavStartTx, fnavStartTy;
   private int fnavTouchSlop = 10;
   private final top.saymzx.easycontrol.app.ui.NavPillDimmer navDimmer = new top.saymzx.easycontrol.app.ui.NavPillDimmer(
@@ -294,49 +296,100 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
     }
   }
 
-  // 把分组悬浮卡片定位到触发按钮旁边：下方优先，放不下放上方/侧边，最后钳制在屏幕内
+  // 把分组悬浮卡片定位到悬浮导航胶囊旁边的最佳空位（上/下/左/右择优），保证完整显示且不压住胶囊
   private void showMenuBeside(View anchor) {
     cancelPendingAutoKb(); // 展开菜单时立即取消任何待执行的本机键盘弹出检查
     navDimmer.cancel();
-    android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
-    getWindowManager().getDefaultDisplay().getMetrics(dm);
-    int sw = dm.widthPixels, sh = dm.heightPixels;
-    android.view.View bar = activityFullBinding.barView;
+    android.widget.LinearLayout bar = activityFullBinding.barView;
     bar.animate().cancel();
     bar.setAlpha(1f); // 普通毛玻璃菜单：背景磨砂为 0.72 透明度，View 保持 1 让文字清晰
     bar.setTranslationX(0f);
     bar.setTranslationY(0f);
     // 换肤后未重开投屏也要立即用最新主题：展开菜单前同步检查主题签名，不一致则原地重建面板
     if (controlPanel != null && !controlPanel.isThemeUpToDate()) buildControlPanel();
-    // 同步测量后再定位再显示，避免 1 帧默认位置闪烁；展开时才 VISIBLE
-    int spec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
-    bar.measure(spec, spec);
-    int mw = bar.getMeasuredWidth();
-    int mh = bar.getMeasuredHeight();
-    int[] aLoc = new int[2];
-    int[] pLoc = new int[2];
-    anchor.getLocationOnScreen(aLoc);
-    ((View) bar.getParent()).getLocationOnScreen(pLoc);
-    int ax = aLoc[0] - pLoc[0];
-    int ay = aLoc[1] - pLoc[1];
-    int ar = ax + anchor.getWidth();
-    int ab = ay + anchor.getHeight();
-    int gap = PublicTools.dp2px(8f);
-    android.view.ViewGroup.MarginLayoutParams lp =
-      (android.view.ViewGroup.MarginLayoutParams) bar.getLayoutParams();
-    boolean onBottomNav = anchor.getParent() instanceof android.view.View && ((android.view.View) anchor.getParent()).getId() == R.id.launcher_nav_bar;
-    int left = onBottomNav ? (sw - mw) / 2 : (ax + anchor.getWidth() / 2 - mw / 2);
-    int top = ab + gap;
-    if (top + mh > sh - gap) {
-      top = ay - gap - mh;
-      if (top < gap) {
-        // 侧边导航栏或贴边场景：放按钮右侧，垂直居中对齐
-        top = ay + anchor.getHeight() / 2 - mh / 2;
-        left = ar + gap;
+
+    android.view.View rootView = activityFullBinding.getRoot();
+    int rootW = rootView.getWidth() > 0 ? rootView.getWidth() : getResources().getDisplayMetrics().widthPixels;
+    int rootH = rootView.getHeight() > 0 ? rootView.getHeight() : getResources().getDisplayMetrics().heightPixels;
+    int edge = PublicTools.dp2px(8f), gap = PublicTools.dp2px(10f);
+
+    // 让菜单内容放进限高 ScrollView，横屏或小屏候选侧高度不足时可在菜单内部滚动而不是被屏幕裁切
+    if (bar.getChildCount() != 1 || !(bar.getChildAt(0) instanceof top.saymzx.easycontrol.app.ui.MaxHeightScrollView)) {
+      if (bar.getChildCount() > 0) {
+        android.view.View content = bar.getChildAt(0);
+        bar.removeAllViews();
+        top.saymzx.easycontrol.app.ui.MaxHeightScrollView sv = new top.saymzx.easycontrol.app.ui.MaxHeightScrollView(this);
+        sv.addView(content, new android.widget.ScrollView.LayoutParams(
+          content.getLayoutParams() != null && content.getLayoutParams().width > 0 ? content.getLayoutParams().width : ViewGroup.LayoutParams.WRAP_CONTENT,
+          ViewGroup.LayoutParams.WRAP_CONTENT));
+        bar.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
       }
     }
-    lp.leftMargin = clampInt(left, gap, Math.max(gap, sw - mw - gap));
-    lp.topMargin = clampInt(top, gap, Math.max(gap, sh - mh - gap));
+    top.saymzx.easycontrol.app.ui.MaxHeightScrollView sv =
+      bar.getChildCount() == 1 && bar.getChildAt(0) instanceof top.saymzx.easycontrol.app.ui.MaxHeightScrollView
+        ? (top.saymzx.easycontrol.app.ui.MaxHeightScrollView) bar.getChildAt(0) : null;
+    // 先用 UNSPECIFIED 测出面板真实自然宽度并固定到内容/容器，再以该宽度为测量上限，避免被弹性 Space 拉满屏幕宽
+    int maxWAllowed = rootW - edge * 2;
+    if (sv != null && sv.getChildCount() > 0) {
+      android.view.View content = sv.getChildAt(0);
+      content.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+      int cw = content.getMeasuredWidth();
+      if (cw > 0) {
+        int pinnedW = Math.min(cw, maxWAllowed);
+        maxWAllowed = pinnedW;
+        content.getLayoutParams().width = pinnedW;
+        content.setLayoutParams(content.getLayoutParams());
+        sv.getLayoutParams().width = pinnedW;
+        sv.setLayoutParams(sv.getLayoutParams());
+      }
+    }
+    if (sv != null) sv.setMaxHeightPx(rootH - edge * 2);
+    bar.measure(View.MeasureSpec.makeMeasureSpec(maxWAllowed, View.MeasureSpec.AT_MOST),
+      View.MeasureSpec.makeMeasureSpec(rootH - edge * 2, View.MeasureSpec.AT_MOST));
+    int natW = bar.getMeasuredWidth(), natH = bar.getMeasuredHeight();
+
+    // 参考对象：整条悬浮导航胶囊（若已收起成小手柄则用锚点），位置坐标换算到 bar 的父容器
+    android.view.View navRef = activityFullBinding.launcherNavBar != null
+      && activityFullBinding.launcherNavBar.getVisibility() == View.VISIBLE ? activityFullBinding.launcherNavBar : anchor;
+    int[] aLoc = new int[2], pLoc = new int[2];
+    navRef.getLocationOnScreen(aLoc);
+    ((View) bar.getParent()).getLocationOnScreen(pLoc);
+    int barL = aLoc[0] - pLoc[0], barT = aLoc[1] - pLoc[1];
+    int barR = barL + navRef.getWidth(), barB = barT + navRef.getHeight();
+    boolean verticalBar = barR - barL < barB - barT;
+
+    int[][] dirLp = new int[][]{
+      {(int) ((barL + barR) / 2f - natW / 2f), barT - natH - gap},
+      {(int) ((barL + barR) / 2f - natW / 2f), barB + gap},
+      {barL - natW - gap, (int) ((barT + barB) / 2f - natH / 2f)},
+      {barR + gap, (int) ((barT + barB) / 2f - natH / 2f)}
+    };
+    int[] capH = {barT - gap - edge, rootH - barB - gap - edge, rootH - edge * 2, rootH - edge * 2};
+    int[] capW = {rootW - edge * 2, rootW - edge * 2, barL - gap - edge, rootW - barR - gap - edge};
+
+    long bestScore = Long.MAX_VALUE;
+    int bestW = natW, bestH = natH, bestL = edge, bestT = edge;
+    for (int i = 0; i < 4; i++) {
+      int hMax = Math.max(PublicTools.dp2px(140f), capH[i]);
+      int wMax = Math.max(PublicTools.dp2px(140f), capW[i]);
+      int mw = Math.min(natW, wMax), mh = Math.min(natH, hMax);
+      long loss = (long) (natH - mh) + (long) (natW - mw) * 2L;
+      long bias = verticalBar ? (i >= 2 ? 0 : 3) : (i <= 1 ? 0 : 3);
+      long score = loss * 100L + bias;
+      if (score < bestScore) {
+        bestScore = score; bestW = mw; bestH = mh;
+        bestL = clampInt(dirLp[i][0], edge, Math.max(edge, rootW - mw - edge));
+        bestT = clampInt(dirLp[i][1], edge, Math.max(edge, rootH - mh - edge));
+      }
+    }
+    if (sv != null) sv.setMaxHeightPx(bestH);
+    android.view.ViewGroup.LayoutParams rawLp = bar.getLayoutParams();
+    rawLp.width = bestW;
+    rawLp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+    android.view.ViewGroup.MarginLayoutParams lp = (android.view.ViewGroup.MarginLayoutParams) rawLp;
+    lp.leftMargin = bestL;
+    lp.topMargin = bestT;
     bar.setLayoutParams(lp);
     bar.setVisibility(View.VISIBLE);
     // 菜单展开：保持悬浮按钮不透明、停掉淡化计时
@@ -925,6 +978,14 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
     activityFullBinding.navHome.setOnClickListener(v -> { touchFnav(); if (clientController != null) clientController.handleAction("buttonHome", null, 0); });
     activityFullBinding.navRecents.setOnClickListener(v -> { touchFnav(); if (clientController != null) clientController.handleAction("buttonSwitch", null, 0); });
     activityFullBinding.navMenu.setOnClickListener(v -> { touchFnav(); toggleMenu(v); });
+    // 长按三点直接旋转导航栏（无需打开菜单），轻点仍打开菜单
+    activityFullBinding.navMenu.setOnLongClickListener(v -> {
+      touchFnav();
+      v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+      hideMenu();
+      rotateFnavStepAndNotify(true);
+      return true;
+    });
     // 单应用模式已移除：全屏胶囊不再有快速切换按钮，主页/多任务键恒显示
     activityFullBinding.navHome.setVisibility(View.VISIBLE);
     activityFullBinding.navRecents.setVisibility(View.VISIBLE);
@@ -994,6 +1055,76 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
         return false;
     }
     return false;
+  }
+
+  private void rotateFnavStepAndNotify(boolean toast) {
+    fnavRotationStep = (fnavRotationStep + 1) % 4;
+    applyFnavRotation();
+    if (toast) {
+      int res = fnavRotationStep == 0 ? R.string.ui_nav_pos_bottom : fnavRotationStep == 1 ? R.string.ui_nav_pos_right
+        : fnavRotationStep == 2 ? R.string.ui_nav_pos_top : R.string.ui_nav_pos_left;
+      android.widget.Toast.makeText(this, getString(R.string.ui_nav_bar_title) + ": " + getString(res), android.widget.Toast.LENGTH_SHORT).show();
+    }
+  }
+
+  /** 顺时针旋转悬浮导航胶囊：横/竖排布局、按钮顺序与停靠位置随档位变化，内部图标自身角度完全不动。 */
+  private void applyFnavRotation() {
+    if (activityFullBinding == null || activityFullBinding.launcherNavBar == null) return;
+    final android.widget.LinearLayout bar = activityFullBinding.launcherNavBar;
+    final int step = fnavRotationStep;
+    final boolean vertical = (step % 2) != 0;
+
+    bar.setOrientation(vertical ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+    bar.setGravity(vertical ? android.view.Gravity.CENTER_HORIZONTAL : android.view.Gravity.CENTER_VERTICAL);
+    int padLong = UiTheme.dp(this, 7f), padShort = UiTheme.dp(this, 3f);
+    bar.setPadding(vertical ? padShort : padLong, vertical ? padLong : padShort,
+      vertical ? padShort : padLong, vertical ? padLong : padShort);
+
+    for (int i = 0; i < bar.getChildCount(); i++) {
+      View child = bar.getChildAt(i);
+      android.view.ViewGroup.LayoutParams lp = child.getLayoutParams();
+      if (lp != null) {
+        lp.width = vertical ? UiTheme.dp(this, 38f) : UiTheme.dp(this, 46f);
+        lp.height = vertical ? UiTheme.dp(this, 46f) : UiTheme.dp(this, 38f);
+        child.setLayoutParams(lp);
+      }
+    }
+
+    // 固定规则：竖向菜单键在最上面（上→下 ⋮/□/○/△/<），横向菜单键在最右边（左→右 </△/○/□/⋮）
+    View[] ordered = vertical
+      ? new View[]{activityFullBinding.navMenu, activityFullBinding.navRecents, activityFullBinding.navHome, activityFullBinding.navBack, activityFullBinding.navHide}
+      : new View[]{activityFullBinding.navHide, activityFullBinding.navBack, activityFullBinding.navHome, activityFullBinding.navRecents, activityFullBinding.navMenu};
+    bar.removeAllViews();
+    for (View v : ordered) bar.addView(v);
+    bar.addView(activityFullBinding.navQuickSwitch); // 恒隐藏的快速切换视图保留在父容器内
+
+    android.widget.FrameLayout.LayoutParams lp =
+      new android.widget.FrameLayout.LayoutParams(android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+    int margin = UiTheme.dp(this, 14f);
+    if (step == 0) {
+      lp.gravity = android.view.Gravity.BOTTOM | android.view.Gravity.CENTER_HORIZONTAL;
+      lp.bottomMargin = margin;
+    } else if (step == 1) {
+      lp.gravity = android.view.Gravity.RIGHT | android.view.Gravity.CENTER_VERTICAL;
+      lp.rightMargin = margin;
+    } else if (step == 2) {
+      lp.gravity = android.view.Gravity.TOP | android.view.Gravity.CENTER_HORIZONTAL;
+      lp.topMargin = margin;
+    } else {
+      lp.gravity = android.view.Gravity.LEFT | android.view.Gravity.CENTER_VERTICAL;
+      lp.leftMargin = margin;
+    }
+    bar.animate().cancel();
+    bar.setLayoutParams(lp);
+    bar.setTranslationX(0f);
+    bar.setTranslationY(0f);
+    bar.setScaleX(1f);
+    bar.setScaleY(1f);
+    bar.setAlpha(1f);
+    bar.setVisibility(View.VISIBLE);
+    if (fnavGlass != null) fnavGlass.setGlassAlpha(FNAV_ALPHA_ACTIVE);
+    bar.post(this::clampFnavToScreen);
+    scheduleFnavIdleDim();
   }
 
   private void applyClampedFnavTranslation(float tx, float ty) {

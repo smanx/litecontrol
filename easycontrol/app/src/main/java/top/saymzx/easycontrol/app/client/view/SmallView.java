@@ -125,6 +125,7 @@ public class SmallView extends ViewOutlineProvider {
   private final android.os.Handler snavHandler = new android.os.Handler(android.os.Looper.getMainLooper());
   private boolean snavDragging = false;
   private boolean snavUserDragged = false;
+  private int snavRotationStep = 0; // 小窗悬浮导航胶囊朝向：0=底部横排 1=右侧竖排 2=顶部横排 3=左侧竖排
   private float snavDownX, snavDownY, snavStartTx, snavStartTy;
   private int snavTouchSlop = 10;
   private boolean snavHandleDragging = false;
@@ -761,7 +762,14 @@ public class SmallView extends ViewOutlineProvider {
       }
     });
     smallView.barView.removeAllViews();
-    smallView.barView.addView(controlPanel.getRootView());
+    top.saymzx.easycontrol.app.ui.MaxHeightScrollView menuSv = new top.saymzx.easycontrol.app.ui.MaxHeightScrollView(menuContext);
+    menuSv.setVerticalScrollBarEnabled(true);
+    android.view.View panelRoot = controlPanel.getRootView();
+    int panelW = panelRoot.getLayoutParams() != null && panelRoot.getLayoutParams().width > 0
+      ? panelRoot.getLayoutParams().width : ViewGroup.LayoutParams.WRAP_CONTENT;
+    menuSv.addView(panelRoot, new android.widget.ScrollView.LayoutParams(panelW, ViewGroup.LayoutParams.WRAP_CONTENT));
+    smallView.barView.addView(menuSv, new android.widget.LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
   }
 
   // 小窗底部导航键监听（菜单动作统一由 CastControlPanel 处理）
@@ -794,6 +802,21 @@ public class SmallView extends ViewOutlineProvider {
     smallView.navHome.setOnClickListener(v -> { touchSnav(); navHomeAction(); });
     smallView.navRecents.setOnClickListener(v -> { touchSnav(); navRecentsAction(); });
     smallView.navMenu.setOnClickListener(v -> { touchSnav(); changeBarView(); touchSnav(); });
+    // 长按三点直接旋转导航栏（无需打开菜单），轻点仍打开菜单
+    smallView.navMenu.setOnLongClickListener(v -> {
+      touchSnav();
+      v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+      hideMenu();
+      snavRotationStep = (snavRotationStep + 1) % 4;
+      snavUserDragged = false;
+      alignSmallFloatingNav();
+      int res = snavRotationStep == 0 ? R.string.ui_nav_pos_bottom : snavRotationStep == 1 ? R.string.ui_nav_pos_right
+        : snavRotationStep == 2 ? R.string.ui_nav_pos_top : R.string.ui_nav_pos_left;
+      android.widget.Toast.makeText(AppData.applicationContext,
+        v.getContext().getString(R.string.ui_nav_bar_title) + ": " + v.getContext().getString(res),
+        android.widget.Toast.LENGTH_SHORT).show();
+      return true;
+    });
     // 最右侧快速切换按钮：触发快速切换应用弹框并在选中后切换当前小窗会话
     smallView.navQuickSwitch.setOnClickListener(v -> {
       touchSnav();
@@ -1095,40 +1118,69 @@ public class SmallView extends ViewOutlineProvider {
     }
     // 压扁小窗悬浮胶囊高度：宽度与图标显示尺寸不变，只减小按钮高度和纵向 padding
     final int btnH = Math.max(UiTheme.dp(ctx, 24f), Math.round(btnSize * 0.8f)); // 默认 36dp 宽 -> 29dp 高
+    final boolean verticalBar = (snavRotationStep % 2) != 0;
+    final int childW = verticalBar ? btnH : btnSize;
+    final int childH = verticalBar ? btnSize : btnH;
     final int iconPad = Math.max(UiTheme.dp(ctx, 3f), Math.round(btnSize * 0.25f));
     final int iconPadV = Math.max(UiTheme.dp(ctx, 3f), Math.round(iconPad * 0.5f));
     for (View b : btns) {
       ViewGroup.LayoutParams lp = b.getLayoutParams();
-      if (lp.width != btnSize || lp.height != btnH) {
-        lp.width = btnSize;
-        lp.height = btnH;
+      if (lp.width != childW || lp.height != childH) {
+        lp.width = childW;
+        lp.height = childH;
         b.setLayoutParams(lp);
       }
       if (b.getPaddingLeft() != iconPad || b.getPaddingTop() != iconPadV) b.setPadding(iconPad, iconPadV, iconPad, iconPadV);
     }
-    smallView.launcherNavBar.setPadding(padH, 0, padH, 0);
+    // 固定顺序（图标自身 rotation 完全不改）：竖向菜单键在最上面（上→下 ⋮/□/○/△/<），横向菜单键在最右边（左→右 </△/○/□/⋮）
+    android.widget.LinearLayout navBar = smallView.launcherNavBar;
+    View[] ordered = verticalBar
+      ? new View[]{smallView.navMenu, smallView.navRecents, smallView.navHome, smallView.navBack, smallView.navHide}
+      : new View[]{smallView.navHide, smallView.navBack, smallView.navHome, smallView.navRecents, smallView.navMenu};
+    if (navBar.getChildCount() != ordered.length + 1 || navBar.getChildAt(0) != ordered[0]) {
+      navBar.removeAllViews();
+      for (View v : ordered) navBar.addView(v);
+      navBar.addView(smallView.navQuickSwitch); // 保持隐藏的快速切换视图仍在父容器内
+    }
+    navBar.setOrientation(verticalBar ? android.widget.LinearLayout.VERTICAL : android.widget.LinearLayout.HORIZONTAL);
+    navBar.setGravity(verticalBar ? Gravity.CENTER_HORIZONTAL : Gravity.CENTER_VERTICAL);
+    navBar.setPadding(verticalBar ? 0 : padH, verticalBar ? padH : 0, verticalBar ? 0 : padH, verticalBar ? padH : 0);
     if (snavGlass == null) { snavGlass = new top.saymzx.easycontrol.app.ui.FrostedGlassDrawable(ctx, UiTheme.dp(ctx, 999f)); snavGlass.setDark(UiTheme.isAppNight(ctx)); }
-    snavGlass.setCornerRadius(btnH * 0.38f); // 随压扁后的按钮高度(btnH)缩小两侧弧形半径，不再按宽度算大半圆
-    if (smallView.launcherNavBar.getBackground() != snavGlass) smallView.launcherNavBar.setBackground(snavGlass);
+    snavGlass.setCornerRadius(Math.min(childW, childH) * 0.45f);
+    if (navBar.getBackground() != snavGlass) navBar.setBackground(snavGlass);
 
     if (bodyW > 0) {
-      FrameLayout.LayoutParams barLp = (FrameLayout.LayoutParams) smallView.launcherNavBar.getLayoutParams();
+      FrameLayout.LayoutParams barLp = (FrameLayout.LayoutParams) navBar.getLayoutParams();
       barLp.gravity = Gravity.TOP | Gravity.START;
       if (!snavUserDragged) {
-        int expectW = btnSize * visCount + padH * 2;
+        int barW = verticalBar ? (childW + padH * 2) : (childW * visCount + padH * 2);
+        int barH = verticalBar ? (childH * visCount + padH * 2) : childH;
         int topBarH = smallTopChromeH();
         int minTop = smallView.body.getTop() + topBarH + UiTheme.dp(ctx, 4f);
-        int nl = smallView.body.getLeft() + Math.max(0, (bodyW - expectW) / 2);
-        int nt = Math.max(minTop, smallView.body.getBottom() - btnH - UiTheme.dp(ctx, 12f));
+        int bodyRight = smallView.body.getRight() > smallView.body.getLeft() ? smallView.body.getRight() : smallView.body.getLeft() + bodyW;
+        int nl, nt;
+        if (snavRotationStep == 0) {
+          nl = smallView.body.getLeft() + Math.max(0, (bodyW - barW) / 2);
+          nt = Math.max(minTop, smallView.body.getBottom() - barH - UiTheme.dp(ctx, 12f));
+        } else if (snavRotationStep == 2) {
+          nl = smallView.body.getLeft() + Math.max(0, (bodyW - barW) / 2);
+          nt = minTop;
+        } else {
+          int sideM = UiTheme.dp(ctx, 8f);
+          int availTop = minTop, availBottom = Math.max(minTop, smallView.body.getBottom() - sideM);
+          nt = Math.max(minTop, Math.min(availTop + Math.max(0, (availBottom - availTop - barH) / 2),
+            Math.max(minTop, smallView.body.getBottom() - barH - sideM)));
+          nl = snavRotationStep == 1 ? bodyRight - barW - sideM : smallView.body.getLeft() + sideM;
+        }
         if (barLp.leftMargin != nl || barLp.topMargin != nt) {
           barLp.leftMargin = nl;
           barLp.topMargin = nt;
-          smallView.launcherNavBar.setLayoutParams(barLp);
+          navBar.setLayoutParams(barLp);
         }
-        smallView.launcherNavBar.setTranslationX(0f);
-        smallView.launcherNavBar.setTranslationY(0f);
+        navBar.setTranslationX(0f);
+        navBar.setTranslationY(0f);
       } else {
-        applyClampedSnavTranslation(smallView.launcherNavBar.getTranslationX(), smallView.launcherNavBar.getTranslationY());
+        applyClampedSnavTranslation(navBar.getTranslationX(), navBar.getTranslationY());
       }
     }
     if (smallView.navEdgeHandle.getVisibility() == View.VISIBLE) {
@@ -1355,65 +1407,124 @@ public class SmallView extends ViewOutlineProvider {
       return;
     }
 
-    int spec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
-    menu.measure(spec, spec);
-    int mw = menu.getMeasuredWidth();
-    int mh = menu.getMeasuredHeight();
-    if (mw <= 0 || mh <= 0) return;
-
     int[] rootLoc = new int[2];
     smallView.getRoot().getLocationOnScreen(rootLoc);
     DisplayMetrics dm = PublicTools.getScreenSize();
     int screenW = dm.widthPixels, screenH = dm.heightPixels;
-    int gap = PublicTools.dp2px(8f);
-    // 最小边距大于菜单阴影外扩半径，保证 menu_shadow 四边都完整留出相同 spread，绝不被钳成 0 导致左右不均
+    int gap = PublicTools.dp2px(10f), edge = PublicTools.dp2px(8f);
+    int minTopScreen = statusBarHeight > 0 ? statusBarHeight + edge : edge;
+    // 最小边距大于菜单阴影外扩半径，保证 menu_shadow 四边都完整留出 spread，且菜单 margin 不为负不被裁切
     int minMargin = UiTheme.dp(AppData.applicationContext, MENU_SHADOW_SPREAD_DP + 6f);
 
-    // 期望菜单位置（在物理屏幕内，底部或顶部超出时向上/下收回屏幕内）
-    int wantScreenLeft = rootLoc[0] + bodyLeft + bodyW / 2 - mw / 2;
-    wantScreenLeft = Math.max(gap, Math.min(wantScreenLeft, screenW - mw - gap));
-    int topChromeH = smallTopChromeH();
-    int wantScreenTop = rootLoc[1] + bodyTop + topChromeH;
-    wantScreenTop = Math.max(statusBarHeight + gap, Math.min(wantScreenTop, screenH - mh - gap));
-
-    // 若期望位置超出根窗口左上边界（负边距会被父容器 clip 且触摸丢失），
-    // 根窗口原点左移/上移对应量，同时等值补偿 body 的 margin，使画面屏幕坐标完全不变。
-    int curRootX = smallViewParams.x;
-    if (wantScreenLeft < curRootX + minMargin) {
-      int newRootX = Math.max(0, wantScreenLeft - minMargin);
-      if (newRootX < curRootX) {
-        int shiftX = curRootX - newRootX;
-        smallViewParams.x = newRootX;
-        AppData.windowManager.updateViewLayout(smallView.getRoot(), smallViewParams);
-        FrameLayout.LayoutParams bodyLp = (FrameLayout.LayoutParams) smallView.body.getLayoutParams();
-        bodyLp.leftMargin += shiftX;
-        smallView.body.setLayoutParams(bodyLp);
-        rootLoc[0] = newRootX;
+    // 菜单限高容器：先放开到整屏可用高度测自然尺寸，再按胶囊周围上/下/左/右择优定最终高度
+    top.saymzx.easycontrol.app.ui.MaxHeightScrollView sv =
+      smallView.barView.getChildCount() == 1 && smallView.barView.getChildAt(0) instanceof top.saymzx.easycontrol.app.ui.MaxHeightScrollView
+        ? (top.saymzx.easycontrol.app.ui.MaxHeightScrollView) smallView.barView.getChildAt(0) : null;
+    int availScreenH = Math.max(PublicTools.dp2px(180f), screenH - minTopScreen - edge);
+    // 固定内容自然宽度并以它为测量上限，避免等距 Space 在 AT_MOST 下把面板撑成满屏宽
+    int maxWAllowed = screenW - edge * 2;
+    if (sv != null && sv.getChildCount() > 0) {
+      android.view.View content = sv.getChildAt(0);
+      content.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+      int cw = content.getMeasuredWidth();
+      if (cw > 0) {
+        int pinnedW = Math.min(cw, maxWAllowed);
+        maxWAllowed = pinnedW;
+        content.getLayoutParams().width = pinnedW;
+        content.setLayoutParams(content.getLayoutParams());
+        sv.getLayoutParams().width = pinnedW;
+        sv.setLayoutParams(sv.getLayoutParams());
       }
     }
-    int curRootY = smallViewParams.y;
-    if (wantScreenTop < curRootY + minMargin) {
-      int newRootY = Math.max(0, wantScreenTop - minMargin);
-      if (newRootY < curRootY) {
-        int shiftY = curRootY - newRootY;
-        smallViewParams.y = newRootY;
-        AppData.windowManager.updateViewLayout(smallView.getRoot(), smallViewParams);
+    if (sv != null) sv.setMaxHeightPx(availScreenH);
+    menu.measure(View.MeasureSpec.makeMeasureSpec(maxWAllowed, View.MeasureSpec.AT_MOST),
+      View.MeasureSpec.makeMeasureSpec(availScreenH, View.MeasureSpec.AT_MOST));
+    int natW = menu.getMeasuredWidth(), natH = menu.getMeasuredHeight();
+    if (natW <= 0 || natH <= 0) return;
+
+    // 参考胶囊当前屏幕矩形（旋转后胶囊位置会变），若胶囊隐藏则退回小窗 body 矩形
+    android.view.View navRef = smallView.launcherNavBar != null && smallView.launcherNavBar.getVisibility() == View.VISIBLE
+      ? smallView.launcherNavBar : smallView.body;
+    int[] barLoc = new int[2];
+    navRef.getLocationOnScreen(barLoc);
+    int sBarL = barLoc[0], sBarT = barLoc[1];
+    int sBarR = sBarL + navRef.getWidth(), sBarB = sBarT + navRef.getHeight();
+    boolean verticalBar = (sBarR - sBarL) < (sBarB - sBarT);
+
+    int[][] dirS = new int[][]{
+      {(int) ((sBarL + sBarR) / 2f - natW / 2f), sBarT - natH - gap}, // 0 上
+      {(int) ((sBarL + sBarR) / 2f - natW / 2f), sBarB + gap},        // 1 下
+      {sBarL - natW - gap, (int) ((sBarT + sBarB) / 2f - natH / 2f)}, // 2 左
+      {sBarR + gap, (int) ((sBarT + sBarB) / 2f - natH / 2f)}         // 3 右
+    };
+    int[] capH = {sBarT - gap - minTopScreen, screenH - sBarB - gap - edge, screenH - minTopScreen - edge, screenH - minTopScreen - edge};
+    int[] capW = {screenW - edge * 2, screenW - edge * 2, sBarL - gap - edge, screenW - sBarR - gap - edge};
+
+    long bestScore = Long.MAX_VALUE;
+    int bestIdx = 1, bestW = natW, bestH = natH;
+    for (int i = 0; i < 4; i++) {
+      int hMax = Math.max(PublicTools.dp2px(160f), capH[i]);
+      int wMax = Math.max(PublicTools.dp2px(160f), capW[i]);
+      int mw = Math.min(natW, wMax), mh = Math.min(natH, hMax);
+      long loss = (long) (natH - mh) + (long) (natW - mw) * 2L; // 被截掉的尺寸越小越完整
+      long bias = verticalBar ? (i >= 2 ? 0 : 3) : (i <= 1 ? 0 : 3); // 同朝向方向微优先
+      long score = loss * 100L + bias;
+      if (score < bestScore) { bestScore = score; bestIdx = i; bestW = mw; bestH = mh; }
+    }
+    if (sv != null) sv.setMaxHeightPx(bestH);
+    menu.measure(View.MeasureSpec.makeMeasureSpec(Math.min(natW, maxWAllowed), View.MeasureSpec.AT_MOST),
+      View.MeasureSpec.makeMeasureSpec(bestH, View.MeasureSpec.AT_MOST));
+    int mw = menu.getMeasuredWidth(), mh = menu.getMeasuredHeight();
+
+    // 选中方向重新按真实 mw/mh 对齐胶囊中心（上/下按胶囊水平居中，左/右按胶囊垂直居中），再钳制在物理屏幕内
+    int wantScreenLeft, wantScreenTop;
+    if (bestIdx == 0) { wantScreenLeft = (sBarL + sBarR - mw) / 2; wantScreenTop = sBarT - mh - gap; }
+    else if (bestIdx == 1) { wantScreenLeft = (sBarL + sBarR - mw) / 2; wantScreenTop = sBarB + gap; }
+    else if (bestIdx == 2) { wantScreenLeft = sBarL - mw - gap; wantScreenTop = (sBarT + sBarB - mh) / 2; }
+    else { wantScreenLeft = sBarR + gap; wantScreenTop = (sBarT + sBarB - mh) / 2; }
+    wantScreenLeft = Math.max(edge, Math.min(wantScreenLeft, screenW - mw - edge));
+    wantScreenTop = Math.max(minTopScreen, Math.min(wantScreenTop, screenH - mh - edge));
+
+    // 保证菜单在根悬浮窗内 margin >= minMargin：不足时左移/上移根窗口原点，并等值补偿 body/导航条/横杠边距使画面位置不变
+    int curRootX = rootLoc[0], curRootY = rootLoc[1];
+    int shiftX = 0, shiftY = 0;
+    if (wantScreenLeft - curRootX < minMargin) shiftX = (minMargin - (wantScreenLeft - curRootX));
+    if (wantScreenTop - curRootY < minMargin) shiftY = (minMargin - (wantScreenTop - curRootY));
+    if (shiftX > 0 || shiftY > 0) {
+      int newRootX = Math.max(0, smallViewParams.x - shiftX);
+      int newRootY = Math.max(0, smallViewParams.y - shiftY);
+      int realShiftX = smallViewParams.x - newRootX, realShiftY = smallViewParams.y - newRootY;
+      smallViewParams.x = newRootX;
+      smallViewParams.y = newRootY;
+      AppData.windowManager.updateViewLayout(smallView.getRoot(), smallViewParams);
+      if (realShiftX != 0 || realShiftY != 0) {
         FrameLayout.LayoutParams bodyLp = (FrameLayout.LayoutParams) smallView.body.getLayoutParams();
-        bodyLp.topMargin += shiftY;
+        bodyLp.leftMargin += realShiftX;
+        bodyLp.topMargin += realShiftY;
         smallView.body.setLayoutParams(bodyLp);
-        rootLoc[1] = newRootY;
+        // 同步补偿导航条与顶部横杠的 margin，避免画面不动但它们相对 body 跑偏
+        FrameLayout.LayoutParams navLp = (FrameLayout.LayoutParams) smallView.launcherNavBar.getLayoutParams();
+        navLp.leftMargin += realShiftX; navLp.topMargin += realShiftY;
+        smallView.launcherNavBar.setLayoutParams(navLp);
+        FrameLayout.LayoutParams lineLp = (FrameLayout.LayoutParams) smallView.barLine.getLayoutParams();
+        lineLp.leftMargin += realShiftX; lineLp.topMargin += realShiftY;
+        smallView.barLine.setLayoutParams(lineLp);
+        rootLoc[0] += realShiftX;
+        rootLoc[1] += realShiftY;
       }
     }
 
     FrameLayout.LayoutParams menuLp = (FrameLayout.LayoutParams) menu.getLayoutParams();
     int targetLeft = Math.max(minMargin, wantScreenLeft - rootLoc[0]);
     int targetTop = Math.max(minMargin, wantScreenTop - rootLoc[1]);
-    if (menuLp.leftMargin != targetLeft || menuLp.topMargin != targetTop) {
+    if (menuLp.leftMargin != targetLeft || menuLp.topMargin != targetTop || menuLp.width != mw) {
       menuLp.leftMargin = targetLeft;
       menuLp.topMargin = targetTop;
+      menuLp.width = mw;
       menu.setLayoutParams(menuLp);
     }
-    smallView.barView.post(this::alignMenuShadowToActual);
+    smallView.barView.post(() -> { alignBodyShadow(); alignMenuShadowToActual(); });
   }
 
   // 设置四角拖动缩放监听

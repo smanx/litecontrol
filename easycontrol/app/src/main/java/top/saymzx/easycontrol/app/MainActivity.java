@@ -546,19 +546,16 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
       ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     activeCardsRow = list;
 
-    android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
-    int cardWidthPx = land
-      ? Math.min(UiTheme.dp(this, 324f), (int) (dm.widthPixels * 0.56f))
-      : Math.min(UiTheme.dp(this, 316f), (int) (dm.widthPixels * 0.88f));
     for (int i = 0; i < ids.size(); i++) {
       final String instanceUuid = ids.get(i);
       ItemActiveSessionBinding sb = ItemActiveSessionBinding.inflate(getLayoutInflater(), list, false);
-      LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(cardWidthPx, ViewGroup.LayoutParams.WRAP_CONTENT);
+      // 宽度完全按内容自适应（WRAP_CONTENT），不固定宽度，避免中间出现空白
+      LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
       // 原型 .lc-session-row gap:10px：每张卡之间固定 10dp 左右间距（最后一张也留右间距便于滑出余量）
       lp.rightMargin = UiTheme.dp(this, 10f);
       sb.getRoot().setLayoutParams(lp);
 
-      sb.sessionOpen.setOnClickListener(v -> Client.sendAction(instanceUuid, "changeToFull", null, 0));
+      // 整张卡片本身即「返回画面」入口：点卡片任意位置直接切回全屏，无需单独的放大图标按钮
       sb.getRoot().setOnClickListener(v -> Client.sendAction(instanceUuid, "changeToFull", null, 0));
       sb.sessionClose.setOnClickListener(v -> {
         Client.sendAction(instanceUuid, "close", null, 0);
@@ -709,6 +706,7 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     sb.sessionTitle.setText(!isMirror && mode != top.saymzx.easycontrol.app.entity.CastMode.EXTEND
       && appLabel != null && !appLabel.isEmpty() ? appLabel : name);
     sb.sessionMode.setText(modeShort);
+    sb.sessionMode.setTextColor(UiTheme.textSecondary(this));
 
     String resText = "…";
     if (cc != null && cc.getVideoSize() != null && cc.getVideoSize().first > 0 && cc.getVideoSize().second > 0) {
@@ -731,6 +729,7 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     sb.chipHw.setBackground(UiTheme.round(UiTheme.surfaceSubtle(this), UiTheme.dp(this, 7f)));
 
     sb.sessionRate.setText(getString(R.string.ui_session_rate_fmt, brText));
+    sb.sessionRate.setTextSize(11.5f);
     sb.sessionRate.setTextColor(UiTheme.primaryText(this));
     // 卡片图标规则：
     // - 镜像投屏：显示器图标 ui_ic_mirror；
@@ -765,23 +764,23 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     if (showRealAppIcon) {
       sb.sessionLiveTag.setVisibility(View.GONE);
       if (iconLp != null) {
-        iconLp.width = UiTheme.dp(this, 40f); iconLp.height = UiTheme.dp(this, 40f);
+        iconLp.width = UiTheme.dp(this, 30f); iconLp.height = UiTheme.dp(this, 30f);
         sb.sessionIcon.setLayoutParams(iconLp);
       }
       sb.sessionIcon.setImageBitmap(cardAppBmp);
       sb.sessionIcon.clearColorFilter();
       android.graphics.drawable.GradientDrawable appThumbBg = new android.graphics.drawable.GradientDrawable();
       appThumbBg.setColor(UiTheme.surfaceSubtle(this));
-      appThumbBg.setCornerRadius(UiTheme.dp(this, 10f));
+      appThumbBg.setCornerRadius(UiTheme.dp(this, 12f));
       sb.sessionIconBox.setBackground(appThumbBg);
     } else {
       sb.sessionLiveTag.setVisibility(View.GONE);
       if (iconLp != null) {
-        iconLp.width = UiTheme.dp(this, 26f); iconLp.height = UiTheme.dp(this, 26f);
+        iconLp.width = UiTheme.dp(this, 22f); iconLp.height = UiTheme.dp(this, 22f);
         sb.sessionIcon.setLayoutParams(iconLp);
       }
-      // Soft UI 兜底徽标：浅蓝柔光圆角底 + 细描边 + 主题蓝线性图标，与编码胶囊和设备卡片图标同语言
-      sb.sessionIconBox.setBackground(UiTheme.roundStroke(UiTheme.primarySoft(this), UiTheme.dp(this, 16f),
+      // Soft UI 图标底：浅蓝柔光圆角底 + 细描边 + 主题蓝线性图标，与设备卡片图标同语言
+      sb.sessionIconBox.setBackground(UiTheme.roundStroke(UiTheme.primarySoft(this), UiTheme.dp(this, 12f),
         UiTheme.primaryBorder(this), UiTheme.strokePx(this, 1f)));
       int fallbackIcon = isMirror ? R.drawable.ui_ic_session_mirror
         : (isLauncherSession || mode == top.saymzx.easycontrol.app.entity.CastMode.EXTEND)
@@ -791,12 +790,9 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     }
     sb.getRoot().setBackground(UiTheme.cardRipple(this,
       isMirror ? UiTheme.primaryBorder(this) : UiTheme.divider(this), UiTheme.strokePx(this, 1f)));
-    sb.sessionOpen.setText(R.string.ui_session_return);
-    UiButtons.applyStyle(sb.sessionOpen, UiButtons.SOFT);
-    sb.sessionOpen.setMinimumHeight(0);
+    // 右上角关闭按钮：次要色小图标 + 无边涟漪，弱化视觉噪音不抢主操作
     sb.sessionClose.setColorFilter(UiTheme.textSecondary(this));
-    sb.sessionClose.setBackground(UiTheme.ripple(UiTheme.surfaceSubtle(this), UiTheme.dp(this, 11f),
-      UiTheme.color(this, R.color.ui_ripple_neutral)));
+    sb.sessionClose.setBackground(UiTheme.rippleBorderless(UiTheme.color(this, R.color.ui_ripple_neutral)));
     UiButtons.applyPressFeedback(sb.sessionClose, 0.92f);
   }
 

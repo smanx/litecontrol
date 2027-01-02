@@ -284,6 +284,11 @@
   <string name="ui_panel_full_win">Full screen</string>
   <string name="ui_panel_close_cast">Close</string>
   <string name="ui_panel_rotate">Rotate</string>
+  <string name="ui_nav_bar_title">Nav bar</string>
+  <string name="ui_nav_pos_bottom">Bottom</string>
+  <string name="ui_nav_pos_right">Right side</string>
+  <string name="ui_nav_pos_top">Top</string>
+  <string name="ui_nav_pos_left">Left side</string>
   <string name="ui_panel_hide_nav">Hide nav</string>
   <string name="ui_panel_show_nav">Show nav</string>
   <string name="ui_panel_power">Power</string>

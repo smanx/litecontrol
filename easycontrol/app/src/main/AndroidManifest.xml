@@ -63,6 +63,7 @@
     <activity
       android:name=".DeviceDetailActivity"
       android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|density"
+      android:windowSoftInputMode="stateAlwaysHidden|adjustResize"
       android:exported="false" />
 
     <activity
@@ -82,6 +83,7 @@
     <activity
       android:name=".SetActivity"
       android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|density"
+      android:windowSoftInputMode="stateAlwaysHidden|adjustResize"
       android:exported="false" />
     <activity
       android:name=".IpActivity"
