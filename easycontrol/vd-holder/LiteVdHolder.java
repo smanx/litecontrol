@@ -177,6 +177,7 @@ public final class LiteVdHolder {
 
   /** 仅释放虚拟屏并删除 state/active/cfg 文件，绝不 force-stop 目标应用。 */
   private static void cleanupVdAndFiles() {
+    try { gcGestureRegion(); } catch (Throwable ignored) {}
     try { if (sVd != null) sVd.release(); } catch (Exception ignored) {}
     try { if (sStateFile != null) new File(sStateFile).delete(); } catch (Exception ignored) {}
     try { if (sActiveFile != null) sActiveFile.delete(); } catch (Exception ignored) {}
@@ -391,7 +392,7 @@ public final class LiteVdHolder {
   }
 
   private static boolean acquireGestureRegionLock(File base, File lock) {
-    long deadline = System.currentTimeMillis() + 2500L;
+    long deadline = System.currentTimeMillis() + 5000L;
     while (true) {
       if (lock.mkdir()) {
         try {
@@ -410,7 +411,7 @@ public final class LiteVdHolder {
         int pid = -1;
         try { pid = Integer.parseInt(s.trim()); } catch (Throwable ignored) {}
         boolean stale = pid > 0 ? !isLockOwnerAlive(pid)
-          : (lock.lastModified() > 0 && System.currentTimeMillis() - lock.lastModified() > 3000L);
+          : (lock.lastModified() > 0 && System.currentTimeMillis() - lock.lastModified() > 1500L);
         if (stale) {
           pf.delete();
           lock.delete();

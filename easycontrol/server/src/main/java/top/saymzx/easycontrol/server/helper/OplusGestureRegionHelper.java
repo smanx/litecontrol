@@ -59,13 +59,10 @@ public final class OplusGestureRegionHelper {
       try { marker.createNewFile(); } catch (Throwable ignored) {}
       List<RectF> cur = readCurrentGestureRegion();
       if (cur == null) return;
-      if (!ORIG.exists()) {
-        if (!cur.isEmpty()) {
-          writeOrig(cur);
-          callUpdateInvalidRegion(new ArrayList<RectF>(), true);
-        }
-      } else {
-        if (!cur.isEmpty()) callUpdateInvalidRegion(new ArrayList<RectF>(), true);
+      // 只要系统当前存在有效区域就刷新快照为最新值（主屏旋转/导航模式变化后 SystemUI 会写回新坐标），再删除；
+      // 当前已是空区域时保留已有快照，不覆盖。
+      if (!cur.isEmpty() && writeOrig(cur)) {
+        callUpdateInvalidRegion(new ArrayList<RectF>(), true);
       }
     } catch (Throwable ignored) {
     } finally {
@@ -83,12 +80,7 @@ public final class OplusGestureRegionHelper {
       cleanupStaleMarkers();
       List<RectF> cur = readCurrentGestureRegion();
       if (cur == null) return;
-      if (!ORIG.exists()) {
-        if (!cur.isEmpty()) {
-          writeOrig(cur);
-          callUpdateInvalidRegion(new ArrayList<RectF>(), true);
-        }
-      } else if (!cur.isEmpty()) {
+      if (!cur.isEmpty() && writeOrig(cur)) {
         callUpdateInvalidRegion(new ArrayList<RectF>(), true);
       }
     } catch (Throwable ignored) {
@@ -191,7 +183,7 @@ public final class OplusGestureRegionHelper {
     }
   }
 
-  private static void writeOrig(List<RectF> rects) {
+  private static boolean writeOrig(List<RectF> rects) {
     try {
       OutputStreamWriter w = new OutputStreamWriter(new FileOutputStream(ORIG), StandardCharsets.UTF_8);
       try {
@@ -201,7 +193,9 @@ public final class OplusGestureRegionHelper {
       } finally {
         w.close();
       }
+      return true;
     } catch (Throwable ignored) {
+      return false;
     }
   }
 
@@ -283,7 +277,7 @@ public final class OplusGestureRegionHelper {
     try {
       if (!BASE.exists()) BASE.mkdirs();
     } catch (Throwable ignored) {}
-    long deadline = System.currentTimeMillis() + 3000L;
+    long deadline = System.currentTimeMillis() + 5000L;
     while (true) {
       if (LOCK.mkdir()) {
         try {
@@ -307,7 +301,7 @@ public final class OplusGestureRegionHelper {
         int pid = -1;
         try { pid = Integer.parseInt(s.trim()); } catch (Throwable ignored) {}
         boolean stale = pid > 0 ? !isLockHolderAlive(pid)
-          : (LOCK.lastModified() > 0 && System.currentTimeMillis() - LOCK.lastModified() > 3000L);
+          : (LOCK.lastModified() > 0 && System.currentTimeMillis() - LOCK.lastModified() > 1500L);
         if (stale) {
           pf.delete();
           LOCK.delete();
