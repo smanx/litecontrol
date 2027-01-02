@@ -596,6 +596,111 @@ public class ClientController implements SurfaceHolder.Callback {
     return videoSize;
   }
 
+  // ===== 首页「正在投屏」卡片：编码分辨率 vs 目标屏分辨率 =====
+  private volatile int targetDisplayW = 0, targetDisplayH = 0;
+  private volatile long targetDisplayQueryAtMs = 0L;
+  private final java.util.concurrent.atomic.AtomicBoolean targetDisplayQuerying =
+    new java.util.concurrent.atomic.AtomicBoolean(false);
+
+  /** 视频编码分辨率（scrcpy 服务端编码器 session meta 的宽高，随编码重置实时更新）。 */
+  public Pair<Integer, Integer> getEncodedVideoSize() {
+    try {
+      if (clientStream != null && clientStream.getScrcpyStream() != null) {
+        top.saymzx.easycontrol.app.scrcpy.ScrcpyStream ss = clientStream.getScrcpyStream();
+        if (ss.videoWidth > 0 && ss.videoHeight > 0) return new Pair<>(ss.videoWidth, ss.videoHeight);
+      }
+    } catch (Exception ignored) {}
+    return getVideoSize();
+  }
+
+  /** 目标设备显示分辨率（缓存值，按当前屏幕方向，含后台定期刷新；未查询到时返回 null）。 */
+  public Pair<Integer, Integer> getTargetDisplaySize() {
+    if (targetDisplayW > 0 && targetDisplayH > 0
+        && System.currentTimeMillis() - targetDisplayQueryAtMs > 3000L) {
+      refreshTargetDisplaySizeAsync(null);
+    } else if (targetDisplayW <= 0 && System.currentTimeMillis() - targetDisplayQueryAtMs > 1500L) {
+      refreshTargetDisplaySizeAsync(null);
+    }
+    return targetDisplayW > 0 && targetDisplayH > 0 ? new Pair<>(targetDisplayW, targetDisplayH) : null;
+  }
+
+  /** 后台读取目标 Display 当前方向宽高（dumpsys window displays 中对应屏的 cur=WxH），完成后回调主线程。 */
+  public void refreshTargetDisplaySizeAsync(Runnable onDoneUi) {
+    if (closed || clientStream == null) {
+      if (onDoneUi != null) AppData.uiHandler.post(onDoneUi);
+      return;
+    }
+    if (!targetDisplayQuerying.compareAndSet(false, true)) {
+      if (onDoneUi != null) AppData.uiHandler.postDelayed(onDoneUi, 450L);
+      return;
+    }
+    targetDisplayQueryAtMs = System.currentTimeMillis();
+    new Thread(() -> {
+      try {
+        int dispId = getTargetImeDisplayId();
+        if (dispId >= 0) {
+          String out = clientStream.runShell("dumpsys window displays");
+          int[] wh = parseDisplayCurSize(out, dispId);
+          if (wh[0] <= 0 || wh[1] <= 0) {
+            wh = parseWmSizeForDisplay(clientStream.runShell("wm size -d " + dispId));
+          }
+          if (wh[0] > 0 && wh[1] > 0) {
+            targetDisplayW = wh[0];
+            targetDisplayH = wh[1];
+          }
+        }
+      } catch (Exception ignored) {
+        top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored);
+      } finally {
+        targetDisplayQuerying.set(false);
+        if (onDoneUi != null) AppData.uiHandler.post(onDoneUi);
+      }
+    }, "lc-target-res-query").start();
+  }
+
+  private static int[] parseDisplayCurSize(String dump, int dispId) {
+    int[] none = new int[]{0, 0};
+    if (dump == null || dispId < 0) return none;
+    String key = "mDisplayId=";
+    String[] lines = dump.split("\n");
+    for (int i = 0; i < lines.length; i++) {
+      int idIdx = lines[i].indexOf(key);
+      if (idIdx < 0) continue;
+      int afterId = parseLeadingInt(lines[i], idIdx + key.length());
+      if (afterId != dispId) continue;
+      for (int j = i + 1; j < Math.min(lines.length, i + 20); j++) {
+        String l = lines[j];
+        if (l.contains("mDisplayId=")) break;
+        int curIdx = l.indexOf("cur=");
+        if (curIdx < 0) continue;
+        int w = parseLeadingInt(l, curIdx + 4);
+        int xIdx = l.indexOf('x', curIdx + 4);
+        int h = xIdx > 0 ? parseLeadingInt(l, xIdx + 1) : 0;
+        if (w > 0 && h > 0) return new int[]{w, h};
+      }
+    }
+    return none;
+  }
+
+  private static int parseLeadingInt(String s, int from) {
+    int i = from;
+    while (i < s.length() && s.charAt(i) == ' ') i++;
+    int start = i;
+    while (i < s.length() && Character.isDigit(s.charAt(i))) i++;
+    if (i == start) return -1;
+    try { return Integer.parseInt(s.substring(start, i)); } catch (Exception e) { return -1; }
+  }
+
+  private static int[] parseWmSizeForDisplay(String out) {
+    if (out == null) return new int[]{0, 0};
+    int idx = out.indexOf("size:");
+    if (idx < 0) return new int[]{0, 0};
+    int w = parseLeadingInt(out, idx + 5);
+    int xIdx = out.indexOf('x', idx + 5);
+    int h = xIdx > 0 ? parseLeadingInt(out, xIdx + 1) : 0;
+    return new int[]{w, h};
+  }
+
   /** 控制端自动旋转后让被控端跟随切换横竖方向：仅当远端画面方向与目标方向不一致时发送一次旋转指令，避免重复翻转。 */
   public void rotateRemoteToOrientation(boolean targetLandscape) {
     if (closed || clientStream == null) return;

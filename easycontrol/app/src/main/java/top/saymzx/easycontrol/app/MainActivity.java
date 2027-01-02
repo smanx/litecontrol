@@ -557,6 +557,7 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
 
       // 整张卡片本身即「返回画面」入口：点卡片任意位置直接切回全屏，无需单独的放大图标按钮
       sb.getRoot().setOnClickListener(v -> Client.sendAction(instanceUuid, "changeToFull", null, 0));
+      sb.chipResolution.setOnClickListener(v -> showSessionResolutionDialog(instanceUuid));
       sb.sessionClose.setOnClickListener(v -> {
         Client.sendAction(instanceUuid, "close", null, 0);
         AppData.uiHandler.postDelayed(this::refreshAll, 600);
@@ -684,8 +685,12 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     double mbps = cc != null ? cc.getLiveBitrateMbps() : 0.0;
     String brText = String.format(java.util.Locale.US, "%.1f", mbps) + " Mbps";
 
-    String chipRes = (cc != null && cc.getVideoSize() != null && cc.getVideoSize().first > 0 && cc.getVideoSize().second > 0)
-      ? (cc.getVideoSize().first + "×" + cc.getVideoSize().second) : "…";
+    android.util.Pair<Integer, Integer> encVs = cc != null ? cc.getEncodedVideoSize() : null;
+    android.util.Pair<Integer, Integer> tgtVs = cc != null ? cc.getTargetDisplaySize() : null;
+    String chipRes = (encVs != null && encVs.first != null && encVs.first > 0 && encVs.second != null && encVs.second > 0)
+      ? (encVs.first + "×" + encVs.second) : "…";
+    boolean resKnown = tgtVs != null && tgtVs.first > 0 && tgtVs.second > 0 && encVs != null && encVs.first > 0 && encVs.second > 0;
+    boolean resSame = resKnown && tgtVs.first.equals(encVs.first) && tgtVs.second.equals(encVs.second);
     String chipCodecSig = cc != null ? cc.getLiveCodecDisplayLabel()
       : (inst != null && "h265".equals(inst.getVideoCodec()) ? "H.265" : "H.264");
     boolean chipHwSig = cc == null || cc.isLiveHardwareDecoder();
@@ -698,7 +703,7 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
         && uiStateSig == top.saymzx.easycontrol.app.client.view.LauncherSmallPanels.S_APP && inst != null) {
       iconReadySig = top.saymzx.easycontrol.app.helper.LauncherBridge.getCachedIconSync(inst, fgPkgSig) != null;
     }
-    String stateKey = name + "|" + mode + "|" + modeShort + "|" + appLabel + "|" + brText + "|" + chipRes + "|" + chipCodecSig
+    String stateKey = name + "|" + mode + "|" + modeShort + "|" + appLabel + "|" + brText + "|" + chipRes + "|" + resKnown + "|" + resSame + "|" + chipCodecSig
       + "|" + chipHwSig + "|" + launcherSessionSig + "|" + uiStateSig + "|" + fgPkgSig + "|" + iconReadySig;
     if (stateKey.equals(lastActiveCardState.get(instanceUuid))) return;
     lastActiveCardState.put(instanceUuid, stateKey);
@@ -708,14 +713,18 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     sb.sessionMode.setText(modeShort);
     sb.sessionMode.setTextColor(UiTheme.textSecondary(this));
 
-    String resText = "…";
-    if (cc != null && cc.getVideoSize() != null && cc.getVideoSize().first > 0 && cc.getVideoSize().second > 0) {
-      resText = cc.getVideoSize().first + "×" + cc.getVideoSize().second;
-    }
-    sb.chipResolution.setText(resText);
+    sb.chipResolution.setText(chipRes);
     sb.chipResolution.setTypeface(android.graphics.Typeface.MONOSPACE);
-    sb.chipResolution.setTextColor(UiTheme.text(this));
-    sb.chipResolution.setBackground(UiTheme.round(UiTheme.surfaceSubtle(this), UiTheme.dp(this, 7f)));
+    if (resKnown && resSame) {
+      sb.chipResolution.setTextColor(UiTheme.success(this));
+      sb.chipResolution.setBackground(UiTheme.round(UiTheme.successSoft(this), UiTheme.dp(this, 7f)));
+    } else if (resKnown) {
+      sb.chipResolution.setTextColor(UiTheme.warning(this));
+      sb.chipResolution.setBackground(UiTheme.round(UiTheme.warningSoft(this), UiTheme.dp(this, 7f)));
+    } else {
+      sb.chipResolution.setTextColor(UiTheme.text(this));
+      sb.chipResolution.setBackground(UiTheme.round(UiTheme.surfaceSubtle(this), UiTheme.dp(this, 7f)));
+    }
 
     String codecLabel = cc != null ? cc.getLiveCodecDisplayLabel()
       : (inst != null && "h265".equals(inst.getVideoCodec()) ? "H.265" : "H.264");
@@ -794,6 +803,118 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     sb.sessionClose.setColorFilter(UiTheme.textSecondary(this));
     sb.sessionClose.setBackground(UiTheme.rippleBorderless(UiTheme.color(this, R.color.ui_ripple_neutral)));
     UiButtons.applyPressFeedback(sb.sessionClose, 0.92f);
+  }
+
+  // 点击正在投屏卡片的分辨率胶囊：弹框展示目标分辨率与编码分辨率（后台实时拉取一次目标屏尺寸）
+  private void showSessionResolutionDialog(String instanceUuid) {
+    top.saymzx.easycontrol.app.client.tools.ClientController cc = Client.getClientController(instanceUuid);
+    final UiBottomSheetDialog sheet = new UiBottomSheetDialog(this, false)
+      .setTitle(getString(R.string.ui_session_res_dialog_title))
+      .setCloseVisible(true);
+
+    LinearLayout root = new LinearLayout(this);
+    root.setOrientation(LinearLayout.VERTICAL);
+    int pad = UiTheme.dp(this, 16f);
+    root.setPadding(pad, UiTheme.dp(this, 4f), pad, UiTheme.dp(this, 8f));
+
+    // 目标分辨率卡片
+    LinearLayout targetBox = new LinearLayout(this);
+    targetBox.setOrientation(LinearLayout.VERTICAL);
+    int boxPad = UiTheme.dp(this, 14f);
+    targetBox.setPadding(boxPad, UiTheme.dp(this, 12f), boxPad, UiTheme.dp(this, 12f));
+    targetBox.setBackground(UiTheme.round(UiTheme.surfaceSubtle(this), UiTheme.dp(this, 12f)));
+    TextView targetLabel = new TextView(this);
+    targetLabel.setText(R.string.ui_session_res_target);
+    targetLabel.setTextSize(13f);
+    targetLabel.setTextColor(UiTheme.textSecondary(this));
+    TextView targetVal = new TextView(this);
+    targetVal.setTypeface(android.graphics.Typeface.MONOSPACE);
+    targetVal.setTextSize(22f);
+    targetVal.setTextColor(UiTheme.text(this));
+    targetVal.setPadding(0, UiTheme.dp(this, 4f), 0, 0);
+    TextView targetHint = new TextView(this);
+    targetHint.setText(R.string.ui_session_res_target_hint);
+    targetHint.setTextSize(11.5f);
+    targetHint.setTextColor(UiTheme.textSecondary(this));
+    targetHint.setPadding(0, UiTheme.dp(this, 4f), 0, 0);
+    targetBox.addView(targetLabel);
+    targetBox.addView(targetVal);
+    targetBox.addView(targetHint);
+    root.addView(targetBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+    // 编码分辨率卡片
+    LinearLayout encBox = new LinearLayout(this);
+    encBox.setOrientation(LinearLayout.VERTICAL);
+    encBox.setPadding(boxPad, UiTheme.dp(this, 12f), boxPad, UiTheme.dp(this, 12f));
+    encBox.setBackground(UiTheme.round(UiTheme.surfaceSubtle(this), UiTheme.dp(this, 12f)));
+    TextView encLabel = new TextView(this);
+    encLabel.setText(R.string.ui_session_res_encoded);
+    encLabel.setTextSize(13f);
+    encLabel.setTextColor(UiTheme.textSecondary(this));
+    TextView encVal = new TextView(this);
+    encVal.setTypeface(android.graphics.Typeface.MONOSPACE);
+    encVal.setTextSize(22f);
+    encVal.setTextColor(UiTheme.text(this));
+    encVal.setPadding(0, UiTheme.dp(this, 4f), 0, 0);
+    TextView encHint = new TextView(this);
+    encHint.setText(R.string.ui_session_res_encoded_hint);
+    encHint.setTextSize(11.5f);
+    encHint.setTextColor(UiTheme.textSecondary(this));
+    encHint.setPadding(0, UiTheme.dp(this, 4f), 0, 0);
+    encBox.addView(encLabel);
+    encBox.addView(encVal);
+    encBox.addView(encHint);
+    LinearLayout.LayoutParams encLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    encLp.topMargin = UiTheme.dp(this, 10f);
+    root.addView(encBox, encLp);
+
+    TextView statusTv = new TextView(this);
+    statusTv.setTextSize(12.5f);
+    statusTv.setGravity(Gravity.CENTER);
+    statusTv.setPadding(pad, UiTheme.dp(this, 10f), pad, UiTheme.dp(this, 2f));
+    root.addView(statusTv);
+
+    final Runnable[] refreshRef = new Runnable[1];
+    refreshRef[0] = () -> {
+      top.saymzx.easycontrol.app.client.tools.ClientController c = Client.getClientController(instanceUuid);
+      android.util.Pair<Integer, Integer> tv = c != null ? c.getTargetDisplaySize() : null;
+      android.util.Pair<Integer, Integer> ev = c != null ? c.getEncodedVideoSize() : null;
+      String loading = getString(R.string.ui_session_res_loading);
+      targetVal.setText(tv != null && tv.first > 0 ? (tv.first + " × " + tv.second) : loading);
+      encVal.setText(ev != null && ev.first > 0 ? (ev.first + " × " + ev.second) : loading);
+      boolean known = tv != null && tv.first > 0 && ev != null && ev.first > 0;
+      if (!known) {
+        statusTv.setText(loading);
+        statusTv.setTextColor(UiTheme.textSecondary(this));
+      } else {
+        boolean same = tv.first.equals(ev.first) && tv.second.equals(ev.second);
+        statusTv.setText(same ? R.string.ui_session_res_same : R.string.ui_session_res_diff);
+        statusTv.setTextColor(same ? UiTheme.success(this) : UiTheme.warning(this));
+        targetVal.setTextColor(same ? UiTheme.success(this) : UiTheme.warning(this));
+        encVal.setTextColor(same ? UiTheme.success(this) : UiTheme.warning(this));
+      }
+    };
+
+    sheet.setContentView(root);
+    sheet.addButton(getString(android.R.string.ok), UiBottomSheetDialog.BUTTON_PRIMARY, (Runnable) null);
+    final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
+    final Runnable pollOnce = () -> { if (sheet.isShowing()) refreshRef[0].run(); };
+    sheet.setOnDismissListener(d -> {
+      handler.removeCallbacks(pollOnce);
+    });
+    refreshRef[0].run();
+    sheet.show();
+    if (cc != null) cc.refreshTargetDisplaySizeAsync(refreshRef[0]);
+    // 前两次稍密集刷新，之后每 2 秒刷新一次，旋转屏幕或调整虚拟屏分辨率时弹框也能同步
+    handler.postDelayed(pollOnce, 500L);
+    handler.postDelayed(pollOnce, 1300L);
+    handler.postDelayed(new Runnable() {
+      @Override public void run() {
+        if (!sheet.isShowing()) return;
+        refreshRef[0].run();
+        handler.postDelayed(this, 2000L);
+      }
+    }, 3300L);
   }
 
   // 列表穿透顶栏与状态栏：mainScroll 铺满整个屏幕（含状态栏与顶栏下方），顶栏悬浮在最上层

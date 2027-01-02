@@ -5,6 +5,14 @@
   <string name="ui_total_bitrate_fmt">Total %1$s</string>
   <string name="ui_session_rate_fmt">Rate %1$s</string>
   <string name="ui_session_return">Resume</string>
+  <string name="ui_session_res_dialog_title">Resolution details</string>
+  <string name="ui_session_res_target">Target resolution</string>
+  <string name="ui_session_res_target_hint">Display size of the target screen (current orientation)</string>
+  <string name="ui_session_res_encoded">Encoded resolution</string>
+  <string name="ui_session_res_encoded_hint">Actual output size of the video encoder</string>
+  <string name="ui_session_res_same">Matched: encoded video is not scaled from the target resolution</string>
+  <string name="ui_session_res_diff">Mismatched: encoded video is scaled or resized from the target resolution</string>
+  <string name="ui_session_res_loading">Loading…</string>
   <string name="ui_my_devices">My devices</string>
   <string name="ui_sort">Sort</string>
   <string name="ui_sort_confirm">Confirm order</string>

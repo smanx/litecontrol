@@ -6,6 +6,14 @@
   <string name="ui_total_bitrate_fmt">总计 %1$s</string>
   <string name="ui_session_rate_fmt">速率 %1$s</string>
   <string name="ui_session_return">返回画面</string>
+  <string name="ui_session_res_dialog_title">分辨率详情</string>
+  <string name="ui_session_res_target">目标分辨率</string>
+  <string name="ui_session_res_target_hint">目标设备屏幕（当前方向）的显示尺寸</string>
+  <string name="ui_session_res_encoded">编码分辨率</string>
+  <string name="ui_session_res_encoded_hint">视频编码器实际输出的画面尺寸</string>
+  <string name="ui_session_res_same">两者一致：编码画面未相对目标分辨率缩放</string>
+  <string name="ui_session_res_diff">两者不一致：编码画面相对目标分辨率有缩放或尺寸调整</string>
+  <string name="ui_session_res_loading">获取中…</string>
   <string name="ui_my_devices">我的设备</string>
   <string name="ui_sort">排序</string>
   <string name="ui_sort_confirm">确认完成排序</string>
