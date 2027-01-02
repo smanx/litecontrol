@@ -50,6 +50,11 @@
       android:exported="false"
       android:foregroundServiceType="dataSync" />
 
+    <service
+      android:name=".client.SelfPairAssistService"
+      android:exported="false"
+      android:foregroundServiceType="dataSync" />
+
     <activity
       android:name=".MainActivity"
       android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|density"

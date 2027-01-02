@@ -58,7 +58,8 @@ public final class FloatPermissionHelper {
     sheet.rawDialog().setCanceledOnTouchOutside(false);
 
     String sub = "launch".equals(scene) ? host.getString(R.string.ui_fp_sub_launch)
-      : ("mini".equals(scene) ? host.getString(R.string.ui_fp_sub_mini) : host.getString(R.string.ui_fp_sub_switch));
+      : ("mini".equals(scene) ? host.getString(R.string.ui_fp_sub_mini)
+      : ("pair".equals(scene) ? host.getString(R.string.self_pair_perm_needed) : host.getString(R.string.ui_fp_sub_switch)));
     sheet.setSubtitle(sub);
 
     // 内容区：2 步引导卡片 + 权限状态 pill
@@ -71,7 +72,7 @@ public final class FloatPermissionHelper {
     card.addView(stepRow(host, "1", host.getString(R.string.ui_fp_step1)));
     LinearLayout.LayoutParams s2Lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
     s2Lp.topMargin = UiTheme.dp(host, 9f);
-    View step2 = stepRow(host, "2", host.getString(R.string.ui_fp_step2));
+    View step2 = stepRow(host, "2", host.getString("pair".equals(scene) ? R.string.self_pair_perm_step2 : R.string.ui_fp_step2));
     card.addView(step2, s2Lp);
 
     LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -130,7 +131,8 @@ public final class FloatPermissionHelper {
       }
     };
 
-    sheet.addButtonView("mini".equals(scene) ? host.getString(R.string.ui_fp_keep_now) : host.getString(R.string.ui_fp_keep_full),
+    sheet.addButtonView("mini".equals(scene) ? host.getString(R.string.ui_fp_keep_now)
+        : ("pair".equals(scene) ? host.getString(android.R.string.cancel) : host.getString(R.string.ui_fp_keep_full)),
       UiBottomSheetDialog.BUTTON_SECONDARY, dialog -> {
         awaitingSettings = false;
         handler.removeCallbacks(pollHolder[0]);

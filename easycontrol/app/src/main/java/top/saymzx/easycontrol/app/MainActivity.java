@@ -955,14 +955,101 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
 
     // ===== 配对码容器（Android 11+ 原生无线调试随机 TLS 端口） =====
     final boolean pairSupported = top.saymzx.easycontrol.app.adb.AdbWirelessPair.isSystemSupported();
+    final boolean selfPairSupported = android.os.Build.VERSION.SDK_INT >= 30 && pairSupported;
     LinearLayout pairBox = new LinearLayout(this);
     pairBox.setOrientation(LinearLayout.VERTICAL);
     pairBox.setVisibility(View.GONE);
+
+    // 配对目标：0=局域网设备（原配对表单） 1=这台手机（本机，跳设置页内配对）
+    UiSegmentedControl pairTargetSeg = new UiSegmentedControl(this)
+      .setSegments(new String[]{getString(R.string.self_pair_target_lan), getString(R.string.self_pair_target_self)});
+    LinearLayout.LayoutParams targetSegLp = new LinearLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    targetSegLp.bottomMargin = UiTheme.dp(this, 12f);
+    pairBox.addView(pairTargetSeg, targetSegLp);
 
     // 支持时展示的表单容器；不支持时整体隐藏，避免用户填完后才被告知不支持
     LinearLayout pairFormBox = new LinearLayout(this);
     pairFormBox.setOrientation(LinearLayout.VERTICAL);
     pairFormBox.setVisibility(pairSupported ? View.VISIBLE : View.GONE);
+
+    // 「这台手机（本机）」引导卡片：说明设置页内配对流程与悬浮窗权限状态
+    LinearLayout selfPairBox = new LinearLayout(this);
+    selfPairBox.setOrientation(LinearLayout.VERTICAL);
+    selfPairBox.setVisibility(View.GONE);
+
+    LinearLayout selfCard = new LinearLayout(this);
+    selfCard.setOrientation(LinearLayout.VERTICAL);
+    selfCard.setPadding(UiTheme.dp(this, 14f), UiTheme.dp(this, 13f), UiTheme.dp(this, 14f), UiTheme.dp(this, 13f));
+    selfCard.setBackground(UiTheme.roundStroke(UiTheme.surfaceSubtle(this), UiTheme.dp(this, 14f),
+      UiTheme.divider(this), UiTheme.strokePx(this, 1f)));
+    TextView selfTitle = new TextView(this);
+    selfTitle.setText(R.string.self_pair_card_title);
+    selfTitle.setTextSize(15f);
+    selfTitle.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+    selfTitle.setTextColor(UiTheme.text(this));
+    selfCard.addView(selfTitle);
+    TextView selfSub = new TextView(this);
+    selfSub.setText(R.string.self_pair_card_sub);
+    selfSub.setTextSize(12f);
+    selfSub.setTextColor(UiTheme.primaryText(this));
+    LinearLayout.LayoutParams selfSubLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    selfSubLp.topMargin = UiTheme.dp(this, 3f);
+    selfCard.addView(selfSub, selfSubLp);
+
+    int[] stepRes = {R.string.self_pair_step_a, R.string.self_pair_step_b, R.string.self_pair_step_c};
+    for (int sRes : stepRes) {
+      TextView stepTv = new TextView(this);
+      stepTv.setText(sRes);
+      stepTv.setTextSize(12.5f);
+      stepTv.setTextColor(UiTheme.textSecondary(this));
+      stepTv.setLineSpacing(2f, 1.12f);
+      LinearLayout.LayoutParams stepLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+      stepLp.topMargin = UiTheme.dp(this, 9f);
+      selfCard.addView(stepTv, stepLp);
+    }
+
+    LinearLayout permRow = new LinearLayout(this);
+    permRow.setOrientation(LinearLayout.HORIZONTAL);
+    permRow.setGravity(Gravity.CENTER_VERTICAL);
+    permRow.setPadding(UiTheme.dp(this, 12f), UiTheme.dp(this, 10f), UiTheme.dp(this, 12f), UiTheme.dp(this, 10f));
+    permRow.setBackground(UiTheme.round(UiTheme.surface(this), UiTheme.dp(this, 11f)));
+    LinearLayout.LayoutParams permRowLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    permRowLp.topMargin = UiTheme.dp(this, 12f);
+    permRow.setLayoutParams(permRowLp);
+    TextView permLabel = new TextView(this);
+    permLabel.setText(R.string.self_pair_perm_label);
+    permLabel.setTextSize(12f);
+    permLabel.setTextColor(UiTheme.text(this));
+    permRow.addView(permLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+    TextView permState = new TextView(this);
+    permState.setTextSize(12f);
+    permState.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+    permRow.addView(permState);
+    Runnable refreshPermRow = () -> {
+      boolean ok = top.saymzx.easycontrol.app.ui.FloatPermissionHelper.hasFloatPermission(this);
+      permState.setText(ok ? R.string.self_pair_perm_ok : R.string.self_pair_perm_go);
+      permState.setTextColor(ok ? UiTheme.success(this) : UiTheme.warning(this));
+    };
+    refreshPermRow.run();
+    permRow.setOnClickListener(v -> {
+      if (!top.saymzx.easycontrol.app.ui.FloatPermissionHelper.hasFloatPermission(this)) {
+        top.saymzx.easycontrol.app.ui.FloatPermissionHelper.showIfNeeded(this, "pair", refreshPermRow::run);
+      }
+    });
+    selfCard.addView(permRow, permRowLp);
+
+    if (!selfPairSupported) {
+      TextView unsTv = new TextView(this);
+      unsTv.setText(R.string.self_pair_unsupported_ver);
+      unsTv.setTextSize(12.5f);
+      unsTv.setTextColor(UiTheme.error(this));
+      LinearLayout.LayoutParams unsLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+      unsLp.topMargin = UiTheme.dp(this, 10f);
+      selfCard.addView(unsTv, unsLp);
+    }
+    selfPairBox.addView(selfCard);
+    selfPairBox.post(refreshPermRow);
 
     // 原型：信息提示条（蓝色 Soft 底）
     TextView pairCallout = new TextView(this);
@@ -1174,6 +1261,7 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     pairStatusBar.addView(pairStatus);
     pairFormBox.addView(pairStatusBar);
     pairBox.addView(pairFormBox);
+    pairBox.addView(selfPairBox);
 
     // 不支持配对码时的提示卡片：说明原因并引导使用端口直连或 USB 连接
     LinearLayout pairUnsupportedBox = new LinearLayout(this);
@@ -1342,6 +1430,22 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     TextView btnDone = sheet.addButtonView(getString(R.string.ui_direct_btn_submit), UiBottomSheetDialog.BUTTON_PRIMARY,
       dialog -> {
         if (segments.getSelectedIndex() == 1) {
+          if (pairTargetSeg.getSelectedIndex() == 1) {
+            if (!selfPairSupported) {
+              Toast.makeText(this, R.string.self_pair_unsupported_ver, Toast.LENGTH_LONG).show();
+              return false;
+            }
+            Runnable startJump = () -> {
+              top.saymzx.easycontrol.app.client.SelfPairAssistService.start(this);
+              top.saymzx.easycontrol.app.client.SelfPairAssistService.openWirelessSettings(this);
+            };
+            if (top.saymzx.easycontrol.app.ui.FloatPermissionHelper.hasFloatPermission(this)) {
+              startJump.run();
+            } else {
+              top.saymzx.easycontrol.app.ui.FloatPermissionHelper.showIfNeeded(this, "pair", startJump);
+            }
+            return true; // 关闭添加抽屉并跳到系统页
+          }
           if (!pairSupported) {
             segments.select(0, true); // 引导一键切到端口直连，不关闭弹窗
             return false;
@@ -1368,6 +1472,18 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     TextView btnCloseUsb = sheet.addButtonView(getString(R.string.ui_close), UiBottomSheetDialog.BUTTON_SECONDARY, (UiBottomSheetDialog.ButtonHandler) null);
     btnCloseUsb.setVisibility(View.GONE);
 
+    Runnable refreshPairTargetUi = () -> {
+      boolean selfTarget = pairTargetSeg.getSelectedIndex() == 1;
+      pairTargetSeg.setVisibility(pairSupported ? View.VISIBLE : View.GONE);
+      pairFormBox.setVisibility(!selfTarget && pairSupported ? View.VISIBLE : View.GONE);
+      selfPairBox.setVisibility(selfTarget ? View.VISIBLE : View.GONE);
+      pairUnsupportedBox.setVisibility(!selfTarget && !pairSupported ? View.VISIBLE : View.GONE);
+      btnDone.setText(selfTarget ? getString(R.string.self_pair_go_system)
+        : (pairSupported ? getString(R.string.ui_pair_btn_submit) : getString(R.string.ui_pair_switch_direct)));
+      refreshPermRow.run();
+    };
+    pairTargetSeg.setOnSelectedListener(index -> refreshPairTargetUi.run());
+
     segments.setOnSelectedListener(index -> {
       boolean isWifi = index == 0;
       boolean isPair = index == 1;
@@ -1375,7 +1491,7 @@ public class MainActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
       wifiBox.setVisibility(isWifi ? View.VISIBLE : View.GONE);
       usbBox.setVisibility(index == 2 ? View.VISIBLE : View.GONE);
       btnDone.setVisibility(isPair || isWifi ? View.VISIBLE : View.GONE);
-      btnDone.setText(isPair ? (pairSupported ? R.string.ui_pair_btn_submit : R.string.ui_pair_switch_direct) : R.string.ui_direct_btn_submit);
+      refreshPairTargetUi.run();
       btnSaveConfig.setVisibility(isWifi ? View.VISIBLE : View.GONE);
       btnCloseUsb.setVisibility(index == 2 ? View.VISIBLE : View.GONE);
       if (index == 2) refreshUsbList.run();
