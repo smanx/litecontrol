@@ -83,6 +83,8 @@ public class RemoteLauncherActivity extends LcActivity {
   // 首页设备卡「桌面投屏」按钮强制新建会话：跳过复用上次会话，且按新会话 uuid 绑定（不覆盖同设备的旧会话回调）
   private boolean forceNewSession = false;
   private String launcherVdKey = null;
+  private int reuseVdDisplayId = -1;
+  private int takeoverVdDisplayId = -1;
 
   private int uiState = S_DESKTOP;
   private boolean listOnlyMode = false;
@@ -212,6 +214,9 @@ public class RemoteLauncherActivity extends LcActivity {
     vdConnectFailed = getIntent().getBooleanExtra("launcherVdFailed", false);
     forceNewSession = getIntent().getBooleanExtra("forceNewSession", false);
     launcherVdKey = getIntent().getStringExtra("launcherVdKey");
+    reuseVdDisplayId = getIntent().getIntExtra("reuseVdDisplayId", -1);
+    takeoverVdDisplayId = getIntent().getIntExtra("takeoverVdDisplayId", -1);
+    if (takeoverVdDisplayId > 0) forceNewSession = true;
     deviceName = device.name != null ? device.name : device.address;
     b.launcherTitle.setText(deviceName);
 
@@ -1085,7 +1090,16 @@ public class RemoteLauncherActivity extends LcActivity {
     final String originUuid = device.getOriginUuid();
     // 从小窗/最小化恢复时：同一块虚拟屏会话仍在后台存活，直接复用不新建虚拟屏；
     // 首页设备卡「桌面投屏」按钮强制新建时跳过复用，始终创建新会话
-    String existingSu = forceNewSession ? null : Client.findLauncherSessionUuid(originUuid);
+    boolean skipReuse = forceNewSession || takeoverVdDisplayId > 0;
+    String existingSu = null;
+    if (!skipReuse) {
+      if (reuseVdDisplayId > 0) {
+        existingSu = Client.findLauncherSessionUuidForDisplay(originUuid, reuseVdDisplayId);
+        if (existingSu == null) existingSu = Client.findLauncherSessionUuid(originUuid);
+      } else {
+        existingSu = Client.findLauncherSessionUuid(originUuid);
+      }
+    }
     if (existingSu != null && Client.getDevice(existingSu) != null && Client.getClientController(existingSu) != null) {
       sessionUuid = existingSu;
       streamConnected = true;
@@ -1111,6 +1125,7 @@ public class RemoteLauncherActivity extends LcActivity {
     d.ephemeral = true;
     d.castMode = CastMode.EXTEND; // 单块扩展屏，所有 APP 在这块屏内切换
     d.launcherVdKey = launcherVdKey; // 强制新建时携带唯一 holder key，使用全新扩展屏
+    d.takeoverVdDisplayId = takeoverVdDisplayId; // >0：直接接管已有扩展屏，保持原尺寸/PPI 且不重建屏
     d.launcherHosted = true;
     d.startApp = "";
     d.showNavBarOnConnect = true; // 悬浮导航胶囊默认常驻显示（桌面投屏与小窗共用）

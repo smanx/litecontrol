@@ -123,6 +123,8 @@ public class Device {
   // 独立桌面投屏的 holder 虚拟屏标识（transient 不写库）：为空走 LAUNCHER_VD_KEY 共享桌面屏；
   // 点设备卡「桌面投屏」按钮新建的实例各自持有唯一 key，在新建的独立虚拟屏上运行，互不冲突
   public transient String launcherVdKey = null;
+  // 强制接管已有驻留扩展屏（>0 表示直接镜像该 displayId，不校验/不重建 holder、不修改其尺寸/DPI）
+  public transient int takeoverVdDisplayId = -1;
   // 设备身份 id：同一设备可有多个投屏实例，每个实例 uuid 不同，但 originUuid 相同（不写数据库）
   public String originUuid = null;
 
@@ -225,6 +227,7 @@ public class Device {
     newDevice.ephemeral = ephemeral;
     newDevice.launcherHosted = launcherHosted;
     newDevice.launcherVdKey = launcherVdKey;
+    newDevice.takeoverVdDisplayId = takeoverVdDisplayId;
     newDevice.originUuid = getOriginUuid();
     return newDevice;
   }

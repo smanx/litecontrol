@@ -11,6 +11,7 @@ import java.util.Arrays;
 import java.util.List;
 
 import top.saymzx.easycontrol.server.helper.OplusGestureRegionHelper;
+import top.saymzx.easycontrol.server.helper.StreamMetaHelper;
 
 /**
  * scrcpy-server 启动器。
@@ -36,20 +37,47 @@ public final class ScrcpyLauncher {
     for (int i = 1; i < args.length; i++) {
       if (args[i] != null && !args[i].isEmpty()) all.add(args[i]);
     }
+    // 控制端附带的发起方元数据 token（不能传给 scrcpy Server.main）
+    String metaToken = null;
+    for (int i = 0; i < all.size(); ) {
+      String a = all.get(i);
+      if (a != null && a.startsWith("lcmeta=")) {
+        metaToken = a.substring("lcmeta=".length()).trim();
+        all.remove(i);
+      } else {
+        i++;
+      }
+    }
 
     Class<?> server = Class.forName("com.genymobile.scrcpy.Server");
     Method main = server.getMethod("main", String[].class);
     // 仅镜像/控制非主屏（驻留虚拟屏 display_id>0 或 scrcpy 自建 new_display）时才处理 ColorOS 虚拟屏边缘拦截；
     // 主屏镜像沿用系统原本的 gesture 无效区域，不做任何改动。
     boolean virtualDisplaySession = false;
+    int residentDisplayId = -1;
     for (String a : all) {
       if (a == null) continue;
       if (a.startsWith("display_id=")) {
         try {
-          if (Integer.parseInt(a.substring("display_id=".length()).trim()) > 0) virtualDisplaySession = true;
+          int v = Integer.parseInt(a.substring("display_id=".length()).trim());
+          if (v > 0) {
+            virtualDisplaySession = true;
+            residentDisplayId = v;
+          }
         } catch (Throwable ignored) {}
       } else if (a.startsWith("new_display")) {
         virtualDisplaySession = true;
+      }
+    }
+    // 记录本次流发起方（本机/其他手机/其他 APP），供扩展屏管理区分占用来源
+    File streamRecord = null;
+    if (metaToken != null && residentDisplayId > 0) {
+      streamRecord = StreamMetaHelper.register(metaToken, residentDisplayId);
+      if (streamRecord != null) {
+        final File recRef = streamRecord;
+        try {
+          Runtime.getRuntime().addShutdownHook(new Thread(() -> StreamMetaHelper.unregister(recRef), "lc-stream-meta-cleanup"));
+        } catch (Throwable ignored) {}
       }
     }
     boolean useOplusFix = virtualDisplaySession && OplusGestureRegionHelper.isSupported();
@@ -93,6 +121,9 @@ public final class ScrcpyLauncher {
       }
       if (useOplusFix) {
         try { OplusGestureRegionHelper.releaseForCurrentProcess(); } catch (Throwable ignored) {}
+      }
+      if (streamRecord != null) {
+        try { StreamMetaHelper.unregister(streamRecord); } catch (Throwable ignored) {}
       }
     }
     if (thrown != null) throw thrown;

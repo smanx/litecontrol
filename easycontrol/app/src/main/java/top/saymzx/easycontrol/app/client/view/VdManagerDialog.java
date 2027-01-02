@@ -123,7 +123,9 @@ public final class VdManagerDialog {
       String out = null;
       try {
         adb = AdbTools.newAdb(dev);
-        out = adb.runAdbCmd("echo __D__; dumpsys display; echo __P__; ps -A -o PID,ARGS");
+        out = adb.runAdbCmd("echo __D__; dumpsys display; echo __P__; ps -A -o PID,ARGS; echo __S__; "
+          + "if [ -d /data/local/tmp/lc_streams ]; then for f in /data/local/tmp/lc_streams/s_*; do "
+          + "[ -f \"$f\" ] || continue; echo \"@@$f\"; cat \"$f\" 2>/dev/null; echo; done; fi");
       } catch (Exception ignored) {
         AppLog.ignored(ignored);
       } finally {
@@ -131,7 +133,7 @@ public final class VdManagerDialog {
       }
       final List<VdItem> items = new ArrayList<>();
       final String data = out;
-      final java.util.Set<Integer> localBusyIds = VdHolderManager.queryLocalMirroredDisplayIds(dev);
+      final java.util.Map<Integer, String> localSessions = VdHolderManager.queryLocalMirroredSessionUuids(dev);
       final Map<Integer, List<String>> appsByDisp = LauncherBridge.listAllVdTasksSync(dev);
       activity.runOnUiThread(() -> {
         if (sheet == null || !sheet.isShowing() || isClosed()) return;
@@ -167,16 +169,97 @@ public final class VdManagerDialog {
             AppLog.ignored(ignored);
           }
         }
+        // 解析目标端活跃流记录：pid -> 发起方元数据
+        java.util.Map<Integer, StreamOwner> ownerByPid = new java.util.HashMap<>();
+        String sPart = LauncherTextUtils.secText(data, "__S__", null);
+        StreamOwner curOwner = null;
+        for (String rawLine : sPart.split("\\r?\\n", -1)) {
+          String line = rawLine.trim();
+          if (line.startsWith("@@")) {
+            String path = line.substring(2).trim();
+            String base = path.substring(path.lastIndexOf('/') + 1);
+            int pid = -1;
+            if (base.startsWith("s_")) {
+              try { pid = Integer.parseInt(base.substring(2)); } catch (Exception ignored) {}
+            }
+            curOwner = new StreamOwner();
+            curOwner.pid = pid;
+            if (pid > 0) ownerByPid.put(pid, curOwner);
+            continue;
+          }
+          if (curOwner == null || line.isEmpty()) continue;
+          int eq = line.indexOf('=');
+          if (eq <= 0) continue;
+          String k = line.substring(0, eq).trim();
+          String v = line.substring(eq + 1).trim();
+          if ("client_id".equals(k)) curOwner.clientId = v;
+          else if ("app_pkg".equals(k)) curOwner.appPkg = v;
+          else if ("device_name".equals(k)) curOwner.deviceName = v;
+        }
+
         java.util.Set<Integer> mirroredIds = new java.util.HashSet<>();
-        String pPart = LauncherTextUtils.secText(data, "__P__", null);
+        java.util.Map<Integer, List<Integer>> displayPids = new java.util.HashMap<>();
+        String pPart = LauncherTextUtils.secText(data, "__P__", "__S__");
         for (String l : pPart.split("\\r?\\n")) {
           if (!(l.contains("com.genymobile.scrcpy.Server") || l.contains("ScrcpyLauncher")) || l.contains("CleanUp")) continue;
-          Matcher m = Pattern.compile("display_id=(\\d+)").matcher(l);
-          if (m.find()) mirroredIds.add(Integer.parseInt(m.group(1)));
+          Matcher m = Pattern.compile("(?:^|\\s)display_id=(\\d+)(?:\\s|$)").matcher(l);
+          if (!m.find()) continue;
+          int dispId;
+          try { dispId = Integer.parseInt(m.group(1)); } catch (Exception e) { continue; }
+          mirroredIds.add(dispId);
+          String first = l.trim().split("\\s+")[0];
+          if (first.matches("\\d+")) {
+            try {
+              int pid = Integer.parseInt(first);
+              List<Integer> pl = displayPids.get(dispId);
+              if (pl == null) { pl = new ArrayList<>(); displayPids.put(dispId, pl); }
+              pl.add(pid);
+            } catch (Exception ignored) {}
+          }
         }
-        mirroredIds.addAll(localBusyIds);
+        mirroredIds.addAll(localSessions.keySet());
+        String myPkg = AppData.applicationContext.getPackageName();
+        String myClientId = VdHolderManager.getControllerClientId();
         for (VdItem it : byId.values()) {
           it.mirrored = mirroredIds.contains(it.id);
+          if (!it.mirrored) {
+            it.ownerKind = VdItem.OWNER_IDLE;
+          } else {
+            String localSu = localSessions.get(it.id);
+            if (localSu != null) {
+              it.ownerKind = VdItem.OWNER_SELF;
+              it.sessionUuid = localSu;
+            } else {
+              StreamOwner rec = null;
+              List<Integer> pids = displayPids.get(it.id);
+              if (pids != null) {
+                for (int pid : pids) {
+                  StreamOwner o = ownerByPid.get(pid);
+                  if (o != null) { rec = o; break; }
+                }
+              }
+              if (rec == null) {
+                it.ownerKind = VdItem.OWNER_OTHER_APP;
+                it.ownerDetail = activity.getString(R.string.ui_vd_mgr_owner_unknown);
+              } else {
+                String appPkg = urlDecode(rec.appPkg);
+                String clientId = urlDecode(rec.clientId);
+                if (myPkg.equals(appPkg) && (clientId.isEmpty() || myClientId.equals(clientId))) {
+                  // 同一安装实例发起但本机会话尚未登记/正在切换：仍按本机处理，可由“＋”直接接管打开投屏页
+                  it.ownerKind = VdItem.OWNER_SELF;
+                } else if (myPkg.equals(appPkg)) {
+                  it.ownerKind = VdItem.OWNER_OTHER_PHONE;
+                  String nm = urlDecode(rec.deviceName);
+                  it.ownerDetail = activity.getString(R.string.ui_vd_mgr_owner_phone_fmt,
+                    nm.isEmpty() ? activity.getString(R.string.ui_vd_mgr_other_phone_tag) : nm);
+                } else {
+                  it.ownerKind = VdItem.OWNER_OTHER_APP;
+                  it.ownerDetail = activity.getString(R.string.ui_vd_mgr_owner_app_fmt,
+                    appPkg.isEmpty() ? activity.getString(R.string.ui_vd_mgr_unknown_source) : appPkg);
+                }
+              }
+            }
+          }
           if (it.holderPkg != null) {
             if (it.holderPkg.startsWith(VdHolderManager.LAUNCHER_VD_KEY)) {
               it.label = activity.getString(R.string.ui_vd_mgr_name_desk);
@@ -209,6 +292,19 @@ public final class VdManagerDialog {
         renderVdList(items);
       });
     }, "lc-query-vds").start();
+  }
+
+  private static final class StreamOwner {
+    int pid;
+    String clientId = "", appPkg = "", deviceName = "";
+  }
+
+  private static String urlDecode(String s) {
+    try {
+      return java.net.URLDecoder.decode(s == null ? "" : s, "UTF-8");
+    } catch (Exception e) {
+      return s == null ? "" : s;
+    }
   }
 
   private static String appNameFromTail(String pkg) {
@@ -247,7 +343,12 @@ public final class VdManagerDialog {
       topRow.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
       TextView tag = new TextView(activity);
-      tag.setText(it.mirrored ? R.string.ui_vd_mgr_other_tag : R.string.ui_vd_mgr_idle_tag);
+      int tagRes;
+      if (!it.mirrored) tagRes = R.string.ui_vd_mgr_idle_tag;
+      else if (it.ownerKind == VdItem.OWNER_SELF) tagRes = R.string.ui_vd_mgr_self_tag;
+      else if (it.ownerKind == VdItem.OWNER_OTHER_PHONE) tagRes = R.string.ui_vd_mgr_other_phone_tag;
+      else tagRes = R.string.ui_vd_mgr_other_app_tag;
+      tag.setText(tagRes);
       tag.setTextSize(10.5f);
       tag.setTextColor(it.mirrored ? UiTheme.primaryText(activity) : UiTheme.textSecondary(activity));
       tag.setBackground(UiTheme.round(it.mirrored ? UiTheme.primarySoft(activity) : UiTheme.surfaceSubtle(activity), UiTheme.dp(activity, 6f)));
@@ -270,7 +371,25 @@ public final class VdManagerDialog {
       apps.setPadding(0, UiTheme.dp(activity, 2f), 0, 0);
       card.addView(apps);
 
+      String ownerLine = it.ownerDetail;
+      if (it.mirrored && it.ownerKind == VdItem.OWNER_SELF && it.sessionUuid != null
+          && (ownerLine == null || ownerLine.isEmpty())) {
+        ownerLine = activity.getString(R.string.ui_vd_mgr_self_hint);
+      }
+      if (ownerLine != null && !ownerLine.isEmpty()) {
+        TextView ownerTv = new TextView(activity);
+        ownerTv.setText(ownerLine);
+        ownerTv.setTextSize(11f);
+        ownerTv.setTextColor(it.ownerKind == VdItem.OWNER_SELF ? UiTheme.primaryText(activity) : UiTheme.textSecondary(activity));
+        ownerTv.setPadding(0, UiTheme.dp(activity, 2f), 0, 0);
+        card.addView(ownerTv);
+      }
+
       if (it.holderPkg != null) {
+        if (it.mirrored && it.ownerKind == VdItem.OWNER_SELF && it.sessionUuid != null) {
+          card.setClickable(true);
+          card.setOnClickListener(v -> enterSelfVd(it));
+        }
         LinearLayout btnRow = new LinearLayout(activity);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
         btnRow.setGravity(Gravity.CENTER_VERTICAL | Gravity.RIGHT);
@@ -285,6 +404,26 @@ public final class VdManagerDialog {
           LinearLayout.LayoutParams castLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, UiTheme.dp(activity, 32f));
           castLp.rightMargin = UiTheme.dp(activity, 8f);
           btnRow.addView(castBtn, castLp);
+        } else if (it.ownerKind == VdItem.OWNER_SELF) {
+          if (it.sessionUuid != null) {
+            TextView enterBtn = makeVdActionBtn(activity.getString(R.string.ui_vd_mgr_enter), true);
+            enterBtn.setOnClickListener(v -> enterSelfVd(it));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, UiTheme.dp(activity, 32f));
+            lp.rightMargin = UiTheme.dp(activity, 8f);
+            btnRow.addView(enterBtn, lp);
+          }
+          TextView plusBtn = makeVdActionBtn("＋", true);
+          plusBtn.setContentDescription(activity.getString(R.string.ui_vd_mgr_open_cast_page));
+          plusBtn.setOnClickListener(v -> doTakeoverVdCast(it));
+          LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, UiTheme.dp(activity, 32f));
+          lp.rightMargin = UiTheme.dp(activity, 8f);
+          btnRow.addView(plusBtn, lp);
+        } else {
+          TextView takeoverBtn = makeVdActionBtn(activity.getString(R.string.ui_vd_mgr_takeover), true);
+          takeoverBtn.setOnClickListener(v -> confirmTakeoverVd(it));
+          LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, UiTheme.dp(activity, 32f));
+          lp.rightMargin = UiTheme.dp(activity, 8f);
+          btnRow.addView(takeoverBtn, lp);
         }
         TextView closeBtn = makeVdActionBtn(activity.getString(R.string.ui_vd_mgr_close), false);
         closeBtn.setOnClickListener(v -> confirmCloseVd(it));
@@ -313,6 +452,64 @@ public final class VdManagerDialog {
       UiTheme.color(activity, R.color.ui_ripple_neutral)));
     b.setPadding(UiTheme.dp(activity, 14f), 0, UiTheme.dp(activity, 14f), 0);
     return b;
+  }
+
+  private void enterSelfVd(VdItem it) {
+    if (it == null || it.sessionUuid == null) return;
+    try { if (sheet != null) sheet.dismiss(); } catch (Exception ignored) {}
+    top.saymzx.easycontrol.app.helper.DeviceListAdapter.enterExistingVdCast(activity, device, it.id);
+  }
+
+  private void confirmTakeoverVd(VdItem it) {
+    if (isClosed() || it == null || it.holderPkg == null) return;
+    UiBottomSheetDialog cf = new UiBottomSheetDialog(activity, false)
+      .setTitle(activity.getString(R.string.ui_vd_mgr_takeover_title))
+      .setSubtitle(it.label + " · ID " + it.id)
+      .setCloseVisible(true);
+    TextView tv = new TextView(activity);
+    String who = it.ownerDetail != null && !it.ownerDetail.isEmpty() ? it.ownerDetail : "";
+    tv.setText(who.isEmpty()
+      ? activity.getString(R.string.ui_vd_mgr_takeover_msg)
+      : activity.getString(R.string.ui_vd_mgr_takeover_msg_who, who));
+    tv.setTextSize(13.5f);
+    tv.setTextColor(UiTheme.textSecondary(activity));
+    int p = UiTheme.dp(activity, 20f);
+    tv.setPadding(p, UiTheme.dp(activity, 4f), p, UiTheme.dp(activity, 10f));
+    cf.setContentView(tv);
+    cf.addButton(activity.getString(R.string.config_conflict_cancel), UiBottomSheetDialog.BUTTON_SECONDARY, (Runnable) null);
+    cf.addButton(activity.getString(R.string.ui_vd_mgr_takeover), UiBottomSheetDialog.BUTTON_PRIMARY, () -> {
+      try { cf.dismiss(); } catch (Exception ignored) { AppLog.ignored(ignored); }
+      doTakeoverVdCast(it);
+    });
+    cf.show();
+  }
+
+  /** 结束占用该屏的旧流（本机旧会话优雅关闭 + 其他来源直接终止 scrcpy 进程），再以原尺寸/PPI 直接镜像接管。 */
+  private void doTakeoverVdCast(VdItem it) {
+    if (isClosed() || it == null || it.holderPkg == null) return;
+    final int vid = it.id;
+    final String holderPkg = it.holderPkg;
+    try { if (sheet != null) sheet.dismiss(); } catch (Exception ignored) {}
+    new Thread(() -> {
+      boolean ok = true;
+      try {
+        top.saymzx.easycontrol.app.client.Client.closeLocalSessionsForDisplay(device.getOriginUuid(), vid);
+        try { Thread.sleep(260L); } catch (InterruptedException ignored) {}
+        VdHolderManager.killStreamsOnDisplay(device, vid);
+      } catch (Exception e) {
+        ok = false;
+        AppLog.ignored(e);
+      }
+      final boolean okF = ok;
+      activity.runOnUiThread(() -> {
+        if (isClosed()) return;
+        if (okF) {
+          top.saymzx.easycontrol.app.helper.DeviceListAdapter.launchTakeoverVdCast(activity, device, holderPkg, vid);
+        } else {
+          Toast.makeText(AppData.applicationContext, R.string.ui_dinfo_fail, Toast.LENGTH_SHORT).show();
+        }
+      });
+    }, "lc-takeover-vd").start();
   }
 
   private void confirmCloseVd(VdItem it) {

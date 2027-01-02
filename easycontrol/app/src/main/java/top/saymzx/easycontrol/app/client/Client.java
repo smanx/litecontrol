@@ -45,6 +45,41 @@ public class Client {
     return null;
   }
 
+  /** 按目标扩展屏 displayId 精确查找本机正在使用它的桌面投屏会话。 */
+  public static String findLauncherSessionUuidForDisplay(String originUuid, int displayId) {
+    if (originUuid == null || displayId <= 0) return null;
+    for (Client c : allClient.values()) {
+      if (c == null || c.isClosed || c.device == null || !c.device.launcherHosted) continue;
+      if (!originUuid.equals(c.device.getOriginUuid())) continue;
+      int vdId = -1;
+      try { if (c.clientController != null) vdId = c.clientController.getTargetImeDisplayId(); } catch (Exception ignored) {}
+      if (vdId <= 0 && c.clientStream != null && c.clientStream.getScrcpyStream() != null) {
+        try { vdId = c.clientStream.getScrcpyStream().residentVdDisplayId; } catch (Exception ignored) {}
+      }
+      if (vdId == displayId) return c.device.uuid;
+    }
+    return null;
+  }
+
+  /** 关闭本机正在使用指定扩展屏的所有活跃会话（不触发自动重连）。 */
+  public static void closeLocalSessionsForDisplay(String originUuid, int displayId) {
+    if (originUuid == null || displayId <= 0) return;
+    for (String su : getActiveInstanceUuids()) {
+      Device d = getDevice(su);
+      if (d == null || !originUuid.equals(d.getOriginUuid())) continue;
+      ClientController cc = getClientController(su);
+      int vdId = -1;
+      try { if (cc != null) vdId = cc.getTargetImeDisplayId(); } catch (Exception ignored) {}
+      if (vdId <= 0) {
+        Client c = allClient.get(su);
+        if (c != null && c.clientStream != null && c.clientStream.getScrcpyStream() != null) {
+          try { vdId = c.clientStream.getScrcpyStream().residentVdDisplayId; } catch (Exception ignored) {}
+        }
+      }
+      if (vdId == displayId) sendAction(su, "close", null, 0);
+    }
+  }
+
   /** 指定设备（原始设备 uuid）上是否已有同一包名的应用投屏会话在运行（控制台画布/后台/其它投屏）。 */
   public static boolean isAppRunningOnDevice(String originDeviceUuid, String pkg) {
     if (originDeviceUuid == null || pkg == null || pkg.isEmpty()) return false;

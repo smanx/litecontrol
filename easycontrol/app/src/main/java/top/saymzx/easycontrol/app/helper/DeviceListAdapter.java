@@ -436,6 +436,38 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
     launchDesktopCastSmall(activity, device, launcherVdKey);
   }
 
+  /** 直接进入本机已在使用的扩展屏投屏页（复用现有会话，不新建流）。 */
+  public static void enterExistingVdCast(Activity activity, Device device, int displayId) {
+    if (activity == null || device == null || displayId <= 0) return;
+    String su = top.saymzx.easycontrol.app.client.Client.findLauncherSessionUuidForDisplay(device.getOriginUuid(), displayId);
+    if (su != null) {
+      top.saymzx.easycontrol.app.client.tools.ClientController cc =
+        top.saymzx.easycontrol.app.client.Client.getClientController(su);
+      if (cc != null) {
+        cc.handleAction("changeToFull", null, 0);
+        return;
+      }
+    }
+    Intent intent = new Intent(activity, RemoteLauncherActivity.class);
+    intent.putExtra("uuid", device.uuid);
+    intent.putExtra("reuseVdDisplayId", displayId);
+    activity.startActivity(intent);
+  }
+
+  /**
+   * 强制接管已有驻留扩展屏并直接打开投屏页：调用方需先结束占用该屏的旧流；
+   * 新会话通过 takeoverVdDisplayId 直接镜像原 display_id，不重建 holder/虚拟屏、不改尺寸与 PPI、不重启屏上应用。
+   */
+  public static void launchTakeoverVdCast(Activity activity, Device device, String launcherVdKey, int displayId) {
+    if (activity == null || device == null || displayId <= 0) return;
+    Intent intent = new Intent(activity, RemoteLauncherActivity.class);
+    intent.putExtra("uuid", device.uuid);
+    intent.putExtra("forceNewSession", true);
+    if (launcherVdKey != null && !launcherVdKey.isEmpty()) intent.putExtra("launcherVdKey", launcherVdKey);
+    intent.putExtra("takeoverVdDisplayId", displayId);
+    activity.startActivity(intent);
+  }
+
   /** 强制新建一个全新的桌面投屏会话（不恢复已有会话/窗口形态），供三点菜单「新建桌面投屏」使用。 */
   private void openNewDesktopCast(Device device) {
     Device fresh = AppData.dbHelper.getByUUID(device.uuid);

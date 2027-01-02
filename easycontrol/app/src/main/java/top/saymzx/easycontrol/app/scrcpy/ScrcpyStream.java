@@ -302,9 +302,19 @@ public class ScrcpyStream {
       int localFallbackW = (!customSize && device.launcherHosted) ? localDm.widthPixels : 0;
       int localFallbackH = (!customSize && device.launcherHosted) ? localDm.heightPixels : 0;
       boolean residentOk = false;
+      // 强制接管已有驻留扩展屏：直接镜像原 displayId，不走 ensureResidentDisplay，
+      // 绝不调用 VirtualDisplay.resize / wm size / wm density，也绝不重建 holder 或虚拟屏，保证屏上应用不重启不刷新。
+      if (device.takeoverVdDisplayId > 0) {
+        int vdId = device.takeoverVdDisplayId;
+        launcherExtraArg = "display_id=" + vdId;
+        residentVdDisplayId = vdId;
+        residentOk = true;
+        top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_stream",
+          "takeover resident vd: display_id=" + vdId + " key=" + device.launcherVdKey + " (keep existing size/dpi)");
+      }
       // 控制台画布（consoleHosted）：每窗格一块独立驻留扩展屏（按包名 key，空闲不超时），scrcpy 仅 display_id 镜像。
       // 退出控制台/断开连接只结束本次镜像，扩展屏与屏上 APP 原样留在后台；下次进入优先复用并原地调整尺寸/DPI。
-      if (device.consoleHosted) {
+      if (!residentOk && device.consoleHosted) {
         try {
           int rw = customSize ? device.customResolutionWidth : localDm.widthPixels;
           int rh = customSize ? device.customResolutionHeight : localDm.heightPixels;
@@ -399,13 +409,25 @@ public class ScrcpyStream {
     serverShell = adb.getShell();
     startServerShellLogger(serverShell);
     String optPath = remotePath + ".opt";
+    // 虚拟屏流附带发起方元数据：供目标设备记录并在「扩展屏管理」区分本机/其他 APP/其他手机
+    String metaShellLine = "";
+    if (residentVdDisplayId > 0) {
+      try {
+        String metaToken = Long.toHexString((System.nanoTime() ^ ((long) scid << 17)) & 0xffffffffL);
+        String content = "client_id=" + urlEncode(top.saymzx.easycontrol.app.scrcpy.VdHolderManager.getControllerClientId()) + "\n"
+          + "app_pkg=" + urlEncode(AppData.applicationContext.getPackageName()) + "\n"
+          + "device_name=" + urlEncode(top.saymzx.easycontrol.app.scrcpy.VdHolderManager.getControllerDeviceName()) + "\n";
+        metaShellLine = "printf '%s' '" + escapeSingleQuotes(content) + "' > '/data/local/tmp/lc_meta_" + metaToken + "'\n";
+        cmd.append("lcmeta=").append(metaToken).append(" ");
+      } catch (Throwable ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+    }
     String optContent = cmd.toString().trim();
     String optLine = "printf '%s' '" + escapeSingleQuotes(optContent) + "' > '" + optPath + "'\n";
     String launchLine = "CLASSPATH='" + remotePath + ":" + launcherJar + "' app_process / " + LAUNCHER_CLASS
       + " '" + optPath + "'" + (launcherExtraArg.isEmpty() ? "" : " " + launcherExtraArg) + "\n";
     String argvProbe = "app_process\0/\0" + LAUNCHER_CLASS + "\0" + optPath + "\0" + launcherExtraArg;
     // 毫秒级启动时间戳已在前面合并命令里随 SDK/屏幕状态一次取回，直接使用即可
-    serverShell.write(ByteBuffer.wrap((optLine + launchLine).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+    serverShell.write(ByteBuffer.wrap((optLine + metaShellLine + launchLine).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
     top.saymzx.easycontrol.app.helper.LogManager.i("Easycontrol_stream",
       "server launched device=" + device.address + " mode=" + (isMirror ? "mirror" : "virtual")
         + " socket=" + socketName + " directPort=" + directPort + " maxSize=" + maxSize
@@ -554,6 +576,14 @@ public class ScrcpyStream {
 
   private static String escapeSingleQuotes(String s) {
     return s == null ? "" : s.replace("'", "'\\''");
+  }
+
+  private static String urlEncode(String s) {
+    try {
+      return java.net.URLEncoder.encode(s == null ? "" : s, "UTF-8");
+    } catch (Exception e) {
+      return "";
+    }
   }
 
   private static void emitServerLine(String raw) {

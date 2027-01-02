@@ -772,6 +772,8 @@ public class ClientController implements SurfaceHolder.Callback {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
             intent.putExtra("uuid", device.getOriginUuid());
             intent.putExtra("restoreOverlay", true);
+            int vdId = getTargetImeDisplayId();
+            if (vdId > 0) intent.putExtra("reuseVdDisplayId", vdId);
             AppData.applicationContext.startActivity(intent);
           } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
         }));

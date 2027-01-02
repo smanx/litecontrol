@@ -54,8 +54,13 @@ public final class VdHolderManager {
 
   /** 本机当前活跃投屏会话正在镜像的目标 displayId 集合，用于补充远端 ps 无法识别的占用。 */
   public static Set<Integer> queryLocalMirroredDisplayIds(Device device) {
-    Set<Integer> ids = new HashSet<>();
-    if (device == null) return ids;
+    return queryLocalMirroredSessionUuids(device).keySet();
+  }
+
+  /** displayId -> 本机活跃投屏实例 uuid；用于扩展屏管理区分「本机当前 APP 在使用」。 */
+  public static java.util.Map<Integer, String> queryLocalMirroredSessionUuids(Device device) {
+    java.util.Map<Integer, String> map = new java.util.HashMap<>();
+    if (device == null) return map;
     try {
       String origin = device.getOriginUuid();
       for (String instanceUuid : top.saymzx.easycontrol.app.client.Client.getActiveInstanceUuids()) {
@@ -63,13 +68,78 @@ public final class VdHolderManager {
         if (d == null || !origin.equals(d.getOriginUuid())) continue;
         top.saymzx.easycontrol.app.client.tools.ClientController cc =
           top.saymzx.easycontrol.app.client.Client.getClientController(instanceUuid);
-        if (cc != null) {
-          int id = cc.getTargetImeDisplayId();
-          if (id > 0) ids.add(id);
-        }
+        if (cc == null) continue;
+        int id = cc.getTargetImeDisplayId();
+        if (id > 0) map.put(id, instanceUuid);
       }
     } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
-    return ids;
+    return map;
+  }
+
+  /** 本机 App 安装实例 id（用于扩展屏管理区分本机/其他手机）；首次生成后持久化。 */
+  public static String getControllerClientId() {
+    try {
+      android.content.SharedPreferences sp = AppData.applicationContext
+        .getSharedPreferences("lc_controller_id", android.content.Context.MODE_PRIVATE);
+      String id = sp.getString("id", null);
+      if (id == null || id.isEmpty()) {
+        id = java.util.UUID.randomUUID().toString();
+        sp.edit().putString("id", id).apply();
+      }
+      return id;
+    } catch (Throwable t) {
+      return "";
+    }
+  }
+
+  /** 本机设备展示名（供其他手机在扩展屏管理里识别发起方）。 */
+  public static String getControllerDeviceName() {
+    String m = android.os.Build.MANUFACTURER == null ? "" : android.os.Build.MANUFACTURER.trim();
+    String model = android.os.Build.MODEL == null ? "" : android.os.Build.MODEL.trim();
+    if (m.isEmpty()) return model;
+    if (model.toLowerCase(java.util.Locale.ROOT).startsWith(m.toLowerCase(java.util.Locale.ROOT))) return model;
+    return m + " " + model;
+  }
+
+  /** 强制结束正在镜像指定虚拟屏的 scrcpy 流进程（不动 holder / 虚拟屏 / 屏上任务），供“强制接管”使用。 */
+  public static int killStreamsOnDisplay(Device device, int displayId) throws Exception {
+    if (device == null || displayId <= 0) return 0;
+    Adb adb = null;
+    try {
+      adb = openAdb(device);
+      String ps = adb.runAdbCmd("ps -A -o PID,ARGS");
+      List<String> pids = new ArrayList<>();
+      if (ps != null) {
+        for (String raw : ps.split("\\r?\\n")) {
+          String line = raw.trim();
+          if (line.isEmpty()) continue;
+          if (!(line.contains("com.genymobile.scrcpy.Server") || line.contains("ScrcpyLauncher"))) continue;
+          if (line.contains("CleanUp")) continue;
+          java.util.regex.Matcher m = Pattern.compile("(?:^|\\s)display_id=(\\d+)(?:\\s|$)").matcher(line);
+          if (!m.find()) continue;
+          int id;
+          try { id = Integer.parseInt(m.group(1)); } catch (Exception e) { continue; }
+          if (id != displayId) continue;
+          String first = line.split("\\s+")[0];
+          if (first.matches("\\d+")) pids.add(first);
+        }
+      }
+      if (pids.isEmpty()) return 0;
+      StringBuilder term = new StringBuilder();
+      for (String pid : pids) term.append("kill ").append(pid).append(" 2>/dev/null; ");
+      adb.runAdbCmd(term.toString());
+      try { Thread.sleep(350L); } catch (InterruptedException ignored) {}
+      StringBuilder clean = new StringBuilder();
+      for (String pid : pids) {
+        String alive = adb.runAdbCmd("test -d /proc/" + pid + " && echo ALIVE");
+        if (alive != null && alive.contains("ALIVE")) clean.append("kill -9 ").append(pid).append(" 2>/dev/null; ");
+        clean.append("rm -f /data/local/tmp/lc_streams/s_").append(pid).append("; ");
+      }
+      adb.runAdbCmd(clean.toString());
+      return pids.size();
+    } finally {
+      if (adb != null) try { adb.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+    }
   }
 
   /** 一块当前空闲的 holder 驻留扩展屏信息（名称/尺寸/DPI 来自 mBaseDisplayInfo 基准，不含 wm 覆盖）。 */
