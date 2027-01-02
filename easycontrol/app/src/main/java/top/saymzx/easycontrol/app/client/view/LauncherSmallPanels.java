@@ -78,6 +78,7 @@ public class LauncherSmallPanels {
   private boolean appsLoaded = false;
 
   private final List<RecentCard> recentCards;
+  private int lastForegroundTaskId = -1;
   private final Map<String, Bitmap> snapshots;
   private final LinearLayout recentsRoot;
   private final RecyclerView recList;
@@ -889,7 +890,7 @@ public class LauncherSmallPanels {
     }
   };
 
-  private void showSmallSwitchCover(String pkg, String name) {
+  private void showSmallSwitchCover(String pkg, String name, String snapKey) {
     dismissSmallSwitchCoverNow();
     smallSwitchRemoteDone = false;
     smallSwitchShownAt = System.currentTimeMillis();
@@ -929,7 +930,7 @@ public class LauncherSmallPanels {
       smallSwitchContent.addView(smallSwitchFallback, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
-    Bitmap snap = snapshots.get(pkg);
+    Bitmap snap = snapshots.get(snapKey);
     if (snap != null && !snap.isRecycled()) {
       smallSwitchImg.setImageBitmap(snap);
       smallSwitchImg.setVisibility(View.VISIBLE);
@@ -977,21 +978,44 @@ public class LauncherSmallPanels {
     if (sessionUnavailable) { showSessionUnavailableDialog(); return; }
     AppStore.addRecent(device.getOriginUuid(), pkg, name);
     LauncherRecentStore.bump(recentCards, pkg, name);
+    lastForegroundTaskId = -1;
     if (cc != null) cc.launcherCurrentPkg = pkg;
     recAdapter.notifyDataSetChanged();
     homeRoot.setVisibility(View.GONE);
     recentsRoot.setVisibility(View.GONE);
     if (cc != null) cc.launcherUiState = S_APP;
-    showSmallSwitchCover(pkg, name);
+    runSmallSwitch(pkg, -1, name, pkg);
+  }
+
+  // 点击多任务卡片：按 taskId 精确恢复该任务，保留同包其它任务卡片不合并
+  private void openTaskCard(RecentCard card) {
+    if (card == null || device == null) return;
+    if (sessionUnavailable) { showSessionUnavailableDialog(); return; }
+    AppStore.addRecent(device.getOriginUuid(), card.pkg, card.name);
+    LauncherRecentStore.bumpTask(recentCards, card);
+    lastForegroundTaskId = card.taskId;
+    if (cc != null) cc.launcherCurrentPkg = card.pkg;
+    recAdapter.notifyDataSetChanged();
+    homeRoot.setVisibility(View.GONE);
+    recentsRoot.setVisibility(View.GONE);
+    if (cc != null) cc.launcherUiState = S_APP;
+    String coverName = card.taskLabel != null && !card.taskLabel.isEmpty() ? card.taskLabel : card.name;
+    runSmallSwitch(card.pkg, card.taskId, coverName, card.taskId > 0 ? card.snapKey() : card.pkg);
+  }
+
+  private void runSmallSwitch(String pkg, int taskId, String name, String snapKey) {
+    showSmallSwitchCover(pkg, name, snapKey);
     final int curSeq = smallSwitchSeq;
-    Client.switchAppWhenReady(device.uuid, pkg, 12000L, null, ok -> {
+    top.saymzx.easycontrol.app.entity.MyInterface.MyFunctionBoolean cb = ok -> {
       if (curSeq != smallSwitchSeq || smallSwitchCover == null || smallSwitchCover.getVisibility() != View.VISIBLE) return;
       smallSwitchRemoteDone = true;
       smallSwitchDoneAt = System.currentTimeMillis();
       smallSwitchBaseFrame = cc != null ? cc.getLastRenderedFrameAtMs() : 0L;
       uiHandler.removeCallbacks(smallSwitchPollTask);
       uiHandler.post(smallSwitchPollTask);
-    });
+    };
+    if (taskId > 0) Client.switchTaskWhenReady(device.uuid, taskId, pkg, 12000L, cb);
+    else Client.switchAppWhenReady(device.uuid, pkg, 12000L, null, cb);
   }
 
   private boolean appsRefreshStarted = false;
@@ -1292,7 +1316,11 @@ public class LauncherSmallPanels {
           if (scaled != raw) raw.recycle();
           out = scaled;
         } else raw.recycle();
-        if (out != null) snapshots.put(fgPkg, out);
+        if (out != null) {
+          snapshots.put(fgPkg, out);
+          String sk = bestCardSnapKeyForPkg(fgPkg);
+          if (sk != null) snapshots.put(sk, out);
+        }
         if (onDone != null) uiHandler.post(onDone);
       }, uiHandler);
     } catch (Throwable ignored) {
@@ -1316,10 +1344,30 @@ public class LauncherSmallPanels {
     });
   }
 
+  private String bestCardSnapKeyForPkg(String pkg) {
+    RecentCard best = null;
+    synchronized (recentCards) {
+      for (RecentCard c : recentCards) {
+        if (!pkg.equals(c.pkg)) continue;
+        if (lastForegroundTaskId > 0 && c.taskId == lastForegroundTaskId) { best = c; break; }
+        if (best == null || c.lastOpenAt > best.lastOpenAt) best = c;
+      }
+    }
+    return best != null ? best.snapKey() : null;
+  }
+
+  private int samePkgCount(String pkg) {
+    int n = 0;
+    synchronized (recentCards) { for (RecentCard c : recentCards) if (pkg.equals(c.pkg)) n++; }
+    return n;
+  }
+
   private void dismissCardAt(int pos, RecentCard card) {
     if (pos < 0 || pos >= recentCards.size()) return;
     recentCards.remove(pos);
-    snapshots.remove(card.pkg);
+    snapshots.remove(card.snapKey());
+    if (samePkgCount(card.pkg) == 0) snapshots.remove(card.pkg);
+    if (card.taskId == lastForegroundTaskId) lastForegroundTaskId = -1;
     recAdapter.notifyItemRemoved(pos);
     recAdapter.notifyItemRangeChanged(pos, recentCards.size());
     updateRecentsVisibility();
@@ -1425,9 +1473,18 @@ public class LauncherSmallPanels {
       row.cardPlaceholder.setTextSize(11f);
 
       row.cardTitle.setText(card.name);
+      String sub = card.subtitleText(samePkgCount(card.pkg));
+      if (sub.isEmpty()) row.cardSubtitle.setVisibility(View.GONE);
+      else {
+        row.cardSubtitle.setText(sub);
+        row.cardSubtitle.setTextSize(9.5f);
+        row.cardSubtitle.setBackground(UiTheme.round(UiTheme.surface(ctx), dp(8f)));
+        row.cardSubtitle.setVisibility(View.VISIBLE);
+      }
       top.saymzx.easycontrol.app.helper.LauncherMemStats.bindBadge(row.cardMemText, device.getOriginUuid(), card.pkg, true);
       bindCardIcon(row.cardIcon, row.cardIconLetter, row.cardIconBg, card.pkg, card.name);
-      Bitmap snap = snapshots.get(card.pkg);
+      Bitmap snap = snapshots.get(card.snapKey());
+      if (snap == null && card.taskId <= 0) snap = snapshots.get(card.pkg);
       if (snap != null && !snap.isRecycled()) {
         row.cardSnapshot.setVisibility(View.VISIBLE);
         row.cardSnapshot.setImageBitmap(snap);
@@ -1462,7 +1519,7 @@ public class LauncherSmallPanels {
           }).start();
         }
       });
-      row.getRoot().setOnClickListener(v -> launchApp(card.pkg, card.name));
+      row.getRoot().setOnClickListener(v -> openTaskCard(card));
       row.cardPreviewFrame.setOnTouchListener((v, e) -> handleSwipeTouch(e, row.getRoot(), holder, card));
       row.cardSnapshot.setOnTouchListener((v, e) -> handleSwipeTouch(e, row.getRoot(), holder, card));
     }

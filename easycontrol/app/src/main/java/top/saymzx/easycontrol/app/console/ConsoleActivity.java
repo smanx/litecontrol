@@ -210,7 +210,7 @@ public class ConsoleActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
   @Override
   protected void onResume() {
     super.onResume();
-    ScreenOnManager.start(ScreenOnManager.MODE_FULL);
+    ScreenOnManager.start(this, ScreenOnManager.MODE_FULL);
     render();
     if (!started) {
       started = true;
@@ -223,7 +223,7 @@ public class ConsoleActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
   protected void onPause() {
     // 离开工作台（包括系统 Home / 切到后台）时持久化当前画布，进程被回收后再次进入可自动恢复
     if (mgr.root != null) persistCurrentCanvas();
-    ScreenOnManager.release();
+    ScreenOnManager.release(this);
     super.onPause();
   }
 
@@ -426,7 +426,7 @@ public class ConsoleActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
 
   @Override
   public boolean dispatchTouchEvent(MotionEvent ev) {
-    ScreenOnManager.touch();
+    ScreenOnManager.touch(this);
     int action = ev.getActionMasked();
     if (action == MotionEvent.ACTION_DOWN) {
       clearDotsPress();

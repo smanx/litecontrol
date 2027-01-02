@@ -498,9 +498,6 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
     // 页面自动旋转监听在 onResume/onPause 成对注册注销，避免返回前台后失效
     // 悬浮按钮空闲自动淡化计时
     wakeMore();
-    // 本机屏幕常亮策略（全屏模式）
-    top.saymzx.easycontrol.app.helper.ScreenOnManager.start(
-      top.saymzx.easycontrol.app.helper.ScreenOnManager.MODE_FULL);
     initLocalKeyboardAvoidance();
     applyLocalKeyboardMode();
     top.saymzx.easycontrol.app.client.tools.KeyboardImeHelper.applyMirrorForMode(device, device.useLocalKeyboard, clientController.getRemoteSdk(), clientController);
@@ -632,6 +629,7 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
 
   @Override
   protected void onDestroy() {
+    top.saymzx.easycontrol.app.helper.ScreenOnManager.release(this);
     cancelPendingAutoKb();
     navDimmer.cancel();
     if (clientController != null) {
@@ -688,7 +686,7 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
     int act = event.getActionMasked();
     boolean scheduleKbCheck = false;
     if (act == android.view.MotionEvent.ACTION_DOWN) {
-      top.saymzx.easycontrol.app.helper.ScreenOnManager.touch();
+      top.saymzx.easycontrol.app.helper.ScreenOnManager.touch(this);
       fullTouchDownX = event.getRawX(); fullTouchDownY = event.getRawY();
       fullTouchDownTime = System.currentTimeMillis();
     } else if (act == android.view.MotionEvent.ACTION_UP && device != null && device.useLocalKeyboard && activityFullBinding != null) {
@@ -730,14 +728,14 @@ public class FullActivity extends top.saymzx.easycontrol.app.ui.LcActivity imple
       } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     }
     try {
-      top.saymzx.easycontrol.app.helper.ScreenOnManager.start(top.saymzx.easycontrol.app.helper.ScreenOnManager.MODE_FULL);
+      top.saymzx.easycontrol.app.helper.ScreenOnManager.start(this, top.saymzx.easycontrol.app.helper.ScreenOnManager.MODE_FULL);
     } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
   }
 
   @Override
   protected void onPause() {
     cancelPendingAutoKb();
-    top.saymzx.easycontrol.app.helper.ScreenOnManager.release();
+    top.saymzx.easycontrol.app.helper.ScreenOnManager.release(this);
     AppData.uiHandler.removeCallbacks(fadeMoreRunnable);
     AppData.sensorManager.unregisterListener(this);
     // APP 切后台 / 按 Home / 多任务切换均不再自动挂起为 Mini 或小窗：全屏会话与画面原地保留，

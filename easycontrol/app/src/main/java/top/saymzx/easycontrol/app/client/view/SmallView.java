@@ -158,8 +158,8 @@ public class SmallView extends ViewOutlineProvider {
       PixelFormat.TRANSLUCENT
     );
 
-  private static final int LayoutParamsFlagFocus = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH;
-  private static final int LayoutParamsFlagNoFocus = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+  private static final int LayoutParamsFlagFocus = WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH;
+  private static final int LayoutParamsFlagNoFocus = WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
 
   // 当前置顶的投屏悬浮窗（SmallView/MiniView 共用）。同 type 的 overlay 窗口 Z 序由 addView 顺序决定，
   // updateViewLayout 不重排层级，唯一可靠的置顶方式是 removeView + addView 重新追加到窗口链表末尾。
@@ -368,7 +368,7 @@ public class SmallView extends ViewOutlineProvider {
     }
     ViewTools.viewAnim(smallView.getRoot(), true, 0, PublicTools.dp2px(40f), null);
     // 本机屏幕常亮策略（悬浮小窗模式）
-    top.saymzx.easycontrol.app.helper.ScreenOnManager.start(
+    top.saymzx.easycontrol.app.helper.ScreenOnManager.start(this,
       top.saymzx.easycontrol.app.helper.ScreenOnManager.MODE_SMALL);
   }
 
@@ -386,6 +386,7 @@ public class SmallView extends ViewOutlineProvider {
   }
 
   public void hide() {
+    top.saymzx.easycontrol.app.helper.ScreenOnManager.release(this);
     stopStandaloneScreenOff();
     snavDimmer.cancel();
     if (launcherPanels != null) launcherPanels.hide();
@@ -409,7 +410,6 @@ public class SmallView extends ViewOutlineProvider {
     unregisterOverlay(smallView.getRoot());
     clearTopOverlay(smallView.getRoot());
     isShow = false;
-    top.saymzx.easycontrol.app.helper.ScreenOnManager.release();
   }
 
   private float touchDownX, touchDownY;
@@ -422,7 +422,7 @@ public class SmallView extends ViewOutlineProvider {
   private void setFloatVideoListener() {
     smallView.getRoot().setOnTouchHandle(event -> {
       if (event.getAction() == MotionEvent.ACTION_DOWN) {
-        top.saymzx.easycontrol.app.helper.ScreenOnManager.touch();
+        top.saymzx.easycontrol.app.helper.ScreenOnManager.touch(this);
         touchDownX = event.getRawX(); touchDownY = event.getRawY();
         touchDownTime = System.currentTimeMillis();
       }

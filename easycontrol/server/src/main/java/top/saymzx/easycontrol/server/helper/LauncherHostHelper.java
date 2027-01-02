@@ -255,10 +255,63 @@ public final class LauncherHostHelper {
 
   private static List<String> listTasksList(int displayId) throws Exception {
     List<String> lines = new ArrayList<>();
+    java.util.Map<Integer, String> descLabels = taskDescriptionLabels();
     for (String[] r : parseVdTasksFromDumpsys(defaultHomePkg())) {
-      if (Integer.parseInt(r[0]) == displayId) lines.add("TASK|" + r[1] + "|" + r[2]);
+      if (Integer.parseInt(r[0]) == displayId) {
+        int tid = Integer.parseInt(r[1]);
+        String actCls = r.length > 3 ? r[3] : "";
+        String lbl = descLabels.get(tid);
+        if (lbl == null || lbl.isEmpty()) lbl = activityLabel(r[2], actCls);
+        lines.add("TASK|" + tid + "|" + r[2] + "|" + actCls + "|" + lbl);
+      }
     }
     return lines;
+  }
+
+  /** 读取系统任务 TaskDescription.label（如 VMOS 虚拟机名「安卓7.1 ..._01」），按 taskId 索引。 */
+  private static java.util.Map<Integer, String> taskDescriptionLabels() {
+    java.util.Map<Integer, String> map = new java.util.HashMap<>();
+    try {
+      Object proxy = activityTaskProxy();
+      if (proxy == null) return map;
+      for (Object t : getTasksRaw(proxy, 200)) {
+        if (t == null) continue;
+        int tid = intField(t, "taskId", -1);
+        if (tid <= 0) continue;
+        Object td = objField(t, "taskDescription");
+        if (td == null) continue;
+        Object cs = td.getClass().getMethod("getLabel").invoke(td);
+        if (cs != null) {
+          String s = cs.toString().replace("|", " ").replace("\n", " ").replace("\r", " ").trim();
+          if (!s.isEmpty()) map.put(tid, s);
+        }
+      }
+    } catch (Throwable ignored) {}
+    return map;
+  }
+
+  private static final java.util.Map<String, String> ACT_LABEL_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
+
+  /** 查询栈顶 Activity 的本地化标题（如设置子页的「无线调试」），失败退回应用名，做协议字符清洗。 */
+  private static String activityLabel(String pkg, String fullCls) {
+    if (pkg == null || pkg.isEmpty() || fullCls == null || fullCls.isEmpty()) return "";
+    String ck = pkg + "/" + fullCls;
+    String cached = ACT_LABEL_CACHE.get(ck);
+    if (cached != null) return cached;
+    String lbl = "";
+    try {
+      Context ctx = getContext();
+      PackageManager pm = ctx.getPackageManager();
+      android.content.pm.ActivityInfo ai = pm.getActivityInfo(new android.content.ComponentName(pkg, fullCls), 0);
+      if (ai != null && ai.loadLabel(pm) != null) lbl = ai.loadLabel(pm).toString().trim();
+      if (lbl.isEmpty()) {
+        CharSequence appCs = pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0));
+        if (appCs != null) lbl = appCs.toString().trim();
+      }
+    } catch (Throwable ignored) {}
+    lbl = lbl.replace("|", " ").replace("\n", " ").replace("\r", " ").trim();
+    ACT_LABEL_CACHE.put(ck, lbl);
+    return lbl;
   }
 
   private static void listAllTasks(String outFile) throws Exception {
@@ -285,7 +338,7 @@ public final class LauncherHostHelper {
       java.util.regex.Pattern dispP = java.util.regex.Pattern.compile("^\\s*Display #(\\d+)\\b");
       java.util.regex.Pattern taskP = java.util.regex.Pattern.compile("^\\s*\\* Task\\{");
       java.util.regex.Pattern idP = java.util.regex.Pattern.compile("#(\\d+)\\b");
-      java.util.regex.Pattern actP = java.util.regex.Pattern.compile("ActivityRecord\\{[^}]*?\\su\\d+\\s+([a-zA-Z][a-zA-Z0-9_.]*)/");
+      java.util.regex.Pattern actP = java.util.regex.Pattern.compile("ActivityRecord\\{[^}]*?\\su\\d+\\s+([a-zA-Z][a-zA-Z0-9_.]*)/([^}\\s]+)");
       java.util.regex.Pattern actTidP = java.util.regex.Pattern.compile("\\bt(\\d+)\\}");
       int curDisp = -1, pendingTid = -1;
       boolean skipTask = false;
@@ -314,9 +367,12 @@ public final class LauncherHostHelper {
           if (tm.find() && Integer.parseInt(tm.group(1)) != pendingTid) continue;
           String pkg = am.group(1);
           if (pkg.isEmpty() || "com.android.systemui".equals(pkg) || pkg.equals(homePkg)) continue;
-          String key = curDisp + ":" + pkg;
+          // 只按 taskId 去重：同一 App 在同一块虚拟屏上的多个独立任务都要保留，各自成为一张多任务卡
+          String key = curDisp + ":" + pendingTid;
+          String cls = am.group(2);
+          String fullCls = cls.startsWith(".") ? pkg + cls : (cls.contains(".") ? cls : pkg + "." + cls);
           if (seen.add(key)) {
-            out.add(new String[]{String.valueOf(curDisp), String.valueOf(pendingTid), pkg});
+            out.add(new String[]{String.valueOf(curDisp), String.valueOf(pendingTid), pkg, fullCls});
           }
           skipTask = true; // 每个任务只取最顶层一个真实 Activity 包名
         }
@@ -389,6 +445,16 @@ public final class LauncherHostHelper {
           String qpkg = parts[1];
           int qdisp = Integer.parseInt(parts[2]);
           if (isTopPkgOnDisplay(proxy, qpkg, qdisp)) resp = "OK";
+        } else if ("QT".equals(parts[0]) && parts.length >= 3) {
+          int qtid = Integer.parseInt(parts[1]);
+          int qdisp = Integer.parseInt(parts[2]);
+          if (isTopTaskOnDisplay(proxy, qtid, qdisp)) resp = "OK";
+        } else if ("T".equals(parts[0]) && parts.length >= 3) {
+          int tid = Integer.parseInt(parts[1]);
+          int disp = Integer.parseInt(parts[2]);
+          if (proxy != null && frontM != null && callMoveFrontId(proxy, frontM, tid)) {
+            resp = waitTopTaskId(proxy, tid, disp, 700L) ? "OK" : "PART";
+          }
         } else {
           String pkg = parts[0];
           int disp = parts.length >= 2 ? Integer.parseInt(parts[1]) : -1;
@@ -401,6 +467,29 @@ public final class LauncherHostHelper {
       System.out.print(resp + "\n");
       System.out.flush();
     }
+  }
+
+  private static boolean isTopTaskOnDisplay(Object proxy, int taskId, int dispId) {
+    try {
+      if (proxy == null || taskId <= 0) return false;
+      List<Object> tasks = getTasksRaw(proxy, 100);
+      for (Object t : tasks) {
+        if (t == null) continue;
+        int disp = intField(t, "displayId", -1);
+        if (dispId > 0 ? disp != dispId : disp == 0) continue;
+        return intField(t, "taskId", -1) == taskId;
+      }
+    } catch (Throwable ignored) {}
+    return false;
+  }
+
+  private static boolean waitTopTaskId(Object proxy, int taskId, int dispId, long timeoutMs) {
+    long deadline = System.currentTimeMillis() + timeoutMs;
+    while (System.currentTimeMillis() < deadline) {
+      if (isTopTaskOnDisplay(proxy, taskId, dispId)) return true;
+      try { Thread.sleep(40L); } catch (InterruptedException e) { return false; }
+    }
+    return isTopTaskOnDisplay(proxy, taskId, dispId);
   }
 
   // getTasks 按最近使用在前排序：检查目标 display 第一个任务（当前栈顶）是否属于 pkg（兼容 topActivity/baseActivity）
@@ -521,6 +610,15 @@ public final class LauncherHostHelper {
       int chosenTaskId = findTaskForPkg(tasks, pkg, displayId > 0 ? displayId : -2);
       // 传入明确 displayId 时绝不跨屏兜底：其它屏（含主屏 display 0 或其它会话 VD）上的同名任务由调用方走 --display 启动
       if (chosenTaskId <= 0) return false;
+      return callMoveFrontId(proxy, best, chosenTaskId);
+    } catch (Throwable ignored) {}
+    return false;
+  }
+
+  // 对明确 taskId 执行 moveTaskToFront（不跨屏找其它同名任务），用于多任务卡片精确切到指定任务
+  private static boolean callMoveFrontId(Object proxy, Method best, int chosenTaskId) {
+    try {
+      if (proxy == null || best == null || chosenTaskId <= 0) return false;
       boolean[] forceTries = {true, false};
       for (boolean force : forceTries) {
         try {

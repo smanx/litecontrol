@@ -45,6 +45,7 @@ import top.saymzx.easycontrol.app.client.tools.ClientController;
 import top.saymzx.easycontrol.app.databinding.ActivityRemoteLauncherBinding;
 import top.saymzx.easycontrol.app.databinding.ItemLauncherAppBinding;
 import top.saymzx.easycontrol.app.databinding.ItemLauncherRecentBinding;
+import top.saymzx.easycontrol.app.entity.MyInterface;
 import top.saymzx.easycontrol.app.entity.AppData;
 import top.saymzx.easycontrol.app.entity.CastMode;
 import top.saymzx.easycontrol.app.entity.Device;
@@ -145,6 +146,7 @@ public class RemoteLauncherActivity extends LcActivity {
   private boolean vdConnectFailed = false; // 预建虚拟屏失败标记：进入不弹错，点击 APP 时才弹框提示
   private int beforeRecents = S_DESKTOP;
   private String currentAppPkg = "";
+  private int lastForegroundTaskId = -1;
 
   private final List<LauncherBridge.AppItem> allApps = new ArrayList<>();
   // 桌面网格展示项条目模型已抽离到同包 RowItem.java
@@ -1274,11 +1276,23 @@ public class RemoteLauncherActivity extends LcActivity {
         for (RecentCard c : recentCards) if (pkg.equals(c.pkg) && c.name != null) { name = c.name; break; }
       }
     }
-    showSwitchCoverFor(pkg, name, coldStart);
+    showSwitchCoverFor(pkg, name, coldStart, pkg);
     showAppLayerForSwitch();
+    runSwitchCoverWatch(sessionUuid, pkg, -1);
+  }
+
+  private void switchSessionTaskWhenReady(RecentCard card) {
+    if (b == null) return;
+    String name = card.name != null ? card.name : card.pkg;
+    String coverName = card.taskLabel != null && !card.taskLabel.isEmpty() ? card.taskLabel : name;
+    showSwitchCoverFor(card.pkg, coverName, false, card.snapKey());
+    showAppLayerForSwitch();
+    runSwitchCoverWatch(sessionUuid, card.pkg, card.taskId);
+  }
+
+  private void runSwitchCoverWatch(String su, String pkg, int taskId) {
     final int seq = switchCoverSeq;
-    final String su = sessionUuid;
-    Client.switchAppWhenReady(su, pkg, 12000L, null, ok -> {
+    MyInterface.MyFunctionBoolean cb = ok -> {
       if (b == null || closedActivity() || seq != switchCoverSeq) return;
       switchCoverRemoteDone = true;
       switchCoverRemoteDoneAtMs = System.currentTimeMillis();
@@ -1286,12 +1300,14 @@ public class RemoteLauncherActivity extends LcActivity {
       switchCoverDoneBaseFrameAt = clientController != null ? clientController.getLastRenderedFrameAtMs() : 0L;
       mainHandler.removeCallbacks(switchCoverPollTask);
       mainHandler.post(switchCoverPollTask);
-    });
+    };
+    if (taskId > 0) Client.switchTaskWhenReady(su, taskId, pkg, 12000L, cb);
+    else Client.switchAppWhenReady(su, pkg, 12000L, null, cb);
   }
 
   // 切换封面外层全程 alpha=1 不透明盖住扩展屏（SurfaceView 不受普通 View alpha 混合保护，封面半透明会透出旧画面），
   // 放大动画只作用在内层内容容器上，缩放边缘露出的是纯色底而非旧应用画面。
-  private void showSwitchCoverFor(String pkg, String name, boolean coldStart) {
+  private void showSwitchCoverFor(String pkg, String name, boolean coldStart, String snapKey) {
     mainHandler.removeCallbacks(hideSplashTask);
     mainHandler.removeCallbacks(switchCoverPollTask);
     switchCoverSeq++;
@@ -1305,7 +1321,7 @@ public class RemoteLauncherActivity extends LcActivity {
     b.splashCover.animate().cancel();
     b.splashCover.setVisibility(View.GONE);
 
-    Bitmap snap = snapshots.get(pkg);
+    Bitmap snap = snapshots.get(snapKey);
     if (snap != null && !snap.isRecycled()) {
       b.switchCoverImg.setImageBitmap(snap);
       b.switchCoverImg.setVisibility(View.VISIBLE);
@@ -1455,6 +1471,7 @@ public class RemoteLauncherActivity extends LcActivity {
     String name = item != null ? item.name : pkg;
     if (device != null) AppStore.addRecent(device.getOriginUuid(), pkg, name);
     currentAppPkg = pkg;
+    lastForegroundTaskId = -1;
     if (clientController != null) clientController.launcherCurrentPkg = pkg;
     bumpRecentCard(pkg, name);
 
@@ -1477,10 +1494,13 @@ public class RemoteLauncherActivity extends LcActivity {
   private void switchToTaskFromRecents(RecentCard card) {
     if (device != null) AppStore.addRecent(device.getOriginUuid(), card.pkg, card.name);
     currentAppPkg = card.pkg;
+    lastForegroundTaskId = card.taskId;
     if (clientController != null) clientController.launcherCurrentPkg = card.pkg;
-    bumpRecentCard(card.pkg, card.name);
+    LauncherRecentStore.bumpTask(recentCards, card);
+    if (recentAdapter != null) recentAdapter.notifyDataSetChanged();
     if (streamConnected && sessionUuid != null && Client.getDevice(sessionUuid) != null) {
-      switchSessionAppWhenReady(card.pkg, false);
+      if (card.taskId > 0) switchSessionTaskWhenReady(card);
+      else switchSessionAppWhenReady(card.pkg, false);
     } else {
       pendingOpenPkg = card.pkg;
       showSplashFor(card.pkg, card.name);
@@ -1878,7 +1898,11 @@ public class RemoteLauncherActivity extends LcActivity {
           out = scaled;
         } else raw.recycle();
         final Bitmap store = out;
-        if (store != null) snapshots.put(pkg, store);
+        if (store != null) {
+          snapshots.put(pkg, store);
+          String sk = bestCardSnapKeyForPkg(pkg);
+          if (sk != null) snapshots.put(sk, store);
+        }
         runOnUiThread(() -> { if (onDone != null) onDone.run(); });
       }, mainHandler);
     } catch (Throwable ignored) {
@@ -1886,10 +1910,30 @@ public class RemoteLauncherActivity extends LcActivity {
     }
   }
 
+  private String bestCardSnapKeyForPkg(String pkg) {
+    RecentCard best = null;
+    synchronized (recentCards) {
+      for (RecentCard c : recentCards) {
+        if (!pkg.equals(c.pkg)) continue;
+        if (lastForegroundTaskId > 0 && c.taskId == lastForegroundTaskId) { best = c; break; }
+        if (best == null || c.lastOpenAt > best.lastOpenAt) best = c;
+      }
+    }
+    return best != null ? best.snapKey() : null;
+  }
+
+  private int samePkgCount(String pkg) {
+    int n = 0;
+    synchronized (recentCards) { for (RecentCard c : recentCards) if (pkg.equals(c.pkg)) n++; }
+    return n;
+  }
+
   private void dismissRecentCardAt(int pos, RecentCard card) {
     if (pos < 0 || pos >= recentCards.size()) return;
     recentCards.remove(pos);
-    snapshots.remove(card.pkg);
+    snapshots.remove(card.snapKey());
+    boolean pkgStillInList = samePkgCount(card.pkg) > 0;
+    if (!pkgStillInList) snapshots.remove(card.pkg);
     recentAdapter.notifyItemRemoved(pos);
     recentAdapter.notifyItemRangeChanged(pos, recentCards.size());
     if (recentCards.isEmpty()) {
@@ -1898,7 +1942,10 @@ public class RemoteLauncherActivity extends LcActivity {
     } else {
       b.recentList.postDelayed(() -> centerNearestRecentCard(true), 200L);
     }
-    if (card.pkg.equals(currentAppPkg)) beforeRecents = S_DESKTOP;
+    if (card.pkg.equals(currentAppPkg) && (card.taskId <= 0 || card.taskId == lastForegroundTaskId || !pkgStillInList)) {
+      beforeRecents = S_DESKTOP;
+      if (card.taskId == lastForegroundTaskId) lastForegroundTaskId = -1;
+    }
     List<String> tokens = new ArrayList<>();
     tokens.add(card.taskId + ":" + card.pkg);
     LauncherBridge.removeTasks(device, tokens, null);
@@ -2663,7 +2710,7 @@ public class RemoteLauncherActivity extends LcActivity {
     if (b != null) { rebuildFilteredApps(); touchBarKeepAwake(); }
     mainHandler.removeCallbacks(memRefreshTask);
     if (uiState == S_RECENTS) mainHandler.postDelayed(memRefreshTask, 400L);
-    try { ScreenOnManager.start(ScreenOnManager.MODE_FULL); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+    try { ScreenOnManager.start(this, ScreenOnManager.MODE_FULL); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
   }
 
   @Override
@@ -2672,7 +2719,7 @@ public class RemoteLauncherActivity extends LcActivity {
     mainHandler.removeCallbacks(deviceStatusTask);
     barDimmer.cancel();
     mainHandler.removeCallbacks(memRefreshTask);
-    try { ScreenOnManager.release(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+    try { ScreenOnManager.release(this); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     super.onPause();
   }
 
@@ -3051,9 +3098,18 @@ public class RemoteLauncherActivity extends LcActivity {
       RecentCard card = recentCards.get(position);
       styleRecentCardContent(holder.row, false);
       holder.row.cardTitle.setText(card.name);
+      String sub = card.subtitleText(samePkgCount(card.pkg));
+      if (sub.isEmpty()) holder.row.cardSubtitle.setVisibility(View.GONE);
+      else {
+        holder.row.cardSubtitle.setText(sub);
+        holder.row.cardSubtitle.setTextSize(10.5f);
+        holder.row.cardSubtitle.setBackground(UiTheme.round(UiTheme.surface(holder.row.getRoot().getContext()), UiTheme.dp(RemoteLauncherActivity.this, 9f)));
+        holder.row.cardSubtitle.setVisibility(View.VISIBLE);
+      }
       top.saymzx.easycontrol.app.helper.LauncherMemStats.bindBadge(holder.row.cardMemText, device.getOriginUuid(), card.pkg, false);
       bindTinyCardIcon(holder.row.cardIcon, holder.row.cardIconLetter, holder.row.cardIconBg, card.pkg, card.name);
-      Bitmap snap = snapshots.get(card.pkg);
+      Bitmap snap = snapshots.get(card.snapKey());
+      if (snap == null && card.taskId <= 0) snap = snapshots.get(card.pkg);
       if (snap != null && !snap.isRecycled()) {
         holder.row.cardSnapshot.setVisibility(View.VISIBLE);
         holder.row.cardSnapshot.setImageBitmap(snap);

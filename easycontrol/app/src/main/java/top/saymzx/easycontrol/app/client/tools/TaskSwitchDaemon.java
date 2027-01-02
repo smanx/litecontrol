@@ -24,7 +24,11 @@ public final class TaskSwitchDaemon {
 
   private static final class Req {
     final String pkg; final int dispId; final SwitchCallback cb; final long enqueueAt; final boolean verifyOnly;
-    Req(String p, int d, SwitchCallback c, boolean v) { pkg = p; dispId = d; cb = c; enqueueAt = System.currentTimeMillis(); verifyOnly = v; }
+    final int taskId; final boolean byTask;
+    Req(String p, int d, SwitchCallback c, boolean v) { this(p, d, c, v, -1, false); }
+    Req(String p, int d, SwitchCallback c, boolean v, int tid, boolean byT) {
+      pkg = p; dispId = d; cb = c; enqueueAt = System.currentTimeMillis(); verifyOnly = v; taskId = tid; byTask = byT;
+    }
   }
 
   private final Device device;
@@ -60,6 +64,25 @@ public final class TaskSwitchDaemon {
     }
     if (queue.size() >= 16) { postResult(cb, false); return; }
     queue.offer(new Req(pkg, dispId, cb, false));
+  }
+
+  // 按 taskId 精确提前台指定任务（多任务卡片点击），不做 START_APP 冷启动兜底
+  public void requestTask(int taskId, int dispId, SwitchCallback cb) {
+    if (taskId <= 0 || stopped) { postResult(cb, false); return; }
+    ensureWorker();
+    for (Req pending : new java.util.ArrayList<>(queue)) {
+      if (!pending.verifyOnly && pending.dispId == dispId) queue.remove(pending);
+    }
+    if (queue.size() >= 16) { postResult(cb, false); return; }
+    queue.offer(new Req("", dispId, cb, false, taskId, true));
+  }
+
+  // 仅查询目标 display 当前栈顶任务是否为指定 taskId
+  public void queryTopTask(int taskId, int dispId, SwitchCallback cb) {
+    if (taskId <= 0 || stopped) { postResult(cb, false); return; }
+    ensureWorker();
+    if (queue.size() >= 16) { postResult(cb, false); return; }
+    queue.offer(new Req("", dispId, cb, true, taskId, true));
   }
 
   // 仅查询目标 display 当前栈顶是否为 pkg，不移动任务也不挤占待执行的切换请求
@@ -143,14 +166,16 @@ public final class TaskSwitchDaemon {
         Req r = queue.poll(2, TimeUnit.SECONDS);
         if (r == null) continue;
         long t0 = System.currentTimeMillis();
-        String line = (r.verifyOnly ? "Q " : "") + r.pkg + " " + r.dispId + "\n";
+        String line;
+        if (r.byTask) line = (r.verifyOnly ? "QT " : "T ") + r.taskId + " " + r.dispId + "\n";
+        else line = (r.verifyOnly ? "Q " : "") + r.pkg + " " + r.dispId + "\n";
         sh.write(ByteBuffer.wrap(line.getBytes(StandardCharsets.UTF_8)));
         String resp = lineReader.readLine(sh, 2500L); // 非交互流纯输出，正常 10~50ms 内返回 OK / PART / NO
         long rtt = System.currentTimeMillis() - t0;
         // 移动类请求：OK 或 PART 都说明 moveTaskToFront 已执行，绝不触发 START_APP 冷启动；查询类仅 OK 为匹配
         boolean ok = r.verifyOnly ? "OK".equals(resp) : ("OK".equals(resp) || "PART".equals(resp));
         if (!r.verifyOnly) {
-          top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_launcher", "fast task switch " + r.pkg + " vd=" + r.dispId + " -> " + resp + " rtt=" + rtt + "ms");
+          top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_launcher", "fast task switch " + (r.byTask ? "taskId=" + r.taskId : r.pkg) + " vd=" + r.dispId + " -> " + resp + " rtt=" + rtt + "ms");
         }
         postResult(r.cb, ok);
       }

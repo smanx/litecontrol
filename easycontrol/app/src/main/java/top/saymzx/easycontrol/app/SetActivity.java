@@ -441,9 +441,9 @@ public class SetActivity extends top.saymzx.easycontrol.app.ui.LcActivity {
     refreshHudPreview();
     UiSections.addSection(container, hud, R.drawable.ui_ic_chart, getString(R.string.set_hud_title));
 
-    // ===== 本机屏幕常亮：三种模式合并为一张分组卡片（模式之间细分割线分隔，开关与同模式超时输入成组） =====
-    int[] modes = {0, 1, 2};
-    int[] modeNames = {R.string.set_screen_on_full, R.string.set_screen_on_small, R.string.set_screen_on_mini};
+    // ===== 本机屏幕常亮：全屏投屏与悬浮小窗合并为一张分组卡片 =====
+    int[] modes = {0, 1};
+    int[] modeNames = {R.string.set_screen_on_full, R.string.set_screen_on_small};
     UiCardGroup screenOnCard = new UiCardGroup(this);
     for (int i = 0; i < modes.length; i++) {
       final int mode = modes[i];

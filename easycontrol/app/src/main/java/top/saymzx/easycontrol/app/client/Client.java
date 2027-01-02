@@ -643,6 +643,76 @@ public class Client {
     }, "lc-launcher-switch-ready").start();
   }
 
+  // 按多任务卡片的 taskId 精确切换任务：直接 moveTaskToFront(taskId)，绝不因同包已有前台任务而误判成功
+  public static void switchTaskWhenReady(String uuid, int taskId, String pkg, long maxWaitMs,
+                                         MyInterface.MyFunctionBoolean onDoneUi) {
+    if (uuid == null || taskId <= 0) {
+      switchAppWhenReady(uuid, pkg, maxWaitMs, null, onDoneUi);
+      return;
+    }
+    final String fPkg = pkg != null ? pkg : "";
+    new Thread(() -> {
+      long deadline = System.currentTimeMillis() + maxWaitMs;
+      while (System.currentTimeMillis() < deadline) {
+        Client client = allClient.get(uuid);
+        if (client != null && client.isClosed) {
+          if (onDoneUi != null) AppData.uiHandler.post(() -> onDoneUi.run(false));
+          return;
+        }
+        boolean streamCtlReady = client != null && client.device != null && client.device.launcherHosted
+          && client.clientStream != null && client.clientStream.getScrcpyStream() != null;
+        if (client != null && (client.clientPlayer != null || streamCtlReady)) {
+          switchTaskToFront(client, uuid, taskId, fPkg, onDoneUi);
+          return;
+        }
+        try { Thread.sleep(250L); } catch (InterruptedException e) { return; }
+      }
+      if (onDoneUi != null) AppData.uiHandler.post(() -> onDoneUi.run(false));
+    }, "lc-launcher-switch-task").start();
+  }
+
+  private static void switchTaskToFront(Client client, String uuid, int taskId, String pkg,
+                                        MyInterface.MyFunctionBoolean onDoneUi) {
+    if (client == null || client.clientController == null || client.isClosed) {
+      postSwitchDone(client, 0L, onDoneUi, false);
+      return;
+    }
+    client.currentApp = pkg;
+    final long seq = client.switchSeq.incrementAndGet();
+    final top.saymzx.easycontrol.app.client.tools.ClientController cc = client.clientController;
+    int vdId = -1;
+    try { vdId = cc.getTargetImeDisplayId(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+    if (vdId <= 0 && client.clientStream != null && client.clientStream.getScrcpyStream() != null) {
+      try { vdId = client.clientStream.getScrcpyStream().residentVdDisplayId; } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+    }
+    final int finalVdId = vdId;
+    client.getTaskSwitchDaemon().requestTask(taskId, finalVdId, moved -> {
+      if (client.isClosed) return;
+      if (moved) {
+        new Thread(() -> {
+          boolean topOk = finalVdId > 0 ? waitDaemonTaskTop(client, taskId, finalVdId, 900L) : true;
+          postSwitchDone(client, seq, onDoneUi, topOk);
+        }, "lc-launcher-confirm-task").start();
+      } else {
+        // 指定 taskId 已不在虚拟屏上（被系统回收）：退回包名切换兜底
+        switchApp(uuid, pkg, onDoneUi);
+      }
+    });
+  }
+
+  private static boolean waitDaemonTaskTop(Client client, int taskId, int vdId, long timeoutMs) {
+    long deadline = System.currentTimeMillis() + timeoutMs;
+    while (System.currentTimeMillis() < deadline && !client.isClosed) {
+      final java.util.concurrent.atomic.AtomicBoolean matched = new java.util.concurrent.atomic.AtomicBoolean(false);
+      final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+      client.getTaskSwitchDaemon().queryTopTask(taskId, vdId, ok -> { matched.set(ok); latch.countDown(); });
+      try { latch.await(350L, java.util.concurrent.TimeUnit.MILLISECONDS); } catch (InterruptedException e) { return false; }
+      if (matched.get()) return true;
+      try { Thread.sleep(200L); } catch (InterruptedException e) { return false; }
+    }
+    return false;
+  }
+
   public static Device getDevice(String uuid) {
     Client client = allClient.get(uuid);
     if (client == null) return null;

@@ -21,7 +21,6 @@
   <string name="set_screen_on_title">本机屏幕常亮</string>
   <string name="set_screen_on_full">全屏投屏</string>
   <string name="set_screen_on_small">悬浮小窗</string>
-  <string name="set_screen_on_mini">悬浮按钮</string>
   <string name="set_screen_on_timeout">无操作超时（秒）</string>
   <string name="set_screen_on_timeout_hint">秒后自动锁屏</string>
   <string name="set_backup_title">设备列表</string>

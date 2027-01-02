@@ -21,7 +21,6 @@
   <string name="set_screen_on_title">Keep screen on</string>
   <string name="set_screen_on_full">Fullscreen casting</string>
   <string name="set_screen_on_small">Floating window</string>
-  <string name="set_screen_on_mini">Floating button</string>
   <string name="set_screen_on_timeout">Idle timeout (seconds)</string>
   <string name="set_screen_on_timeout_hint">Lock screen after idle</string>
   <string name="set_backup_title">Device List</string>

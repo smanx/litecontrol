@@ -72,7 +72,14 @@ public final class LauncherBridge {
   public static final class TaskItem {
     public int taskId;
     public String pkg;
-    public TaskItem(int taskId, String pkg) { this.taskId = taskId; this.pkg = pkg; }
+    public String activityClass = "";
+    public String label = "";
+    public TaskItem(int taskId, String pkg) { this(taskId, pkg, "", ""); }
+    public TaskItem(int taskId, String pkg, String activityClass, String label) {
+      this.taskId = taskId; this.pkg = pkg;
+      this.activityClass = activityClass != null ? activityClass : "";
+      this.label = label != null ? label : "";
+    }
   }
 
   public interface AppsCallback { void onResult(List<AppItem> apps); }
@@ -529,7 +536,11 @@ public final class LauncherBridge {
           if (parts.length < 3) continue;
           int id = Integer.parseInt(parts[1].trim());
           String pkg = parts[2].trim();
-          if (id > 0 && !pkg.isEmpty()) list.add(new TaskItem(id, pkg));
+          if (id > 0 && !pkg.isEmpty()) {
+            String actCls = parts.length >= 4 ? parts[3].trim() : "";
+            String lbl = parts.length >= 5 ? parts[4].trim() : "";
+            list.add(new TaskItem(id, pkg, actCls, lbl));
+          }
         }
       } catch (Throwable ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
       final List<TaskItem> result = list;

@@ -32,11 +32,11 @@ public final class Setting {
     sharedPreferences.edit().putBoolean("autoRotate", value).apply();
   }
 
-  // ===== 本机屏幕常亮策略：三种投屏视图各自配置（0=全屏 1=悬浮小窗 2=悬浮按钮）=====
+  // ===== 本机屏幕常亮策略：全屏投屏(0)与悬浮小窗(1)各自配置 =====
   // 是否常亮：true=一直亮；false=无操作超过超时时间后允许系统锁屏
   public boolean getScreenOn(int mode) {
     // 全屏投屏（mode=0）默认一直亮屏，避免默认 300s WakeLock 到期触发息屏锁屏进而把全屏自动挂起成小窗；
-    // 用户在全局设置里手动关闭该开关后仍按超时秒数自动锁屏。小窗/Mini 默认不变。
+    // 用户在全局设置里手动关闭该开关后仍按超时秒数自动锁屏。悬浮小窗默认关闭常亮（300 秒超时）。
     return sharedPreferences.getBoolean("screenOn_" + mode, mode == 0);
   }
 
