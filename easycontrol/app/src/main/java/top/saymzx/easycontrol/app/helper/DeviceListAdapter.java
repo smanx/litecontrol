@@ -399,7 +399,13 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
     loading.show();
     final Device dev = device;
     new Thread(() -> {
-      String idleKey = top.saymzx.easycontrol.app.scrcpy.VdHolderManager.findIdleHolderKey(dev);
+      // 按目标分辨率/PPI 挑空闲驻留屏：优先可原地改尺寸的桌面屏，改不了时优先尺寸+PPI 完全匹配的屏
+      android.util.DisplayMetrics dm = PublicTools.getScreenSize();
+      boolean custom = dev.customResolutionOnConnect && dev.customResolutionWidth > 0 && dev.customResolutionHeight > 0;
+      int targetW = custom ? dev.customResolutionWidth : dm.widthPixels;
+      int targetH = custom ? dev.customResolutionHeight : dm.heightPixels;
+      int targetDpi = dev.ppi > 0 ? dev.ppi : dm.densityDpi;
+      String idleKey = top.saymzx.easycontrol.app.scrcpy.VdHolderManager.findIdleHolderKey(dev, targetW, targetH, targetDpi);
       AppData.uiHandler.post(() -> {
         try { loading.dismiss(); } catch (Exception ignored) { }
         if (activity.isFinishing() || (android.os.Build.VERSION.SDK_INT >= 17 && activity.isDestroyed())) return;

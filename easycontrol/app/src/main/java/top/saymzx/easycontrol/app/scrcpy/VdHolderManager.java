@@ -72,58 +72,91 @@ public final class VdHolderManager {
     return ids;
   }
 
-  /**
-   * 查找一块当前没有被任何投屏流镜像的轻控 holder 驻留扩展屏，返回其 holderKey（display 名 lc: 后的部分）。
-   * 优先返回桌面投屏驻留屏，其次任意其它类型的空闲 holder 驻留屏；没有空闲或查询失败返回 null。
-   * 需在后台线程调用。
-   */
-  public static String findIdleHolderKey(Device device) {
+  /** 一块当前空闲的 holder 驻留扩展屏信息（名称/尺寸/DPI 来自 mBaseDisplayInfo 基准，不含 wm 覆盖）。 */
+  public static final class ResidentVd {
+    public final String key;
+    public final int displayId, w, h, dpi;
+    ResidentVd(String key, int displayId, int w, int h, int dpi) {
+      this.key = key; this.displayId = displayId; this.w = w; this.h = h; this.dpi = dpi;
+    }
+    public boolean matches(int reqW, int reqH, int reqDpi) {
+      return reqW > 0 && reqH > 0 && w == reqW && h == reqH && (reqDpi <= 0 || dpi == reqDpi);
+    }
+  }
+
+  /** 查询所有未被任何投屏流镜像的轻控 holder 驻留扩展屏（桌面投屏专用屏排在最前）。需在后台线程调用。 */
+  public static List<ResidentVd> queryIdleResidentVds(Device device) {
     Adb adb = null;
     try {
       adb = openAdb(device);
-      String out = adb.runAdbCmd("echo __D__; dumpsys display; echo __P__; ps -A -o PID,ARGS");
-      if (out == null) return null;
-      String dPart, pPart;
-      int di = out.indexOf("__D__"), pi = out.indexOf("__P__");
-      if (di < 0 || pi < 0 || pi <= di) return null;
-      dPart = out.substring(di, pi);
-      pPart = out.substring(pi);
-
-      Set<Integer> busyIds = new HashSet<>(queryLocalMirroredDisplayIds(device));
-      for (String l : pPart.split("\\r?\\n")) {
-        if (!(l.contains("com.genymobile.scrcpy.Server") || l.contains("ScrcpyLauncher")) || l.contains("CleanUp")) continue;
-        java.util.regex.Matcher m = Pattern.compile("display_id=(\\d+)").matcher(l);
-        if (m.find()) busyIds.add(Integer.parseInt(m.group(1)));
-      }
-
-      String desktopIdle = null;
-      String otherIdle = null;
-      for (String raw : dPart.split("\\r?\\n")) {
-        String s = raw.trim();
-        if (!s.contains("mBaseDisplayInfo=DisplayInfo{")) continue;
-        try {
-          java.util.regex.Matcher nm = Pattern.compile("DisplayInfo\\{\"([^\"]*)\"").matcher(s);
-          String name = nm.find() ? nm.group(1) : "";
-          if (name == null || !name.startsWith(VD_NAME_PREFIX) || name.length() <= VD_NAME_PREFIX.length()) continue;
-          java.util.regex.Matcher idm = Pattern.compile("displayId (\\d+)").matcher(s);
-          if (!idm.find()) continue;
-          int id = Integer.parseInt(idm.group(1));
-          if (id <= 0 || busyIds.contains(id)) continue;
-          String key = name.substring(VD_NAME_PREFIX.length());
-          if (key.startsWith(LAUNCHER_VD_KEY)) {
-            if (desktopIdle == null) desktopIdle = key;
-          } else if (otherIdle == null) {
-            otherIdle = key;
-          }
-        } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
-      }
-      return desktopIdle != null ? desktopIdle : otherIdle;
+      return queryIdleResidentVds(adb, device);
     } catch (Exception ignored) {
       top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored);
-      return null;
+      return new ArrayList<>();
     } finally {
       if (adb != null) try { adb.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     }
+  }
+
+  private static List<ResidentVd> queryIdleResidentVds(Adb adb, Device device) throws Exception {
+    List<ResidentVd> out = new ArrayList<>();
+    String outStr = adb.runAdbCmd("echo __D__; dumpsys display; echo __P__; ps -A -o PID,ARGS");
+    if (outStr == null) return out;
+    int di = outStr.indexOf("__D__"), pi = outStr.indexOf("__P__");
+    if (di < 0 || pi < 0 || pi <= di) return out;
+    String dPart = outStr.substring(di, pi), pPart = outStr.substring(pi);
+
+    Set<Integer> busyIds = new HashSet<>(queryLocalMirroredDisplayIds(device));
+    for (String l : pPart.split("\\r?\\n")) {
+      if (!(l.contains("com.genymobile.scrcpy.Server") || l.contains("ScrcpyLauncher")) || l.contains("CleanUp")) continue;
+      java.util.regex.Matcher m = Pattern.compile("display_id=(\\d+)").matcher(l);
+      if (m.find()) busyIds.add(Integer.parseInt(m.group(1)));
+    }
+
+    List<ResidentVd> desktops = new ArrayList<>(), others = new ArrayList<>();
+    for (String raw : dPart.split("\\r?\\n")) {
+      String s = raw.trim();
+      if (!s.contains("mBaseDisplayInfo=DisplayInfo{")) continue;
+      try {
+        java.util.regex.Matcher nm = Pattern.compile("DisplayInfo\\{\"([^\"]*)\"").matcher(s);
+        String name = nm.find() ? nm.group(1) : "";
+        if (name == null || !name.startsWith(VD_NAME_PREFIX) || name.length() <= VD_NAME_PREFIX.length()) continue;
+        java.util.regex.Matcher idm = Pattern.compile("displayId (\\d+)").matcher(s);
+        if (!idm.find()) continue;
+        int id = Integer.parseInt(idm.group(1));
+        if (id <= 0 || busyIds.contains(id)) continue;
+        java.util.regex.Matcher sm = Pattern.compile("\\breal (\\d+) x (\\d+)\\b").matcher(s);
+        java.util.regex.Matcher dm = Pattern.compile("\\bdensity (\\d+)\\b").matcher(s);
+        int w = sm.find() ? Integer.parseInt(sm.group(1)) : 0;
+        int h = Integer.parseInt(sm.group(2));
+        int dpi = dm.find() ? Integer.parseInt(dm.group(1)) : 0;
+        String key = name.substring(VD_NAME_PREFIX.length());
+        ResidentVd info = new ResidentVd(key, id, w, h, dpi);
+        if (key.startsWith(LAUNCHER_VD_KEY)) desktops.add(info);
+        else others.add(info);
+      } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+    }
+    out.addAll(desktops);
+    out.addAll(others);
+    return out;
+  }
+
+  /**
+   * 查找一块可复用的空闲 holder 驻留扩展屏，返回其 holderKey（display 名 lc: 后的部分）。
+   * 优先桌面投屏专用屏（可原地 resize 到目标分辨率/PPI），其次分辨率与 PPI 完全匹配的空闲屏，
+   * 再次任意其它空闲屏（供后续原地 resize）；没有空闲或查询失败返回 null。需在后台线程调用。
+   */
+  public static String findIdleHolderKey(Device device) {
+    return findIdleHolderKey(device, 0, 0, 0);
+  }
+
+  public static String findIdleHolderKey(Device device, int reqW, int reqH, int reqDpi) {
+    List<ResidentVd> idle = queryIdleResidentVds(device);
+    for (ResidentVd v : idle) if (v.key.startsWith(LAUNCHER_VD_KEY)) return v.key;
+    if (reqW > 0 && reqH > 0) {
+      for (ResidentVd v : idle) if (v.matches(reqW, reqH, reqDpi)) return v.key;
+    }
+    return idle.isEmpty() ? null : idle.get(0).key;
   }
 
   private static String pkgTag(String pkg) {
@@ -293,7 +326,9 @@ public final class VdHolderManager {
               if (resizeInPlace) {
                 // 已存在的驻留屏直接原地调整：请求 holder 调用 VirtualDisplay.resize(w,h,dpi)，不销毁虚拟屏、不退回主屏。
                 adb.runAdbCmd("echo " + idleTimeoutMillis + " > " + sf + ".cfg");
-                // 清掉该显示历史上可能残留的 wm density override，否则会盖住基准密度导致 DPI/缩放调节不生效
+                // 清掉该显示历史上残留的 wm size/density override：应用退出后系统或 compat 模式可能留下覆盖尺寸，
+                // 不先 reset 就会盖住 VirtualDisplay.resize 的新尺寸/密度，导致桌面投屏点开 APP 分辨率既非配置也非本机。
+                try { adb.runAdbCmd("wm size reset -d " + vdId); } catch (Exception ignored) { }
                 try { adb.runAdbCmd("wm density reset -d " + vdId); } catch (Exception ignored) { }
                 boolean ok = (ow == reqW && oh == reqH && odpi == reqDpi);
                 if (!ok) {
@@ -319,10 +354,23 @@ public final class VdHolderManager {
                   top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_stream", "reuse resident vd (in-place): pkg=" + pkg + " vdId=" + vdId + " pid=" + pid);
                   return vdId;
                 }
-                // 旧版本 holder 不支持原地 resize 或本次请求超时：清理该 holder 后走下方新建流程
-                top.saymzx.easycontrol.app.helper.AppLog.w("Easycontrol_stream", "resident vd in-place resize timeout, recreate holder: " + pkg);
-                stopHolderProcesses(adb, pkg, pid);
-                adb.runAdbCmd("rm -f " + sf + " " + sf + ".active " + sf + ".cfg");
+                // 原地改分辨率失败/超时：先看有没有分辨率+PPI 完全对得上的空闲驻留屏，有就直接复用
+                Integer exact = findExactMatchIdleVd(adb, device, reqW, reqH, reqDpi, vdId);
+                if (exact != null) {
+                  top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_stream",
+                    "reuse exact-match resident vd: vdId=" + exact + " target=" + reqW + "x" + reqH + "/" + reqDpi);
+                  return exact;
+                }
+                // 既改不了也没有完全匹配的空闲屏：新建一块独立扩展屏，不误杀旧应用驻留屏上的任务
+                top.saymzx.easycontrol.app.helper.AppLog.w("Easycontrol_stream",
+                  "resident vd in-place resize failed and no exact match, create new vd: " + pkg);
+                if (!pkg.startsWith(LAUNCHER_VD_KEY)) {
+                  pkg = LAUNCHER_VD_KEY + "_" + Long.toHexString(System.nanoTime());
+                  sf = stateFile(pkg);
+                } else {
+                  stopHolderProcesses(adb, pkg, pid);
+                  adb.runAdbCmd("rm -f " + sf + " " + sf + ".active " + sf + ".cfg");
+                }
               } else if (ow == reqW && oh == reqH && odpi == reqDpi) {
                 adb.runAdbCmd("echo " + idleTimeoutMillis + " > " + sf + ".cfg");
                 top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_stream", "reuse resident vd: pkg=" + pkg + " vdId=" + vdId + " pid=" + pid);
@@ -394,6 +442,16 @@ public final class VdHolderManager {
     } finally {
       try { adb.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     }
+  }
+
+  /** 查找分辨率与 PPI 完全匹配目标的其它空闲驻留屏（排除当前这块），用于原地 resize 失败时复用。 */
+  private static Integer findExactMatchIdleVd(Adb adb, Device device, int reqW, int reqH, int reqDpi, int excludeVdId) {
+    try {
+      for (ResidentVd v : queryIdleResidentVds(adb, device)) {
+        if (v.displayId != excludeVdId && v.matches(reqW, reqH, reqDpi)) return v.displayId;
+      }
+    } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+    return null;
   }
 
   // 杀掉匹配该包名的所有 holder 进程（先 TERM 优雅释放虚拟屏，超时再 KILL）
@@ -509,6 +567,53 @@ public final class VdHolderManager {
       }
       stopHolderProcesses(adb, pkg, extraPid);
       adb.runAdbCmd("rm -f " + sf + " " + sf + ".active " + sf + ".cfg " + logFile(pkg));
+    } finally {
+      try { adb.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+    }
+  }
+
+  /** 一键释放该设备全部轻控驻留虚拟屏（应用退回主屏继续运行，不 force-stop），返回释放的屏数量。 */
+  public static int releaseAllResidentDisplays(Device device) throws Exception {
+    Adb adb = openAdb(device);
+    try {
+      Set<String> keys = new HashSet<>();
+      Set<String> pids = new HashSet<>();
+      String out = adb.runAdbCmd("for f in /data/local/tmp/lc_vd_*.state; do [ -f \"$f\" ] || continue; "
+        + "set -- $(cat \"$f\" 2>/dev/null); if [ -n \"$6\" ]; then echo \"KEY:$6\"; "
+        + "if [ -n \"$1\" ] && [ -d \"/proc/$1\" ]; then echo \"PID:$1\"; fi; fi; done");
+      if (out != null) {
+        for (String line : out.split("\\r?\\n")) {
+          String s = line.trim();
+          if (s.startsWith("KEY:")) {
+            String n = s.substring(4);
+            if (n.startsWith(VD_NAME_PREFIX) && n.length() > VD_NAME_PREFIX.length()) {
+              keys.add(n.substring(VD_NAME_PREFIX.length()));
+            }
+          } else if (s.startsWith("PID:")) {
+            String pid = s.substring(4);
+            if (pid.matches("\\d+")) pids.add(pid);
+          }
+        }
+      }
+      if (!pids.isEmpty()) {
+        StringBuilder term = new StringBuilder();
+        for (String pid : pids) term.append("kill ").append(pid).append("; ");
+        adb.runAdbCmd(term.toString());
+        Thread.sleep(2000L);
+        StringBuilder kill9 = new StringBuilder();
+        for (String pid : pids) {
+          kill9.append("[ -d /proc/").append(pid).append(" ] && kill -9 ").append(pid).append("; ");
+        }
+        adb.runAdbCmd(kill9.toString());
+      }
+      StringBuilder rm = new StringBuilder("rm -f");
+      for (String key : keys) {
+        String sf = stateFile(key);
+        rm.append(" ").append(sf).append(" ").append(sf).append(".active ")
+          .append(sf).append(".cfg ").append(logFile(key));
+      }
+      adb.runAdbCmd(rm.toString());
+      return keys.size();
     } finally {
       try { adb.close(); } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     }

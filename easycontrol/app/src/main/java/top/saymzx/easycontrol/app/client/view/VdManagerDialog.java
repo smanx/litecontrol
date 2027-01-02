@@ -24,6 +24,7 @@ import top.saymzx.easycontrol.app.helper.AppLog;
 import top.saymzx.easycontrol.app.helper.LauncherBridge;
 import top.saymzx.easycontrol.app.scrcpy.VdHolderManager;
 import top.saymzx.easycontrol.app.ui.UiBottomSheetDialog;
+import top.saymzx.easycontrol.app.ui.UiMenuRows;
 import top.saymzx.easycontrol.app.ui.UiTheme;
 
 /**
@@ -36,6 +37,7 @@ public final class VdManagerDialog {
   private UiBottomSheetDialog sheet;
   private LinearLayout listContainer;
   private TextView statusTv;
+  private android.widget.ImageView closeAllHeaderBtn;
 
   private VdManagerDialog(Activity activity, Device device) {
     this.activity = activity;
@@ -67,6 +69,18 @@ public final class VdManagerDialog {
     refIv.setBackground(UiTheme.rippleBorderless(UiTheme.color(activity, R.color.ui_ripple_neutral)));
     refIv.setContentDescription(activity.getString(R.string.ui_dinfo_refresh));
     refIv.setOnClickListener(v -> loadVdList());
+
+    // 头部「一键关闭所有扩展屏」危险色紧凑图标按钮：与刷新、关闭弹框一起排在标题栏右侧
+    closeAllHeaderBtn = new android.widget.ImageView(activity);
+    closeAllHeaderBtn.setImageResource(R.drawable.ui_ic_power);
+    closeAllHeaderBtn.setColorFilter(UiTheme.error(activity));
+    int pad = UiTheme.dp(activity, 7f);
+    closeAllHeaderBtn.setPadding(pad, pad, pad, pad);
+    closeAllHeaderBtn.setBackground(UiTheme.rippleBorderless(UiTheme.color(activity, R.color.ui_ripple_neutral)));
+    closeAllHeaderBtn.setContentDescription(activity.getString(R.string.ui_vd_mgr_close_all));
+    closeAllHeaderBtn.setOnClickListener(v -> confirmCloseAllVds());
+    // addHeaderAction 总是插在 × 左侧，先放关闭所有、再放刷新 → 最终顺序 [关闭所有] [刷新] [×]
+    dialog.addHeaderAction(closeAllHeaderBtn);
     dialog.addHeaderAction(refIv);
 
     LinearLayout root = new LinearLayout(activity);
@@ -206,6 +220,12 @@ public final class VdManagerDialog {
   private void renderVdList(List<VdItem> items) {
     if (listContainer == null) return;
     listContainer.removeAllViews();
+    boolean hasResident = false;
+    for (VdItem it : items) if (it.holderPkg != null) { hasResident = true; break; }
+    if (closeAllHeaderBtn != null) {
+      closeAllHeaderBtn.setEnabled(hasResident);
+      closeAllHeaderBtn.setAlpha(hasResident ? 1f : 0.4f);
+    }
     for (VdItem it : items) {
       LinearLayout card = new LinearLayout(activity);
       card.setOrientation(LinearLayout.VERTICAL);
@@ -330,5 +350,94 @@ public final class VdManagerDialog {
       }, "lc-force-close-vd").start();
     });
     cf.show();
+  }
+
+  /** 顶部电源图标点击后提供两个处理选项（不是确认按钮）：①关闭所有 APP 再销毁扩展屏；②销毁扩展屏并把 APP 移到主屏。 */
+  private void confirmCloseAllVds() {
+    if (isClosed() || closeAllHeaderBtn == null || !closeAllHeaderBtn.isEnabled()) return;
+    UiBottomSheetDialog cf = new UiBottomSheetDialog(activity, false)
+      .setTitle(activity.getString(R.string.ui_vd_mgr_close_all_title))
+      .setSubtitle(activity.getString(R.string.ui_vd_mgr_close_all_pick_sub))
+      .setCloseVisible(true);
+    LinearLayout rows = UiMenuRows.container(activity);
+    UiMenuRows.addAction(rows, R.drawable.ui_ic_power, true,
+      activity.getString(R.string.ui_vd_mgr_opt_stop_apps),
+      activity.getString(R.string.ui_vd_mgr_opt_stop_apps_sub),
+      true, false, () -> {
+        try { cf.dismiss(); } catch (Exception ignored) { AppLog.ignored(ignored); }
+        doCloseAllVds(true);
+      });
+    UiMenuRows.addAction(rows, R.drawable.ui_ic_home, true,
+      activity.getString(R.string.ui_vd_mgr_opt_move_main),
+      activity.getString(R.string.ui_vd_mgr_opt_move_main_sub),
+      false, false, () -> {
+        try { cf.dismiss(); } catch (Exception ignored) { AppLog.ignored(ignored); }
+        doCloseAllVds(false);
+      });
+    cf.setContentView(rows);
+    cf.show();
+  }
+
+  private void doCloseAllVds(boolean closeApps) {
+    new Thread(() -> {
+      boolean ok = true;
+      int closed = 0;
+      try {
+        // 先收集各扩展屏上的真实应用任务（后面移回主屏或结束应用都要用）
+        List<LauncherBridge.VdTask> vdTasks = LauncherBridge.listAllVdTaskListSync(device);
+
+        // 先优雅断开本机正在镜像扩展屏的投屏会话，避免 holder 释放后触发自动重连又建出新屏
+        for (String instanceUuid : top.saymzx.easycontrol.app.client.Client.getActiveInstanceUuids()) {
+          Device d = top.saymzx.easycontrol.app.client.Client.getDevice(instanceUuid);
+          if (d == null || !device.getOriginUuid().equals(d.getOriginUuid())) continue;
+          top.saymzx.easycontrol.app.client.tools.ClientController cc =
+            top.saymzx.easycontrol.app.client.Client.getClientController(instanceUuid);
+          if (cc != null && cc.getTargetImeDisplayId() > 0) {
+            top.saymzx.easycontrol.app.client.Client.sendAction(instanceUuid, "close", null, 0);
+          }
+        }
+
+        if (closeApps) {
+          // 选项一：先结束扩展屏上所有真实 APP（桌面 key 是伪包名，只按真实任务包名 force-stop），再销毁扩展屏
+          java.util.Set<String> pkgs = new java.util.LinkedHashSet<>();
+          for (LauncherBridge.VdTask t : vdTasks) {
+            if (t.pkg != null && t.pkg.matches("[a-zA-Z0-9._]+") && !t.pkg.startsWith(VdHolderManager.LAUNCHER_VD_KEY)) {
+              pkgs.add(t.pkg);
+            }
+          }
+          if (!pkgs.isEmpty()) {
+            Adb adb = AdbTools.newAdb(device);
+            try {
+              StringBuilder cmd = new StringBuilder();
+              for (String p : pkgs) cmd.append("am force-stop ").append(p).append("; ");
+              adb.runAdbCmd(cmd.toString());
+            } finally {
+              try { adb.close(); } catch (Exception ignored) { AppLog.ignored(ignored); }
+            }
+          }
+          closed = VdHolderManager.releaseAllResidentDisplays(device);
+        } else {
+          // 选项二：先关闭销毁所有扩展屏，再把 APP 任务显式移到主屏 display 0 提前台继续显示（不杀进程）
+          List<Integer> taskIds = new ArrayList<>();
+          for (LauncherBridge.VdTask t : vdTasks) if (t.taskId > 0) taskIds.add(t.taskId);
+          closed = VdHolderManager.releaseAllResidentDisplays(device);
+          Thread.sleep(400L);
+          LauncherBridge.moveTasksToMainDisplaySync(device, taskIds);
+        }
+      } catch (Exception e) {
+        ok = false;
+        AppLog.ignored(e);
+      }
+      final boolean okF = ok;
+      final int closedF = closed;
+      activity.runOnUiThread(() -> {
+        if (!isClosed()) {
+          Toast.makeText(AppData.applicationContext, okF
+            ? activity.getString(closeApps ? R.string.ui_vd_mgr_close_all_done_fmt : R.string.ui_vd_mgr_move_main_done_fmt, closedF)
+            : activity.getString(R.string.ui_dinfo_fail), Toast.LENGTH_SHORT).show();
+          loadVdList();
+        }
+      });
+    }, "lc-close-all-vds").start();
   }
 }

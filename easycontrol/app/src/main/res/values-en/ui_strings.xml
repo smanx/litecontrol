@@ -424,6 +424,16 @@
   <string name="ui_vd_mgr_name_temp">Temporary display</string>
   <string name="ui_vd_mgr_close_confirm_btn">Close display</string>
   <string name="ui_vd_mgr_use_cast">Start desktop cast</string>
+  <string name="ui_vd_mgr_close_all">Close all virtual displays</string>
+  <string name="ui_vd_mgr_close_all_title">Close all virtual displays</string>
+  <string name="ui_vd_mgr_close_all_pick_sub">Choose how to handle the displays and their apps</string>
+  <string name="ui_vd_mgr_opt_stop_apps">Close all apps and destroy displays</string>
+  <string name="ui_vd_mgr_opt_stop_apps_sub">Force-stop all apps on the virtual displays first, then destroy all displays</string>
+  <string name="ui_vd_mgr_opt_move_main">Destroy displays, move apps to main screen</string>
+  <string name="ui_vd_mgr_opt_move_main_sub">Close all virtual displays and move apps to the main display to keep showing (apps not stopped)</string>
+  <string name="ui_vd_mgr_move_main_done_fmt">Closed %1$d displays; apps moved to main screen</string>
+  <string name="ui_vd_mgr_close_all_done_fmt">Closed %1$d virtual displays</string>
+  <string name="ui_vd_mgr_close_all_none">No resident virtual displays to close</string>
 
   <!-- Log management -->
   <string name="ui_log_section">Logs</string>

@@ -431,6 +431,16 @@
   <string name="ui_vd_mgr_name_temp">临时扩展屏</string>
   <string name="ui_vd_mgr_close_confirm_btn">关闭扩展屏</string>
   <string name="ui_vd_mgr_use_cast">开始桌面投屏</string>
+  <string name="ui_vd_mgr_close_all">一键关闭所有扩展屏</string>
+  <string name="ui_vd_mgr_close_all_title">关闭所有扩展屏</string>
+  <string name="ui_vd_mgr_close_all_pick_sub">请选择扩展屏与屏上应用的处理方式</string>
+  <string name="ui_vd_mgr_opt_stop_apps">关闭所有 APP 并销毁扩展屏</string>
+  <string name="ui_vd_mgr_opt_stop_apps_sub">先关闭扩展屏上的所有 APP，再销毁所有扩展屏</string>
+  <string name="ui_vd_mgr_opt_move_main">销毁扩展屏，APP 移到主屏</string>
+  <string name="ui_vd_mgr_opt_move_main_sub">先关闭所有扩展屏，并把 APP 移动到主屏上显示（不结束应用）</string>
+  <string name="ui_vd_mgr_move_main_done_fmt">已关闭 %1$d 块扩展屏，APP 已移到主屏</string>
+  <string name="ui_vd_mgr_close_all_done_fmt">已关闭 %1$d 块扩展屏</string>
+  <string name="ui_vd_mgr_close_all_none">当前没有需要关闭的驻留扩展屏</string>
 
   <!-- 日志管理系统 -->
   <string name="ui_log_section">日志</string>

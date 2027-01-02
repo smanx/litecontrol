@@ -559,6 +559,49 @@ public final class LauncherBridge {
     return map;
   }
 
+  public static final class VdTask {
+    public final int displayId, taskId;
+    public final String pkg;
+    public VdTask(int displayId, int taskId, String pkg) {
+      this.displayId = displayId; this.taskId = taskId; this.pkg = pkg;
+    }
+  }
+
+  /** 同步拉取所有非 0 扩展屏上的真实应用任务（保留 taskId，含 [dispId, taskId, pkg]），已排除桌面/systemui。 */
+  public static List<VdTask> listAllVdTaskListSync(Device device) {
+    List<VdTask> list = new ArrayList<>();
+    if (device == null) return list;
+    try {
+      for (String raw : requestTasksAll(device)) {
+        String line = raw.trim();
+        if (!line.startsWith("TASK|")) continue;
+        String[] parts = line.split("\\|");
+        if (parts.length < 4) continue;
+        try {
+          int disp = Integer.parseInt(parts[1].trim());
+          int tid = Integer.parseInt(parts[2].trim());
+          String pkg = parts[3].trim();
+          if (disp > 0 && tid > 0 && !pkg.isEmpty()) list.add(new VdTask(disp, tid, pkg));
+        } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+      }
+    } catch (Throwable ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
+    return list;
+  }
+
+  /** 把指定任务 rootTask 显式移到主屏 display 0 并提前台显示（保留应用进程与任务状态），一次性 helper 调用完成。 */
+  public static void moveTasksToMainDisplaySync(Device device, List<Integer> taskIds) throws Exception {
+    if (device == null || taskIds == null || taskIds.isEmpty()) return;
+    StringBuilder ids = new StringBuilder();
+    for (Integer id : taskIds) {
+      if (id == null || id <= 0) continue;
+      if (ids.length() > 0) ids.append(' ');
+      ids.append(id);
+    }
+    if (ids.length() == 0) return;
+    List<String> out = runOneShot(device, "move_main", ids.toString());
+    top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_launcher", "moveTasksToMainDisplay count=" + taskIds.size() + " res=" + out);
+  }
+
   /** tokens 元素格式 taskId:pkg（taskId=-1 时 helper 直接按包名 force-stop）。 */
   public static void removeTasks(Device device, List<String> tokens, Runnable onDone) {
     if (tokens == null || tokens.isEmpty()) {

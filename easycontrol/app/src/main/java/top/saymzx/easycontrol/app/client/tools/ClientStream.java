@@ -308,10 +308,12 @@ public class ClientStream {
           final int vdId = scrcpyStream.residentVdDisplayId;
           new Thread(() -> {
             try {
+              // 先清掉历史 size/density 覆盖，否则旧 Override 会盖住本次原地 resize 的目标尺寸/密度
+              runShell("wm size reset -d " + vdId);
+              runShell("wm density reset -d " + vdId);
               String ds = runShell("wm density -d " + vdId);
               int dpi = 240;
               if (ds != null) {
-                // 只取基准(Physical)密度；Override 可能是历史残留值，会被 resize 清掉或覆盖
                 java.util.regex.Matcher m = java.util.regex.Pattern.compile("Physical density:\\s*(\\d+)").matcher(ds);
                 while (m.find()) dpi = Integer.parseInt(m.group(1));
               }

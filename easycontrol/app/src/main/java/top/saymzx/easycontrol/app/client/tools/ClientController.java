@@ -531,10 +531,13 @@ public class ClientController implements SurfaceHolder.Callback {
     bgHandler.postDelayed(() -> {
       if (closed || seq != consoleDensitySeq) return;
       try {
-        // 该虚拟屏若曾被 wm density 设置过 override 密度，会覆盖 holders 原地 resize 的基准密度，
-        // 表现为画布显示缩放不生效；先清掉 override，让 VirtualDisplay.resize 的新基准密度真正生效。
+        // 该虚拟屏若曾被 wm size/density 设置过 override，会覆盖 holders 原地 resize 的尺寸/密度，
+        // 表现为画布缩放不生效或点开 APP 分辨率不对；先清掉 override，让 VirtualDisplay.resize 的新基准尺寸/密度真正生效。
         try {
-          if (clientStream != null) clientStream.runShell("wm density reset -d " + vdId);
+          if (clientStream != null) {
+            clientStream.runShell("wm size reset -d " + vdId);
+            clientStream.runShell("wm density reset -d " + vdId);
+          }
         } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
         top.saymzx.easycontrol.app.scrcpy.VdHolderManager.writeResizeRequest(clientStream.getAdb(), vdId, w, h, dpi);
       } catch (Exception e) {

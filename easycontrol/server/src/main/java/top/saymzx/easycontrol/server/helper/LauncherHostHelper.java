@@ -62,6 +62,8 @@ public final class LauncherHostHelper {
         // front <outFile> <pkg> [displayId]：把指定包在本会话 VD 上的后台存活任务整体 moveTaskToFront 提前台（不重启不杀进程）
         int disp = args.length >= 4 ? Integer.parseInt(args[3]) : -1;
         frontTask(outFile, args[2], disp);
+      } else if ("move_main".equals(mode) && args.length >= 3) {
+        moveTasksToMainDisplay(outFile, args, 2);
       }
     } catch (Throwable t) {
       try { writeLines(outFile, Collections.singletonList("ERR|" + safeErr(t))); } catch (Throwable ignored) {}
@@ -438,6 +440,45 @@ public final class LauncherHostHelper {
       if (best == null || m.getParameterTypes().length > best.getParameterTypes().length) best = m;
     }
     return best;
+  }
+
+  // move_main <outFile> <taskId1> <taskId2> ...：把指定 rootTask 移到主屏 display 0 并提前台（不杀进程不重建任务）
+  private static void moveTasksToMainDisplay(String outFile, String[] args, int fromIdx) throws Exception {
+    Object proxy = null;
+    try { proxy = activityTaskProxy(); } catch (Throwable ignored) {}
+    Method moveDispM = null;
+    if (proxy != null) {
+      try { moveDispM = proxy.getClass().getMethod("moveRootTaskToDisplay", int.class, int.class); } catch (Throwable ignored) {}
+    }
+    Method frontM = findMoveFrontMethod(proxy);
+    List<String> out = new ArrayList<>();
+    for (int i = fromIdx; i < args.length; i++) {
+      int taskId;
+      try { taskId = Integer.parseInt(args[i]); } catch (Throwable ignored) { continue; }
+      if (taskId <= 0) continue;
+      boolean ok = false;
+      if (proxy != null && moveDispM != null) {
+        try { moveDispM.invoke(proxy, taskId, 0); ok = true; } catch (Throwable ignored) {}
+      }
+      if (ok && frontM != null) {
+        try {
+          Class<?>[] types = frontM.getParameterTypes();
+          Object[] vals = new Object[types.length];
+          int intCount = 0;
+          for (int k = 0; k < types.length; k++) {
+            if (types[k] == int.class || types[k] == Integer.class) vals[k] = (intCount++ == 0) ? taskId : 0;
+            else if (types[k] == boolean.class || types[k] == Boolean.class) vals[k] = false;
+            else if ("android.os.Bundle".equals(types[k].getName()))
+              vals[k] = Class.forName("android.os.Bundle").getConstructor().newInstance();
+            else if (types[k] == String.class) vals[k] = "com.android.shell";
+            else vals[k] = null;
+          }
+          frontM.invoke(proxy, vals);
+        } catch (Throwable ignored) {}
+      }
+      out.add("MOVE|" + taskId + "|" + (ok ? "1" : "0"));
+    }
+    writeLines(outFile, out);
   }
 
   private static void frontTask(String outFile, String pkg, int displayId) throws Exception {
