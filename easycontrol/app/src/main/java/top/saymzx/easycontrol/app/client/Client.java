@@ -339,15 +339,18 @@ public class Client {
           }
         }
         int targetLong = Math.max(targetW, targetH);
-        // 最大大小可能进一步压低实际编码码流分辨率（与 ScrcpyStream 的 max_size 计算保持一致）
-        int streamCap = device.maxSize;
-        if (!isMirror && hasCustomResolution && streamCap != 0) {
-          streamCap = Math.max(streamCap, Math.max(device.customResolutionWidth, device.customResolutionHeight));
-        }
+        // 最大大小（max_size）统一限制编码画面长边（与 ScrcpyStream 的 max_size 计算保持一致，拖拽自适应除外）
+        int streamCap = (!isMirror && device.dragResize) ? 0 : device.maxSize;
         int streamLong = streamCap > 0 ? Math.min(streamCap, targetLong) : targetLong;
         if (decoderMax > 0 && streamLong > decoderMax) {
-          // 超过本机解码能力：直接使用当前设备支持的最大边长，按原屏幕比例等比降低
-          int[] reduced = scaleResolution(targetW, targetH, decoderMax);
+          // 超过本机解码能力：按编码画面比例与最大边长等比降低
+          int baseW = targetW, baseH = targetH;
+          if (streamCap > 0 && targetLong > streamCap) {
+            double sc = (double) streamCap / targetLong;
+            baseW = Math.max(2, (int) Math.round(targetW * sc));
+            baseH = Math.max(2, (int) Math.round(targetH * sc));
+          }
+          int[] reduced = scaleResolution(baseW, baseH, decoderMax);
           effectiveMaxSize = Math.max(reduced[0], reduced[1]);
           final int shownMax = effectiveMaxSize;
           AppData.uiHandler.post(() -> {

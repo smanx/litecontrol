@@ -152,22 +152,16 @@ public class ScrcpyStream {
       }
     }
 
-    // 2. 计算 max_size（长边）。
-    //    自定义分辨率/PPI 配置只对空扩展屏、单应用投屏（虚拟屏）生效，镜像投屏忽略该配置。
-    //    maxSize == 0 表示“跟随分辨率”：直接传 max_size=0 给 scrcpy（不缩放，视频尺寸等于捕获分辨率），
-    //    单应用投屏时即等于虚拟屏分辨率，镜像时等于被控端主屏分辨率。
-    //    非 0 时：若虚拟屏启用了自定义分辨率，max_size 不得小于其长边，
-    //    否则 scrcpy 会按 max_size 把视频（及虚拟屏输出）缩小，导致自定义分辨率不生效。
+    // 2. 计算 max_size（编码视频长边上限）。
+    //    镜像与桌面/扩展屏投屏统一受「最大大小」maxSize 约束：max_size 只缩放编码输出画面，
+    //    驻留虚拟屏（display_id 镜像）自身的分辨率与 PPI 保持不变。
+    //    maxSize == 0 表示“跟随分辨率”：直接传 max_size=0 给 scrcpy（不缩放，视频尺寸等于捕获分辨率）。
     String singleApp = device.startApp == null ? "" : device.startApp;
     boolean hasCustomResolution = device.customResolutionOnConnect
       && device.customResolutionWidth > 0 && device.customResolutionHeight > 0;
     int maxSize = device.maxSize;
-    if (!isMirror && hasCustomResolution && maxSize != 0) {
-      maxSize = Math.max(maxSize, Math.max(device.customResolutionWidth, device.customResolutionHeight));
-    }
-    // 镜像/虚拟屏目标分辨率超过本机解码上限时，Client 层预检已按解码器最大边长等比降低，
-    // 并通过 maxSizeOverride 传入有效 max_size（自动降分辨率，仅简单提示，不再弹框）；
-    // 自定义分辨率/PPI 不参与镜像投屏。
+    // 目标分辨率超过本机解码上限时，Client 层预检已按解码器最大边长等比降低，
+    // 并通过 maxSizeOverride 传入有效 max_size（自动降分辨率，仅简单提示，不再弹框）。
     if (maxSizeOverride != null) maxSize = maxSizeOverride;
     // 拖拽自适应：视频尺寸须等于虚拟屏尺寸（1:1），max_size 必须为 0，否则 resize 后画面被 clamp
     if (device.dragResize && !isMirror) maxSize = 0;
