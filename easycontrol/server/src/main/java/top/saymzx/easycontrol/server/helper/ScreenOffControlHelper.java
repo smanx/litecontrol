@@ -87,6 +87,23 @@ public final class ScreenOffControlHelper {
             panelOffApplied = true;
           }
         }
+        // 关键：目标可能连接前已自然休眠（Dozing/Asleep）。PowerManager.userActivity 在 Dozing 下不会唤醒设备，
+        // 而 ColorOS 在非交互态会丢弃注入到虚拟屏的所有触摸事件（页面看起来正常但完全点不动）。
+        // 因此 off 模式下若发现设备非交互，先正规 wakeUp 进入 Awake（保持输入可用），再关掉物理面板背光，
+        // 实现“屏不亮但触控可用”；后续每轮仍刷 userActivity 并持续压住物理面板 powerMode=Off，
+        // 避免刚唤醒后 DisplayPowerController 的亮屏过渡把面板重新点亮。
+        if ("off".equals(mode)) {
+          if (!self.isInteractiveNow()) {
+            self.wakeUpNow();
+            long waitStart = System.currentTimeMillis();
+            while (!self.isInteractiveNow() && System.currentTimeMillis() - waitStart < 800L) {
+              try { Thread.sleep(60L); } catch (InterruptedException ignored) { break; }
+            }
+            try { Thread.sleep(300L); } catch (InterruptedException ignored) {}
+          }
+          self.setPanelPower(false);
+          panelOffApplied = true;
+        }
         self.userActivity0();
       } catch (Throwable ignored) {
       }
