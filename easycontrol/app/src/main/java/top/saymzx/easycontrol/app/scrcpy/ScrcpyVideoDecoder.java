@@ -61,21 +61,20 @@ public class ScrcpyVideoDecoder {
   // 非低延迟/普通解码器同样限制在途帧数：5 帧上限 + 250ms 超时兜底，正常过载严格守住 5 帧上限，极端异常也能放行防死锁
   private static final int IN_FLIGHT_NORMAL = 5;
   private static final long IN_FLIGHT_NORMAL_TIMEOUT_NS = 250_000_000L;
-  // 音画同步阈值（以当前音频播放位置时钟为基准）：画面落后超过 28ms 则丢帧不送显；提前超过 5ms 则按精确时刻定时送显
+  // 音画同步阈值（以当前音频播放位置时钟为基准）：画面落后超过 28ms 则丢帧不送显；
+  // 提前量超过 25ms 且解码器支持可靠时间戳送显（非老式 OMX）时才定时送显，窗口上限 60ms
   private static final long LATE_DROP_THRESHOLD_US = 28_000L;
-  private static final long EARLY_SCHEDULE_MIN_US = 5_000L;
-  private static final long MAX_SCHEDULE_AHEAD_US = 50_000L;
+  private static final long EARLY_SCHEDULE_MIN_US = 25_000L;
+  private static final long MAX_SCHEDULE_AHEAD_US = 60_000L;
   private int maxInFlightFrames = IN_FLIGHT_NORMAL;
   private long inFlightTimeoutNs = IN_FLIGHT_NORMAL_TIMEOUT_NS;
   private int inFlightFrames = 0;
-  // queueInputBuffer 的本机时间戳 -> 远端原始视频 PTS（用于出队时对齐音频时钟）：无装箱环形缓冲
-  private static final int PTS_RING_CAP = 128;
-  private final long[] ptsRingKey = new long[PTS_RING_CAP];
-  private final long[] ptsRingVal = new long[PTS_RING_CAP];
-  private final boolean[] ptsRingUsed = new boolean[PTS_RING_CAP];
-  private int ptsRingNext = 0, ptsRingCount = 0;
+  // queueInputBuffer 的本机时间戳 -> 远端原始视频 PTS：FIFO 队列（无 B 帧时输出顺序与输入一致），O(1) 取队头
+  private static final int PTS_QUEUE_CAP = 256;
+  private final java.util.ArrayDeque<long[]> ptsQueue = new java.util.ArrayDeque<>();
   private final Object ptsRingLock = new Object();
   // 解码耗时采样环形缓冲：queuePts -> 入队时刻(nanoTime)
+  private static final int PTS_RING_CAP = 128;
   private final long[] decRingKey = new long[PTS_RING_CAP];
   private final long[] decRingVal = new long[PTS_RING_CAP];
   private final boolean[] decRingUsed = new boolean[PTS_RING_CAP];
@@ -84,31 +83,34 @@ public class ScrcpyVideoDecoder {
 
   private void putPtsPair(long key, long val) {
     synchronized (ptsRingLock) {
-      if (ptsRingCount > 96) clearPtsPairsLocked();
-      int idx = ptsRingNext;
-      if (!ptsRingUsed[idx]) ptsRingCount++;
-      ptsRingKey[idx] = key; ptsRingVal[idx] = val; ptsRingUsed[idx] = true;
-      ptsRingNext = (idx + 1) % PTS_RING_CAP;
+      // 满时只淘汰最老的一条映射，绝不整表清空导致在途解码帧丢失远端 PTS
+      while (ptsQueue.size() >= PTS_QUEUE_CAP) ptsQueue.pollFirst();
+      ptsQueue.offerLast(new long[]{key, val});
     }
   }
 
   private long removePtsPair(long key) {
     synchronized (ptsRingLock) {
-      for (int i = 0; i < PTS_RING_CAP; i++) {
-        if (ptsRingUsed[i] && ptsRingKey[i] == key) {
-          ptsRingUsed[i] = false; ptsRingCount--;
-          return ptsRingVal[i];
+      if (ptsQueue.isEmpty()) return Long.MIN_VALUE;
+      long[] head = ptsQueue.peekFirst();
+      if (head[0] == key) {
+        ptsQueue.pollFirst();
+        return head[1];
+      }
+      // 兜底：个别解码器偶发乱序输出时按键查找移除
+      java.util.Iterator<long[]> it = ptsQueue.iterator();
+      while (it.hasNext()) {
+        long[] e = it.next();
+        if (e[0] == key) {
+          it.remove();
+          return e[1];
         }
       }
+      return Long.MIN_VALUE;
     }
-    return Long.MIN_VALUE;
   }
 
-  private void clearPtsPairs() { synchronized (ptsRingLock) { clearPtsPairsLocked(); } }
-  private void clearPtsPairsLocked() {
-    java.util.Arrays.fill(ptsRingUsed, false);
-    ptsRingNext = 0; ptsRingCount = 0;
-  }
+  private void clearPtsPairs() { synchronized (ptsRingLock) { ptsQueue.clear(); } }
 
   private void putDecStart(long key, long val) {
     synchronized (decRingLock) {
@@ -140,11 +142,15 @@ public class ScrcpyVideoDecoder {
 
   public interface AudioClock {
     long getAudioPtsUs();
+    long getRawAudioPtsUs();
+    default void onOutputFrame(long videoPtsUs, long rawAudioPtsUs) {}
+    default void onPresentedFrame(long presentationDiffUs) {}
   }
   private volatile AudioClock audioClock;
-  // 防黑屏护栏：每次解码器/Surface 重建后首帧必须立即送显；音画同步连续丢帧最多 3 帧
+  // 防黑屏护栏：每次解码器/Surface 重建后首帧必须立即送显（稳态丢帧不设次数上限，避免回跳旧帧顿挫）
   private volatile boolean hasRenderedSinceReset = false;
-  private int consecutiveAvDropCount = 0;
+  // 老式 OMX 解码器对 renderTimestampNs 支持不可靠，直接即时渲染；非 OMX 才走定时送显
+  private volatile boolean supportsRenderTimestamp = false;
 
   public void setAudioClock(AudioClock clock) {
     this.audioClock = clock;
@@ -224,39 +230,47 @@ public class ScrcpyVideoDecoder {
           return;
         }
       }
-      // 最低延迟渲染 + 音画同步调度：落后声音的帧直接丢弃不送显，提前的帧按目标时刻提交给 SurfaceFlinger
+      // 最低延迟渲染 + 音画同步调度：落后声音的帧直接丢弃不送显；提前较多且支持时间戳的解码器定时送显
       boolean rendered = false;
       try {
         lastOutputNs = System.nanoTime();
         long remotePtsUs = removePtsPair(info.presentationTimeUs);
         boolean dropped = false;
-        boolean allowAvDrop = hasRenderedSinceReset && consecutiveAvDropCount < 3;
+        boolean wasRenderedBefore = hasRenderedSinceReset;
         boolean scheduled = false;
         long renderTsNs = 0;
-        if (remotePtsUs != Long.MIN_VALUE && AppData.setting != null && AppData.setting.getAvSyncEnabled()) {
-          AudioClock clock = audioClock;
-          long audioPtsUs = clock != null ? clock.getAudioPtsUs() : Long.MIN_VALUE;
+        long presentDiffUs = Long.MIN_VALUE;
+        AudioClock clock = audioClock;
+        if (remotePtsUs != Long.MIN_VALUE && AppData.setting != null && AppData.setting.getAvSyncEnabled() && clock != null) {
+          long rawAudioPtsUs = clock.getRawAudioPtsUs();
+          clock.onOutputFrame(remotePtsUs, rawAudioPtsUs);
+          long audioPtsUs = clock.getAudioPtsUs();
           if (audioPtsUs != Long.MIN_VALUE) {
             long diffUs = remotePtsUs - audioPtsUs;
             stats.setLastAvDiffUs(diffUs);
-            if (diffUs < -LATE_DROP_THRESHOLD_US && allowAvDrop) {
-              // 在解码输出端丢帧（而非输入压缩包端丢帧）：参考帧运动补偿已由解码器完成，丢显示不破坏参考链、不花屏
+            if (diffUs < -LATE_DROP_THRESHOLD_US && wasRenderedBefore) {
+              // 在解码输出端丢帧（参考帧已由解码器完成解码，丢显示不破坏参考链、不花屏）；
+              // 不设连续丢帧次数上限，持续落后时平滑快进而不是「丢3帧看1帧旧画面」回跳
               codec.releaseOutputBuffer(outIndex, false);
               dropped = true;
-              consecutiveAvDropCount++;
               stats.addDroppedFrame();
-            } else if (diffUs > EARLY_SCHEDULE_MIN_US) {
+            } else if (diffUs > EARLY_SCHEDULE_MIN_US && supportsRenderTimestamp) {
               long aheadUs = Math.min(diffUs, MAX_SCHEDULE_AHEAD_US);
-              renderTsNs = System.nanoTime() + aheadUs * 1000L;
+              long nowNs = System.nanoTime();
+              renderTsNs = nowNs + aheadUs * 1000L;
               scheduled = true;
+              long audioAtPresentUs = audioPtsUs + Math.max(0L, (renderTsNs - nowNs) / 1000L);
+              presentDiffUs = remotePtsUs - audioAtPresentUs;
+            } else {
+              presentDiffUs = diffUs;
             }
           }
         }
         if (!dropped) {
-          consecutiveAvDropCount = 0;
           hasRenderedSinceReset = true;
           if (scheduled) codec.releaseOutputBuffer(outIndex, renderTsNs);
           else codec.releaseOutputBuffer(outIndex, true);
+          if (wasRenderedBefore && presentDiffUs != Long.MIN_VALUE && clock != null) clock.onPresentedFrame(presentDiffUs);
           rendered = true;
         }
       } catch (IllegalStateException ignored) {
@@ -394,7 +408,7 @@ public class ScrcpyVideoDecoder {
         decodec = built.decoder;
         waitingForKeyFrame = true;
         hasRenderedSinceReset = false;
-        consecutiveAvDropCount = 0;
+        supportsRenderTimestamp = actualName != null && !actualName.startsWith("OMX.");
         try {
           // 关键顺序：先赋值 decodec 再在锁内调用 start()，杜绝 start() 触发的初始 onInputBufferAvailable
           // 因 codec != decodec 被丢弃（丢弃后 MediaCodec 不重发会导致 inputQueue 永久为空、解码卡死）。
@@ -582,7 +596,6 @@ public class ScrcpyVideoDecoder {
   public synchronized void onSurfaceDestroyed() {
     waitingForKeyFrame = true;
     hasRenderedSinceReset = false;
-    consecutiveAvDropCount = 0;
     MediaCodec old;
     synchronized (lock) {
       old = decodec;

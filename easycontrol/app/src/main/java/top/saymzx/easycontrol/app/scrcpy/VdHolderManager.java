@@ -143,8 +143,8 @@ public final class VdHolderManager {
 
   /**
    * 查找一块可复用的空闲 holder 驻留扩展屏，返回其 holderKey（display 名 lc: 后的部分）。
-   * 优先桌面投屏专用屏（可原地 resize 到目标分辨率/PPI），其次分辨率与 PPI 完全匹配的空闲屏，
-   * 再次任意其它空闲屏（供后续原地 resize）；没有空闲或查询失败返回 null。需在后台线程调用。
+   * 指定目标尺寸/PPI 时只复用宽、高、PPI 完全匹配的空闲屏；不一致的直接跳过（不原地改尺寸），
+   * 没有匹配的返回 null 由调用方新建扩展屏。需在后台线程调用。
    */
   public static String findIdleHolderKey(Device device) {
     return findIdleHolderKey(device, 0, 0, 0);
@@ -152,9 +152,9 @@ public final class VdHolderManager {
 
   public static String findIdleHolderKey(Device device, int reqW, int reqH, int reqDpi) {
     List<ResidentVd> idle = queryIdleResidentVds(device);
-    for (ResidentVd v : idle) if (v.key.startsWith(LAUNCHER_VD_KEY)) return v.key;
     if (reqW > 0 && reqH > 0) {
       for (ResidentVd v : idle) if (v.matches(reqW, reqH, reqDpi)) return v.key;
+      return null;
     }
     return idle.isEmpty() ? null : idle.get(0).key;
   }

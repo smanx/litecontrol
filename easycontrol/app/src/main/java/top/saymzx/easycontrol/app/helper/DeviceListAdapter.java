@@ -399,7 +399,7 @@ public class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Vi
     loading.show();
     final Device dev = device;
     new Thread(() -> {
-      // 按目标分辨率/PPI 挑空闲驻留屏：优先可原地改尺寸的桌面屏，改不了时优先尺寸+PPI 完全匹配的屏
+      // 按目标分辨率/PPI 挑空闲驻留屏：只复用宽、高、PPI 完全匹配的屏，不一致直接跳过（不原地 resize）
       android.util.DisplayMetrics dm = PublicTools.getScreenSize();
       boolean custom = dev.customResolutionOnConnect && dev.customResolutionWidth > 0 && dev.customResolutionHeight > 0;
       int targetW = custom ? dev.customResolutionWidth : dm.widthPixels;

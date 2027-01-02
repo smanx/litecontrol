@@ -343,8 +343,8 @@
 
 
 
-  <string name="set_av_sync">Sync video to audio</string>
-  <string name="set_av_sync_detail">Aligns video with audio playback: late frames are skipped and early frames are timed to the audio clock to prevent lip-sync drift and lag buildup</string>
+  <string name="set_av_sync">AV sync enhancement (Beta)</string>
+  <string name="set_av_sync_detail">Aligns video with audio playback: late frames are skipped and early frames are timed to the audio clock to prevent lip-sync drift and lag buildup. This feature is still in Beta; please turn it off if it causes adverse effects</string>
   <string name="ui_launcher_vd_dialog_title">Cannot open this app</string>
   <string name="ui_launcher_vd_dialog_msg_version">Target device does not support the current casting method</string>
   <string name="ui_launcher_vd_dialog_msg_fail">Target device does not support the current casting method</string>

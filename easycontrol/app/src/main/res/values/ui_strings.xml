@@ -350,8 +350,8 @@
   <!-- 音画同步设置 -->
 
 
-  <string name="set_av_sync">画面跟随声音</string>
-  <string name="set_av_sync_detail">以声音播放进度为准自动对齐画面：落后就丢帧追上，提前则按节奏送显，消除音画不同步和延迟越积越多</string>
+  <string name="set_av_sync">音画同步增强（Beta）</string>
+  <string name="set_av_sync_detail">以声音播放进度为准自动对齐画面：落后就丢帧追上，提前则按节奏送显，消除音画不同步和延迟越积越多。该功能仍在 Beta 阶段，如起到反效果请关闭该功能</string>
   <string name="ui_launcher_vd_dialog_title">无法打开该应用</string>
   <string name="ui_launcher_vd_dialog_msg_version">目标设备不支持当前投屏方案</string>
   <string name="ui_launcher_vd_dialog_msg_fail">目标设备不支持当前投屏方案</string>

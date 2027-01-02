@@ -31,11 +31,15 @@ public class ScrcpyAudioDecoder {
   private volatile boolean codecFailed = false;
   private byte[] pcmCopyBuf = new byte[32 * 1024]; // 编码回调单线程复用，避免每个输出包 new byte[]
   private final LinkedBlockingQueue<Integer> inputQueue = new LinkedBlockingQueue<>();
-  // 音频主时钟：以最近写入的 PCM 块末尾远端 PTS 为锚点，按 AudioTrack 已播放采样帧数回推扬声器当前播放时刻。
-  // 每块用自身真实 pts 重算锚点，因此中途丢弃旧 PCM 包不会造成时间轴累积漂移。
+  // 音频主时钟：记录最近写入 AudioTrack 的各 PCM 段（起始远端 PTS + 写入帧区间），按播放头所在段内插。
+  // 相比「用最新写入块末尾 PTS 减全部未播帧数」，中途丢弃旧 PCM 包时不会把 PTS 跳跃摊到仍在缓冲里的旧声音上。
+  private static final int CLOCK_SEG_CAP = 64;
   private final Object clockLock = new Object();
-  private long lastEndPtsUs = Long.MIN_VALUE;
-  private long lastEndPlayFrame = 0;
+  private final long[] segStartPts = new long[CLOCK_SEG_CAP];
+  private final long[] segStartFrame = new long[CLOCK_SEG_CAP];
+  private final long[] segEndFrame = new long[CLOCK_SEG_CAP];
+  private int segWriteIdx = 0;
+  private int segCount = 0;
   private long totalFramesWritten = 0;
   private long playbackHeadLast = 0;
   private long playbackHeadPlayedBase = 0;
@@ -214,43 +218,64 @@ public class ScrcpyAudioDecoder {
     } catch (Exception ignored) { top.saymzx.easycontrol.app.helper.AppLog.ignored(ignored); }
     if (writtenTotal > 0) {
       long frames = writtenTotal / 4; // 48kHz 立体声 16bit = 4 字节/帧
-      long endPts = ptsUs + (frames * 1_000_000L) / SAMPLE_RATE;
       synchronized (clockLock) {
+        segStartPts[segWriteIdx] = ptsUs;
+        segStartFrame[segWriteIdx] = totalFramesWritten;
         totalFramesWritten += frames;
-        lastEndPtsUs = endPts;
-        lastEndPlayFrame = totalFramesWritten;
+        segEndFrame[segWriteIdx] = totalFramesWritten;
+        segWriteIdx = (segWriteIdx + 1) % CLOCK_SEG_CAP;
+        if (segCount < CLOCK_SEG_CAP) segCount++;
       }
     }
   }
 
   /**
    * 估算此刻扬声器正在播放的远端音频时间戳（us）；音频尚未开始播放或不可用时返回 Long.MIN_VALUE。
-   * 供视频解码输出回调做音画同步对齐使用（非阻塞，仅做算术运算）。
+   * 供视频解码输出回调做音画同步对齐使用（非阻塞，仅做小段扫描与算术运算）。
    */
   public long getCurrentAudioPtsUs() {
     synchronized (clockLock) {
-      if (lastEndPtsUs == Long.MIN_VALUE) return Long.MIN_VALUE;
+      if (segCount == 0) return Long.MIN_VALUE;
       long raw;
       try {
         raw = audioTrack.getPlaybackHeadPosition() & 0xFFFFFFFFL;
       } catch (Exception e) {
-        return lastEndPtsUs;
+        int newestIdx = (segWriteIdx - 1 + CLOCK_SEG_CAP) % CLOCK_SEG_CAP;
+        return segEndPts(newestIdx);
       }
       if (!playbackHeadInit) {
         playbackHeadInit = true;
         playbackHeadLast = raw;
       } else {
         long delta = (raw - playbackHeadLast) & 0xFFFFFFFFL;
-        // 正常 100ms 查询间隔下 delta 仅几千帧；异常跳变（如音轨内部重置）不当作真实播放进度
+        // 正常查询间隔下 delta 仅几千帧；异常跳变（如音轨内部重置）不当作真实播放进度
         if (delta < SAMPLE_RATE * 5L) playbackHeadPlayedBase += delta;
         playbackHeadLast = raw;
       }
-      long unplayedFrames = lastEndPlayFrame - playbackHeadPlayedBase;
-      long pts = lastEndPtsUs - (unplayedFrames * 1_000_000L) / SAMPLE_RATE;
-      // 音频欠载（缓冲播空）时最多向前外推 20ms，避免音轨停止推进或异常推进把视频时钟无限往前拉
-      if (pts > lastEndPtsUs + 20_000L) pts = lastEndPtsUs + 20_000L;
-      return pts;
+      long played = playbackHeadPlayedBase;
+      // 找到播放头当前所在的 PCM 段，用该段自身的真实远端 PTS 内插，不受中途丢包 PTS 断档影响
+      for (int i = 0; i < segCount; i++) {
+        int idx = (segWriteIdx - 1 - i + CLOCK_SEG_CAP) % CLOCK_SEG_CAP;
+        if (played >= segStartFrame[idx] && played < segEndFrame[idx]) {
+          long intoFrames = played - segStartFrame[idx];
+          return segStartPts[idx] + (intoFrames * 1_000_000L) / SAMPLE_RATE;
+        }
+      }
+      int newest = (segWriteIdx - 1 + CLOCK_SEG_CAP) % CLOCK_SEG_CAP;
+      long newestEndPts = segEndPts(newest);
+      if (played >= segEndFrame[newest]) {
+        // 音频欠载（缓冲播空）时最多向前外推 20ms，避免音轨停止推进或异常推进把视频时钟无限往前拉
+        long overFrames = played - segEndFrame[newest];
+        long pts = newestEndPts + (overFrames * 1_000_000L) / SAMPLE_RATE;
+        return Math.min(pts, newestEndPts + 20_000L);
+      }
+      int oldest = (segWriteIdx - segCount + CLOCK_SEG_CAP) % CLOCK_SEG_CAP;
+      return segStartPts[oldest];
     }
+  }
+
+  private long segEndPts(int idx) {
+    return segStartPts[idx] + ((segEndFrame[idx] - segStartFrame[idx]) * 1_000_000L) / SAMPLE_RATE;
   }
 
   public boolean isRaw() {

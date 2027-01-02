@@ -50,14 +50,19 @@ public class ScrcpyPlayer {
   private final java.util.concurrent.atomic.AtomicLong videoRenderedFrames = new java.util.concurrent.atomic.AtomicLong();
   private volatile long bitrateLastTime = 0;
   private volatile double lastMbps = 0;
-  // 会话级音画时钟固定偏差校准：部分 ROM（如 ColorOS raw 采集 AudioRecord 时间戳）音频 PTS 比视频固定快数百毫秒，
-  // 该偏差不是真实播放滞后；用起播样本均值校准一次后锁定，避免把固定偏差误判成视频落后导致持续丢帧/重置风暴。
+  // 会话级音画时钟偏差校准：先用「解码输出帧远端 PTS vs 扬声器正在播放 PTS」在低抖动窗口粗校准固定时钟偏差，
+  // 再用已送显帧的计划时刻残余偏差做小幅度慢速微调（限幅在粗校准值 ±60ms 内），不再用网络刚到包 PTS 一次性锁死。
   private volatile long latestVideoPtsUs = Long.MIN_VALUE;
   private volatile long audioClockBiasUs = 0L;
   private final Object audioBiasLock = new Object();
-  private long biasSampleSumUs = 0L;
-  private int biasSampleCount = 0;
-  private volatile boolean audioBiasLocked = false;
+  private static final int BIAS_WIN = 24;
+  private final long[] biasCoarseRing = new long[BIAS_WIN];
+  private int biasCoarseHead = 0, biasCoarseCount = 0;
+  private volatile boolean biasCoarseDone = false;
+  private long baseCalibratedBiasUs = 0L;
+  private final long[] biasFineRing = new long[BIAS_WIN];
+  private int biasFineHead = 0, biasFineCount = 0;
+  private long lastBiasAdjustMs = 0L;
   private final long playerStartMs = System.currentTimeMillis();
   private final Thread controlThread;
   private Thread videoThread;
@@ -92,11 +97,9 @@ public class ScrcpyPlayer {
   // 音频编码模式（AAC/OPUS）：单帧槽位丢弃积压只留最新（每帧独立可解码，丢弃无害）。
   private final Object audioLock = new Object();
   private ScrcpyProtocol.Frame latestAudioFrame = null;
-  // 音频 raw 模式：低延迟 FIFO。上游 BufferStream.source 是无界队列，网络灌入速度常快于
-  // AudioTrack 实时播放速度，若按序不丢弃，积压会持续累积、延迟越来越大。
-  // 策略：队列只保留最近 ~42ms（2 包 × 21ms），满时丢弃最老的帧，使接收线程能全速排空上游积压，
-  // 把音频延迟钳制在上限。丢弃旧 PCM 可能有极轻微咔哒，但保证延迟始终最低且稳定。
-  private static final int RAW_AUDIO_QUEUE_CAPACITY = 2;
+  // 音频 raw 模式：低延迟 FIFO。保留 3 包（约 64ms）作为抗网络抖动余量，兼顾低延迟与减少频繁丢 PCM
+  // 导致的声音跳变/咔哒及音画时钟拉扯。
+  private static final int RAW_AUDIO_QUEUE_CAPACITY = 3;
   private final java.util.concurrent.ArrayBlockingQueue<ScrcpyProtocol.Frame> rawAudioQueue =
     new java.util.concurrent.ArrayBlockingQueue<>(RAW_AUDIO_QUEUE_CAPACITY);
 
@@ -236,7 +239,18 @@ public class ScrcpyPlayer {
       }
       audioDecoder = tmpAudio;
       // 音画同步：视频解码器输出时读取扬声器当前播放的远端音频 PTS 做对齐（无音频时返回 MIN_VALUE 自动走即时渲染）
-      videoDecoder.setAudioClock(this::getCalibratedAudioPtsUs);
+      videoDecoder.setAudioClock(new ScrcpyVideoDecoder.AudioClock() {
+        @Override public long getAudioPtsUs() { return getCalibratedAudioPtsUs(); }
+        @Override public long getRawAudioPtsUs() {
+          return audioDecoder != null ? audioDecoder.getCurrentAudioPtsUs() : Long.MIN_VALUE;
+        }
+        @Override public void onOutputFrame(long videoPtsUs, long rawAudioPtsUs) {
+          calibrateBiasFromOutput(videoPtsUs, rawAudioPtsUs);
+        }
+        @Override public void onPresentedFrame(long presentationDiffUs) {
+          fineTuneBias(presentationDiffUs);
+        }
+      });
       top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_stream", "video transport="
         + (stream.videoStream instanceof SocketByteStream ? "directTcp" : "adbTunnel")
         + " audioCodecId=" + stream.audioCodecId + " withAudio=" + withAudio);
@@ -281,29 +295,85 @@ public class ScrcpyPlayer {
   // 普通 25~300ms 偏差由解码输出端按音频时钟平滑丢帧/定时送显吸收，画面不冻结且零花屏。
   private static final long AV_INPUT_LAG_TRIGGER_US = 300_000L;
 
-  /** 返回扣除会话固定时钟偏差后的音频时钟（供音视频对齐使用，样本攒够或校准窗口结束后锁定偏差）。 */
+  /** 返回扣除会话固定时钟偏差后的音频时钟（供音视频对齐使用）。 */
   private long getCalibratedAudioPtsUs() {
     if (audioDecoder == null) return Long.MIN_VALUE;
     long rawAudio = audioDecoder.getCurrentAudioPtsUs();
-    if (rawAudio == Long.MIN_VALUE) return Long.MIN_VALUE;
+    return rawAudio == Long.MIN_VALUE ? Long.MIN_VALUE : rawAudio - audioClockBiasUs;
+  }
+
+  /** 粗校准：用解码器实际输出的视频帧 PTS 对比扬声器当前播放 PTS，仅在本地无网络积压且样本足够集中时锁定。 */
+  private void calibrateBiasFromOutput(long videoPtsUs, long rawAudioPtsUs) {
+    if (biasCoarseDone || rawAudioPtsUs == Long.MIN_VALUE || videoPtsUs == Long.MIN_VALUE) return;
+    long nowMs = System.currentTimeMillis();
+    if (nowMs - playerStartMs < 400L) return; // 跳过起播 400ms 音频缓冲填充瞬态
+    if (stream.videoStream != null && stream.videoStream.getSize() > 64 * 1024) return; // 本地积压时测到的是滞后而非时钟偏差
+    long diff = rawAudioPtsUs - videoPtsUs;
+    if (diff <= -2_000_000L || diff >= 2_000_000L) return;
     synchronized (audioBiasLock) {
-      long vPts = latestVideoPtsUs;
-      if (!audioBiasLocked) {
-        if (vPts != Long.MIN_VALUE) {
-          long diff = rawAudio - vPts;
-          if (diff > -2_000_000L && diff < 2_000_000L) {
-            biasSampleSumUs += diff;
-            biasSampleCount++;
-            audioClockBiasUs = biasSampleSumUs / biasSampleCount;
-          }
-        }
-        if (biasSampleCount >= 30 || System.currentTimeMillis() - playerStartMs > 2500L) {
-          audioBiasLocked = true;
-          top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_perf", "AV clock bias calibrated: " + (audioClockBiasUs / 1000.0) + "ms");
-        }
+      if (biasCoarseDone) return;
+      biasCoarseRing[biasCoarseHead] = diff;
+      biasCoarseHead = (biasCoarseHead + 1) % BIAS_WIN;
+      if (biasCoarseCount < BIAS_WIN) biasCoarseCount++;
+      if (biasCoarseCount < BIAS_WIN) return;
+      long sum = 0L;
+      for (int i = 0; i < BIAS_WIN; i++) sum += biasCoarseRing[i];
+      long mean = sum / BIAS_WIN;
+      long absDevSum = 0L;
+      for (int i = 0; i < BIAS_WIN; i++) absDevSum += Math.abs(biasCoarseRing[i] - mean);
+      long meanAbsDev = absDevSum / BIAS_WIN;
+      if (meanAbsDev <= 8_000L) {
+        audioClockBiasUs = mean;
+        baseCalibratedBiasUs = mean;
+        biasCoarseDone = true;
+        lastBiasAdjustMs = nowMs;
+        top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_perf", "AV clock bias calibrated from output: " + (mean / 1000.0) + "ms");
+      } else if (nowMs - playerStartMs > 8000L) {
+        // 8 秒仍噪声大：取中位数兜底并交给后续限幅微调，避免一直卡在粗校准
+        long[] sorted = new long[BIAS_WIN];
+        System.arraycopy(biasCoarseRing, 0, sorted, 0, BIAS_WIN);
+        java.util.Arrays.sort(sorted);
+        long median = (sorted[BIAS_WIN / 2 - 1] + sorted[BIAS_WIN / 2]) / 2L;
+        audioClockBiasUs = median;
+        baseCalibratedBiasUs = median;
+        biasCoarseDone = true;
+        lastBiasAdjustMs = nowMs;
+        top.saymzx.easycontrol.app.helper.AppLog.i("Easycontrol_perf", "AV clock bias fallback median: " + (median / 1000.0) + "ms");
       }
     }
-    return rawAudio - audioClockBiasUs;
+  }
+
+  /** 送显端慢速微调（PLL）：仅吸收稳定的残余偏差，限幅在粗校准值 ±60ms 内，防止把持续解码滞后「洗成」时钟偏差。 */
+  private void fineTuneBias(long presentationDiffUs) {
+    if (!biasCoarseDone) return;
+    synchronized (audioBiasLock) {
+      if (!biasCoarseDone) return;
+      biasFineRing[biasFineHead] = presentationDiffUs;
+      biasFineHead = (biasFineHead + 1) % BIAS_WIN;
+      if (biasFineCount < BIAS_WIN) biasFineCount++;
+      if (biasFineCount < BIAS_WIN) return;
+      long nowMs = System.currentTimeMillis();
+      if (nowMs - lastBiasAdjustMs < 350L) {
+        biasFineCount = 0;
+        biasFineHead = 0;
+        return;
+      }
+      long sum = 0L;
+      for (int i = 0; i < BIAS_WIN; i++) sum += biasFineRing[i];
+      double mean = (double) sum / BIAS_WIN;
+      double var = 0;
+      for (int i = 0; i < BIAS_WIN; i++) { double d = biasFineRing[i] - mean; var += d * d; }
+      double std = Math.sqrt(var / BIAS_WIN);
+      biasFineCount = 0;
+      biasFineHead = 0;
+      if (std > 6_000.0 || Math.abs(mean) < 6_000.0 || Math.abs(mean) > 60_000.0) return;
+      // diff = videoPts - (rawAudio - bias)：diff 为正说明校准音频偏慢（bias 偏大），需减小 bias
+      long deltaBias = Math.max(-3_000L, Math.min(3_000L, -(long) (mean * 0.25)));
+      long newBias = audioClockBiasUs + deltaBias;
+      newBias = Math.max(baseCalibratedBiasUs - 60_000L, Math.min(baseCalibratedBiasUs + 60_000L, newBias));
+      audioClockBiasUs = newBias;
+      lastBiasAdjustMs = nowMs;
+    }
   }
 
   private void videoLoop() {
@@ -362,10 +432,13 @@ public class ScrcpyPlayer {
             }
           }
         } else if (AppData.setting != null && AppData.setting.getAvSyncEnabled() && audioDecoder != null && !f.isKeyFrame()) {
-          // 2) 输入端追赶用扣除固定时钟偏差后的音频时钟；连续 5 帧超阈值、起播 1.5s 后且冷却 5s 才触发
+          // 输入端追赶用扣除时钟偏差后的音频时钟；且只有本机确有积压（socket 缓冲或解码流水线满）才触发，
+          // 纯网络带宽不足/抖动导致帧间隔稀疏时不 resetVideo，避免在弱网下制造 IDR 关键帧风暴
           long audioPtsUs = getCalibratedAudioPtsUs();
           long nowMs = System.currentTimeMillis();
-          if (audioPtsUs != Long.MIN_VALUE && (audioPtsUs - f.pts()) > AV_INPUT_LAG_TRIGGER_US
+          int localVideoBacklog = stream.videoStream != null ? stream.videoStream.getSize() : 0;
+          boolean localBacklog = localVideoBacklog > 64 * 1024 || videoDecoder.isPipelineFull();
+          if (localBacklog && audioPtsUs != Long.MIN_VALUE && (audioPtsUs - f.pts()) > AV_INPUT_LAG_TRIGGER_US
               && nowMs - playerStartMs > 1500L && nowMs - lastAvCatchUpMs > 5000L) {
             avLagStreak++;
             if (avLagStreak >= 5) {
@@ -482,9 +555,11 @@ public class ScrcpyPlayer {
           }
           continue;
         }
-        // 编码模式：丢弃积压只留最新（每帧独立可解码）
+        // 编码模式：仅在上游积压明显超过阈值时丢弃旧包追最新（开启音画同步时阈值放宽到约 8 包，减少频繁丢音频造成的跳变）
+        int packetBytes = 12 + f.size;
+        int minDropBacklog = packetBytes * (AppData.setting != null && AppData.setting.getAvSyncEnabled() ? 8 : 4);
         int backlog = stream.audioStream.getSize();
-        while (backlog > 12 + f.size && !closed && !Thread.interrupted()) {
+        while (backlog > minDropBacklog && !closed && !Thread.interrupted()) {
           AudioSlot nextSlot = acquireAudioSlot();
           try {
             readFrameInto(stream.audioStream, nextSlot);
